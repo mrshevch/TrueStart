@@ -1,0 +1,710 @@
+//! App skeleton: single-instance mutex, hidden panel window, hooks, session and desktop-switch resets.
+
+use std::cell::{Cell, RefCell};
+use std::collections::{HashMap, HashSet};
+use std::path::PathBuf;
+use std::rc::Rc;
+use std::sync::mpsc::{self, Sender};
+
+use windows::Win32::Foundation::*;
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
+use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification};
+use windows::Win32::System::Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
+use windows::Win32::UI::Accessibility::SetWinEventHook;
+use windows::Win32::UI::Shell::{FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_RoamingAppData, FOLDERID_Videos};
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::{Result, w};
+
+use crate::catalog::{self, Folder};
+use crate::catalog::scan;
+use crate::cli::Command;
+use crate::catalog::defaults::Handler;
+use crate::config::{self, Config, Language, LoadOutcome, Render};
+use crate::config::frequent;
+use crate::input::hooks;
+use crate::search::{Entry, EntryKind, Index};
+use crate::search::settings_pages::PAGES;
+use crate::ui::icons;
+use crate::ipc;
+use crate::messages::*;
+use crate::config::pins;
+use crate::system::{install, stage2};
+use crate::ui::strings;
+use crate::win::known_folder;
+pub use crate::win::message;
+use crate::taskbar::{self, Tracker};
+use crate::ui::menus::{self, ContextAction, ContextTarget};
+use crate::ui::panel::{self, Panel, PanelModel};
+use std::sync::atomic::Ordering::Relaxed;
+
+/// Config and catalog. Never borrowed across a modal loop, so it is always free when a message arrives.
+struct State {
+    cfg: Config,
+    /// None when the config could not be read: saving then would overwrite the user's data.
+    saver: Option<Sender<Config>>,
+    catalog: Option<Rc<Folder>>,
+    /// No usage yet (a new config, or one written by --pin): seed the starter set with the first catalog.
+    seed_pending: bool,
+    /// Default browser and editor, as last resolved.
+    defaults: (Option<Handler>, Option<Handler>),
+    /// Pinned folder → shown name and whether it exists, as last checked by a worker.
+    folders: HashMap<PathBuf, (String, bool)>,
+}
+
+impl State {
+    fn save(&self) {
+        if let Some(tx) = &self.saver {
+            let _ = tx.send(self.cfg.clone());
+        }
+    }
+
+    fn model(&self) -> PanelModel {
+        let (index, launches) = self.search_index();
+        let pinned: HashSet<String> = self.cfg.pinned_programs.iter().map(|p| p.id.clone()).collect();
+        let frequent = self.catalog.as_ref().map_or_else(Vec::new, |tree| {
+            let apps: HashMap<&str, &catalog::App> = catalog::all_apps(tree).into_iter().map(|a| (a.id.as_str(), a)).collect();
+            // Most used first, then the Start menu's top-level programs fill the free cells;
+            // the layout shows as many as fit. Ids of uninstalled apps do not resolve and drop out.
+            let ranked = frequent::top(&self.cfg.usage, &pinned, now_unix(), usize::MAX);
+            frequent::fill(ranked, tree.apps.iter().map(|a| a.id.clone()), &pinned)
+                .iter()
+                .filter_map(|id| apps.get(id.as_str()).map(|a| (*a).clone()))
+                .collect()
+        });
+        let descs = self.catalog.iter().flat_map(|t| catalog::all_apps(t)).filter_map(|a| Some((a.id.clone(), a.desc.clone()?))).collect();
+        let (browser, editor) = self.defaults.clone();
+        // A share counts as missing until the worker reaches it: opening a dead one would freeze the menu.
+        let unchecked = |f: &config::PinnedFolder| (panel::folder_label(f), !f.path.to_string_lossy().starts_with(r"\\"));
+        let folder_info = self.cfg.pinned_folders.iter().map(|f| self.folders.get(&f.path).cloned().unwrap_or_else(|| unchecked(f))).collect();
+        let mut pinned = self.cfg.pinned_programs.clone();
+        for p in &mut pinned {
+            // An update may have renamed the shortcut since it was pinned; the stored target serves while the catalog has none.
+            if let Some(l) = launches.get(&p.id) {
+                p.target = menus::launch_target(l);
+            }
+        }
+        PanelModel { pinned, frequent, folders: self.cfg.pinned_folders.clone(), folder_info, index, launches, descs, browser, editor }
+    }
+
+    /// Apps (with their launch targets, for activation) and Settings pages; rebuilt with the model, not per keystroke.
+    fn search_index(&self) -> (Index, HashMap<String, catalog::Launch>) {
+        let now = now_unix();
+        let apps = self.catalog.as_ref().map_or_else(Vec::new, |t| catalog::all_apps(t));
+        let mut entries: Vec<Entry> = apps
+            .iter()
+            .map(|a| Entry {
+                name: a.name.clone(),
+                keywords: Vec::new(),
+                kind: EntryKind::App,
+                id: a.id.clone(),
+                freq: self.cfg.usage.get(&a.id).map_or(0.0, |u| frequent::score(u, now)),
+            })
+            .collect();
+        entries.extend(PAGES.iter().map(|p| Entry {
+            name: strings::Text(p.ru, p.en).get().into(),
+            // Both names: a page is found by either language, whichever is shown.
+            keywords: [p.ru, p.en].into_iter().chain(p.keywords.iter().copied()).map(String::from).collect(),
+            kind: EntryKind::Setting,
+            id: p.uri.into(),
+            freq: 0.0,
+        }));
+        (Index::new(entries), apps.iter().map(|a| (a.id.clone(), a.launch.clone())).collect())
+    }
+}
+
+thread_local! {
+    static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
+    static TRACKER: RefCell<Option<Tracker>> = const { RefCell::new(None) };
+    /// Borrowed for the whole panel handler, including its modal popup loop.
+    static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) };
+    /// The panel model must be rebuilt once the panel is free.
+    static MODEL_DIRTY: Cell<bool> = const { Cell::new(false) };
+    /// Icons arrived while the panel was busy: repaint once it is free.
+    static ICONS_DIRTY: Cell<bool> = const { Cell::new(false) };
+    /// A message that needs the panel but came while it was busy; posted again once it is free. The last one wins.
+    static DEFERRED: Cell<Option<(u32, WPARAM, LPARAM)>> = const { Cell::new(None) };
+}
+
+fn now_unix() -> i64 {
+    std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+}
+
+fn with_state(f: impl FnOnce(&mut State)) {
+    STATE.with(|s| {
+        if let Ok(mut g) = s.try_borrow_mut()
+            && let Some(st) = g.as_mut()
+        {
+            f(st);
+        }
+    });
+}
+
+fn flush_model(hwnd: HWND) {
+    if !MODEL_DIRTY.get() && !ICONS_DIRTY.get() && DEFERRED.get().is_none() {
+        return;
+    }
+    PANEL.with(|p| {
+        let Ok(mut p) = p.try_borrow_mut() else {
+            // A popup's modal loop may hold the panel: end it, or the deferred message waits for the user.
+            if DEFERRED.get().is_some() {
+                // SAFETY: ends a menu of this thread, if any.
+                let _ = unsafe { EndMenu() };
+            }
+            return;
+        };
+        if let Some((msg, wp, lp)) = DEFERRED.take() {
+            // SAFETY: posting to our own window.
+            let _ = unsafe { PostMessageW(Some(hwnd), msg, wp, lp) };
+        }
+        let Some(p) = p.as_mut() else { return };
+        if ICONS_DIRTY.replace(false) {
+            p.refresh();
+        }
+        if !MODEL_DIRTY.get() {
+            return;
+        }
+        let Some(m) = STATE.with(|s| s.try_borrow().ok().and_then(|s| s.as_ref().map(State::model))) else { return };
+        panel::check_folders(hwnd, m.folders.clone());
+        p.set_model(m);
+        MODEL_DIRTY.set(false);
+    });
+}
+
+/// The taskbar to open at: the clicked Start button, or the one on the cursor's monitor for the Win key.
+fn toggle_target(wp: WPARAM, lp: LPARAM) -> Option<taskbar::TaskbarInfo> {
+    TRACKER.with(|t| {
+        let t = t.try_borrow().ok()?;
+        let t = t.as_ref()?;
+        if wp.0 == 1 {
+            return t.for_rect_index(lp.0 as usize);
+        }
+        let mut pt = POINT::default();
+        // SAFETY: valid out pointer.
+        unsafe { GetCursorPos(&mut pt) }.ok()?;
+        t.for_point(pt.x, pt.y)
+    })
+}
+
+unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // A UIA call on this STA can pump a sent message back into us while the tracker is borrowed.
+    let handled = TRACKER.with(|t| match t.try_borrow_mut() {
+        Ok(mut t) => t.as_mut().is_some_and(|t| t.on_message(msg, wp, lp)),
+        Err(_) => {
+            // Only the rebind triggers must survive; re-queue the original so it is not downgraded to a refresh.
+            if msg == WM_DISPLAYCHANGE || msg == WM_APP_REFRESH || msg == taskbar::TASKBAR_CREATED.load(Relaxed) {
+                // SAFETY: posting to our own window.
+                unsafe { let _ = PostMessageW(Some(hwnd), msg, wp, lp); }
+            }
+            false
+        }
+    });
+    if handled {
+        return LRESULT(0);
+    }
+    // SAFETY: all calls below run on the UI thread that owns hwnd.
+    let r = unsafe { handle(hwnd, msg, wp, lp) };
+    flush_model(hwnd);
+    r
+}
+
+unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // SAFETY: see wndproc.
+    unsafe {
+        match msg {
+            WM_APP_TOGGLE => {
+                let at = toggle_target(wp, lp);
+                let shown = PANEL.with(|p| p.try_borrow_mut().ok().map(|mut p| p.as_mut().map(|p| {
+                    p.toggle(at);
+                    p.visible()
+                })));
+                match shown {
+                    Some(Some(true)) => {
+                        scan::spawn_recheck(hwnd);
+                        with_state(|s| panel::check_folders(hwnd, s.cfg.pinned_folders.clone()));
+                        std::thread::spawn(stage2::refresh);
+                    }
+                    Some(_) => {}
+                    None => DEFERRED.set(Some((msg, wp, lp))),
+                }
+                return LRESULT(0);
+            }
+            WM_APP_CATALOG => {
+                // SAFETY: lParam is the Box<Folder> leaked by scan::post_catalog; reclaimed exactly once.
+                let tree = *Box::from_raw(lp.0 as *mut Folder);
+                with_state(|s| {
+                    if std::mem::take(&mut s.seed_pending) {
+                        // Launches recorded before the first scan win over the seed.
+                        for (id, u) in scan::seed_usage(&tree, now_unix()) {
+                            s.cfg.usage.entry(id).or_insert(u);
+                        }
+                        s.save();
+                    }
+                    let tree = Rc::new(tree);
+                    menus::set_catalog(tree.clone());
+                    s.catalog = Some(tree);
+                });
+                MODEL_DIRTY.set(true);
+                return LRESULT(0);
+            }
+            WM_APP_CLOSE => {
+                let free = PANEL.with(|p| p.try_borrow_mut().ok().map(|mut p| p.as_mut().map(Panel::close)));
+                if free.is_none() {
+                    DEFERRED.set(Some((msg, wp, lp)));
+                }
+                return LRESULT(0);
+            }
+            // Alt+F4 closes the menu, not the program. The installer sends WM_CLOSE itself.
+            WM_SYSCOMMAND if wp.0 as u32 & 0xFFF0 == SC_CLOSE => {
+                let _ = PostMessageW(Some(hwnd), WM_APP_CLOSE, WPARAM(0), LPARAM(0));
+                return LRESULT(0);
+            }
+            WM_APP_FOLDERS => {
+                // SAFETY: lParam is the box posted by panel::check_folders; reclaimed exactly once.
+                let found = *Box::from_raw(lp.0 as *mut Vec<(PathBuf, (String, bool))>);
+                with_state(|s| {
+                    for (path, info) in found {
+                        if s.folders.insert(path, info.clone()) != Some(info) {
+                            MODEL_DIRTY.set(true);
+                        }
+                    }
+                });
+                return LRESULT(0);
+            }
+            WM_APP_LAUNCHED => {
+                // SAFETY: lParam is the Box<String> leaked by Panel::launch; reclaimed exactly once.
+                let id = Box::from_raw(lp.0 as *mut String);
+                with_state(|s| {
+                    frequent::record_launch(&mut s.cfg.usage, &id, now_unix());
+                    s.save();
+                });
+                MODEL_DIRTY.set(true);
+                return LRESULT(0);
+            }
+            WM_APP_PIN => {
+                // SAFETY: lParam is the Box leaked by Panel::context_action; reclaimed exactly once.
+                let (t, a) = *Box::from_raw(lp.0 as *mut (ContextTarget, ContextAction));
+                with_state(|s| {
+                    if menus::apply_pin(&mut s.cfg, &t, a) {
+                        s.save();
+                    }
+                });
+                MODEL_DIRTY.set(true);
+                return LRESULT(0);
+            }
+            WM_APP_DEFAULTS => {
+                // SAFETY: lParam is the box posted by scan::post_defaults; reclaimed exactly once.
+                let d = *Box::from_raw(lp.0 as *mut (Option<Handler>, Option<Handler>));
+                with_state(|s| {
+                    if s.defaults != d {
+                        s.defaults = d;
+                        MODEL_DIRTY.set(true);
+                    }
+                });
+                return LRESULT(0);
+            }
+            WM_APP_RENDER => {
+                let r = if wp.0 == Render::Software as usize { Render::Software } else { Render::Hardware };
+                let done = PANEL.with(|p| p.try_borrow_mut().ok().map(|mut p| p.as_mut().map(|p| p.set_render(r))));
+                if done.is_none() {
+                    let _ = PostMessageW(Some(hwnd), msg, wp, lp);
+                } else {
+                    with_state(|s| {
+                        s.cfg.render = r;
+                        s.save();
+                    });
+                }
+                return LRESULT(0);
+            }
+            WM_APP_LANGUAGE => {
+                let l = if wp.0 == Language::Ru as usize { Language::Ru } else { Language::En };
+                strings::set(l);
+                with_state(|s| {
+                    s.cfg.language = l;
+                    // They hold names in the old language; the worker asks again.
+                    s.folders.clear();
+                    s.save();
+                });
+                MODEL_DIRTY.set(true);
+                return LRESULT(0);
+            }
+            WM_APP_ICON => {
+                // SAFETY: lParam is the box posted by the icon worker; reclaimed exactly once.
+                let key = icons::on_result(lp);
+                menus::icon_ready(&key);
+                ICONS_DIRTY.set(true);
+                return LRESULT(0);
+            }
+            WM_COPYDATA => {
+                // Untrusted: check the magic, the pointer and the length before reading, then decode strictly.
+                let cds = lp.0 as *const windows::Win32::System::DataExchange::COPYDATASTRUCT;
+                if cds.is_null() || (*cds).dwData != ipc::MAGIC || (*cds).lpData.is_null() || (*cds).cbData as usize > ipc::MAX_LEN {
+                    return LRESULT(0);
+                }
+                // SAFETY: the sender keeps the payload alive for this synchronous call; length checked above.
+                let bytes = std::slice::from_raw_parts((*cds).lpData as *const u8, (*cds).cbData as usize);
+                match ipc::decode(bytes) {
+                    Some(Command::Show) => {
+                        let _ = PostMessageW(Some(hwnd), WM_APP_TOGGLE, WPARAM(0), LPARAM(0));
+                    }
+                    Some(c @ (Command::Pin(_) | Command::Unpin(_))) => {
+                        // Success also when nothing changed (already pinned); failure only when the state was unavailable.
+                        let mut handled = false;
+                        with_state(|s| {
+                            handled = true;
+                            if ipc::apply(&mut s.cfg, &c) {
+                                s.save();
+                                MODEL_DIRTY.set(true);
+                            }
+                        });
+                        if !handled {
+                            return LRESULT(0);
+                        }
+                    }
+                    _ => return LRESULT(0),
+                }
+                return LRESULT(1);
+            }
+            WM_WTSSESSION_CHANGE => {
+                if wp.0 as u32 == WTS_SESSION_LOCK || wp.0 as u32 == WTS_SESSION_UNLOCK {
+                    hooks::reset_winkey();
+                }
+                return LRESULT(0);
+            }
+            WM_DESTROY => {
+                PostQuitMessage(0);
+                return LRESULT(0);
+            }
+            _ => {}
+        }
+        // Cascades track while the panel is borrowed; their messages are served from the menu model.
+        if let Some(r) = menus::on_message(hwnd, msg, wp, lp) {
+            return r;
+        }
+        let r = PANEL.with(|p| p.try_borrow_mut().ok().map(|mut p| p.as_mut().and_then(|p| p.wndproc(msg, wp, lp))));
+        match r {
+            Some(r) => r.unwrap_or_else(|| DefWindowProcW(hwnd, msg, wp, lp)),
+            None => {
+                // The panel is busy (a popup or a pumping COM call): deactivation must still close it later.
+                if msg == WM_ACTIVATE && (wp.0 & 0xFFFF) as u32 == WA_INACTIVE {
+                    DEFERRED.set(Some((msg, wp, lp)));
+                }
+                DefWindowProcW(hwnd, msg, wp, lp)
+            }
+        }
+    }
+}
+
+fn create_window() -> Result<HWND> {
+    // SAFETY: standard class registration and window creation on the UI thread.
+    unsafe {
+        let hinst: HINSTANCE = GetModuleHandleW(None)?.into();
+        let class = w!("TrueStart.Panel");
+        let wc = WNDCLASSW {
+            lpfnWndProc: Some(wndproc),
+            hInstance: hinst,
+            lpszClassName: class,
+            hCursor: LoadCursorW(None, IDC_ARROW)?,
+            ..Default::default()
+        };
+        if RegisterClassW(&wc) == 0 {
+            return Err(windows::core::Error::from_thread());
+        }
+        // Created hidden (no WS_VISIBLE); the panel sizes and places it on each show.
+        CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW, class, w!("TrueStart"), WS_POPUP, 0, 0, 0, 0, None, None, Some(hinst), None)
+    }
+}
+
+/// One saver thread writes the latest config; saves never block the UI thread.
+fn spawn_saver(path: PathBuf) -> Sender<Config> {
+    let (tx, rx) = mpsc::channel::<Config>();
+    std::thread::spawn(move || {
+        while let Ok(mut cfg) = rx.recv() {
+            while let Ok(newer) = rx.try_recv() {
+                cfg = newer;
+            }
+            if let Err(e) = config::save(&path, &cfg) {
+                // On this thread: newer configs wait and coalesce while the box is open.
+                message(&strings::config_not_saved(&e));
+            }
+        }
+    });
+    tx
+}
+
+fn config_path() -> Option<PathBuf> {
+    known_folder(&FOLDERID_RoamingAppData).map(|d| d.join("TrueStart").join("config.toml"))
+}
+
+/// For every command, before the first text is shown.
+pub fn set_language() {
+    strings::set(config_path().map_or(Language::Auto, |p| config::language(&p)));
+}
+
+/// The folders pinned on the first run.
+fn standard_folders() -> Vec<PathBuf> {
+    [&FOLDERID_Documents, &FOLDERID_Downloads, &FOLDERID_Pictures, &FOLDERID_Videos, &FOLDERID_Music].into_iter().filter_map(known_folder).collect()
+}
+
+fn load_state() -> State {
+    let path = config_path();
+    let (cfg, seed_pending, path) = match path.as_ref().map(|p| config::load(p, now_unix())) {
+        // A config written by --pin before the first run has no usage yet: still seed it.
+        Some(Ok(LoadOutcome::Loaded(c))) => {
+            let seed = c.usage.is_empty();
+            (c, seed, path)
+        }
+        Some(Ok(LoadOutcome::Missing)) => {
+            (config::first_run(standard_folders()), true, path)
+        }
+        // The corrupt file was renamed aside by config::load.
+        Some(Ok(LoadOutcome::Corrupt { backup })) => {
+            std::thread::spawn(move || message(&strings::config_reset(&backup)));
+            (config::first_run(standard_folders()), true, path)
+        }
+        Some(Err(e)) => {
+            std::thread::spawn(move || message(&strings::config_unreadable(&e)));
+            (Config::default(), false, None)
+        }
+        None => (Config::default(), false, None),
+    };
+    State { cfg, saver: path.map(spawn_saver), catalog: None, seed_pending, defaults: (None, None), folders: HashMap::new() }
+}
+
+fn run_app() -> Result<i32> {
+    // SAFETY: COM init, mutex and registrations on the UI thread; the mutex handle lives until exit.
+    unsafe {
+        // Before anything that can fail, and quiet: the scheduler starts a copy each minute (ADR 0004), and only the one
+        // that holds the mutex may keep an error box open. An elevated copy refuses it to us: it runs, too.
+        let Ok(_single) = CreateMutexW(None, false, w!("Local\\TrueStart")) else { return Ok(0) };
+        if GetLastError() == ERROR_ALREADY_EXISTS {
+            return Ok(0); // A plain second launch does nothing; commands go through `client`.
+        }
+        CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
+        let state = load_state();
+        menus::dark_menus();
+        menus::set_folder_cap(state.cfg.folder_cascade_cap);
+        let hwnd = create_window()?;
+        let mut panel = Panel::new(hwnd, state.cfg.render)?;
+        panel.set_model(state.model());
+        STATE.with(|s| *s.borrow_mut() = Some(state));
+        PANEL.with(|p| *p.borrow_mut() = Some(panel));
+        WTSRegisterSessionNotification(hwnd, NOTIFY_FOR_THIS_SESSION)?;
+        if SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH, None, Some(hooks::on_desktop_switch), 0, 0, WINEVENT_OUTOFCONTEXT).0.is_null() {
+            return Err(windows::core::Error::from_thread());
+        }
+        TRACKER.with(|t| Tracker::new(hwnd).map(|tr| *t.borrow_mut() = Some(tr)))?;
+        hooks::start(hwnd)?;
+        scan::spawn_scan(hwnd);
+        scan::spawn_watchers(hwnd);
+        let mut msg = MSG::default();
+        while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+            let _ = TranslateMessage(&msg);
+            DispatchMessageW(&msg);
+        }
+        // Now, not in the thread-local destructors: releasing Direct2D during process exit crashes with 0x87A.
+        PANEL.take();
+        TRACKER.take();
+        Ok(0)
+    }
+}
+
+fn instance_running() -> bool {
+    // SAFETY: opens and closes a handle to our own named mutex.
+    unsafe {
+        OpenMutexW(SYNCHRONIZATION_SYNCHRONIZE, false, w!("Local\\TrueStart")).map(|h| { let _ = CloseHandle(h); }).is_ok()
+    }
+}
+
+/// Edits the config file directly; only valid while no instance runs, or its in-memory copy would win.
+// shortcut: two concurrent --pin runs with no instance can lose one pin (read-modify-write race); serialise with a named mutex if it matters.
+fn edit_config(cmd: &Command) -> std::io::Result<()> {
+    // SAFETY: read_link needs COM on this thread; the process exits right after.
+    unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok().map_err(std::io::Error::other)? };
+    let path = config_path().ok_or_else(|| std::io::Error::other(strings::NO_SYSTEM_FOLDER.get()))?;
+    let mut cfg = match config::load(&path, now_unix())? {
+        LoadOutcome::Loaded(c) => c,
+        LoadOutcome::Missing => config::first_run(standard_folders()),
+        LoadOutcome::Corrupt { backup } => return Err(std::io::Error::other(strings::config_reset(&backup))),
+    };
+    if ipc::apply(&mut cfg, cmd) {
+        config::save(&path, &cfg)?;
+    }
+    Ok(())
+}
+
+/// A second invocation: forward to the running instance, or (pin/unpin only) edit the config when none runs.
+fn client(cmd: Command) -> i32 {
+    let cmd = match cmd {
+        Command::Pin(p) => Command::Pin(std::path::absolute(&p).unwrap_or(p)),
+        Command::Unpin(p) => Command::Unpin(std::path::absolute(&p).unwrap_or(p)),
+        c => c,
+    };
+    let Some(bytes) = ipc::encode(&cmd) else {
+        message(strings::PIN_REJECTED.get()); // the path is not valid Unicode
+        return 2;
+    };
+    if let Command::Pin(p) = &cmd
+        && (ipc::decode(&bytes).is_none() || pins::classify(p, p.is_dir()).is_none())
+    {
+        message(strings::PIN_REJECTED.get());
+        return 2;
+    }
+    // The instance may still be starting: its mutex exists before its window does.
+    for _ in 0..10 {
+        if ipc::send(&bytes) {
+            return 0;
+        }
+        if !instance_running() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+    if instance_running() {
+        message(strings::NOT_ACCEPTED.get());
+        return 1;
+    }
+    match cmd {
+        Command::Pin(_) | Command::Unpin(_) => edit_config(&cmd).map_or_else(
+            |e| {
+                message(&strings::failed(&e));
+                1
+            },
+            |()| 0,
+        ),
+        _ => {
+            message(strings::NOT_RUNNING.get());
+            1
+        }
+    }
+}
+
+/// Reports the result of a command that needs administrator rights; the elevated half only reports failures.
+fn setup(r: std::io::Result<bool>, elevated: bool, done: &str) -> i32 {
+    match r {
+        Ok(true) => {
+            if !elevated {
+                message(done);
+            }
+            0
+        }
+        Ok(false) => 1,
+        Err(e) => {
+            message(&strings::failed(&e));
+            1
+        }
+    }
+}
+
+pub fn run(cmd: Command) -> i32 {
+    match cmd {
+        Command::Run => run_app().unwrap_or_else(|e| {
+            message(&strings::failed(&e));
+            1
+        }),
+        Command::Keys => hooks::run_keys().map_or_else(
+            |e| {
+                eprintln!("truestart: {e}");
+                1
+            },
+            |()| 0,
+        ),
+        Command::Show | Command::Pin(_) | Command::Unpin(_) => client(cmd),
+        Command::Install { elevated } => setup(install::install(elevated), elevated, strings::INSTALLED.get()),
+        Command::Uninstall { elevated } => setup(install::uninstall(elevated), elevated, strings::UNINSTALLED.get()),
+        Command::BlockSystemStart { elevated } => setup(stage2::block(elevated), elevated, strings::START_BLOCKED.get()),
+        Command::RestoreSystemStart { elevated } => setup(stage2::restore(elevated), elevated, strings::START_RESTORED.get()),
+        Command::Status => setup(stage2::status().map(|s| {
+            message(match s {
+                stage2::Status::Off => strings::START_OFF.get(),
+                stage2::Status::Blocked => strings::START_BLOCKED.get(),
+                stage2::Status::Undone => strings::START_UNDONE.get(),
+            });
+            true
+        }), true, ""),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_pin_follows_its_renamed_shortcut() {
+        let pin = |id: &str| config::PinnedProgram { id: id.into(), name: id.into(), target: r"C:\App 1.2.lnk".into() };
+        let app = catalog::App { id: "app".into(), name: "App".into(), desc: None, launch: catalog::Launch::Link(r"C:\App 1.3.lnk".into()) };
+        let state = State {
+            cfg: Config { pinned_programs: vec![pin("app"), pin("gone")], ..Default::default() },
+            saver: None,
+            catalog: Some(Rc::new(Folder { apps: vec![app], ..Default::default() })),
+            seed_pending: false,
+            defaults: (None, None),
+            folders: HashMap::new(),
+        };
+        let targets: Vec<_> = state.model().pinned.into_iter().map(|p| p.target).collect();
+        assert_eq!(targets, [r"C:\App 1.3.lnk", r"C:\App 1.2.lnk"]);
+    }
+
+    #[test]
+    fn settings_are_found_in_both_languages() {
+        let state = State { cfg: Config::default(), saver: None, catalog: None, seed_pending: false, defaults: (None, None), folders: HashMap::new() };
+        let (index, _) = state.search_index();
+        for q in ["звук", "sound"] {
+            assert_eq!(index.query(q, 1)[0].id, "ms-settings:sound", "{q}");
+        }
+    }
+
+    /// A hidden window of this test's thread; messages are given to `wndproc` directly.
+    fn window() -> HWND {
+        // SAFETY: a plain system-class window.
+        unsafe { CreateWindowExW(Default::default(), w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, Some(HWND_MESSAGE), None, None, None) }.unwrap()
+    }
+
+    fn posted(h: HWND, msg: u32) -> Option<LPARAM> {
+        let mut m = MSG::default();
+        // SAFETY: valid out pointer, this thread's queue.
+        unsafe { PeekMessageW(&mut m, Some(h), msg, msg, PM_REMOVE) }.as_bool().then_some(m.lParam)
+    }
+
+    fn send(h: HWND, msg: u32, wp: usize) {
+        // SAFETY: the window belongs to this thread.
+        unsafe { wndproc(h, msg, WPARAM(wp), LPARAM(0)) };
+    }
+
+    #[test]
+    fn close_while_busy_waits_instead_of_spinning() {
+        let h = window();
+        PANEL.with(|p| {
+            let _busy = p.borrow_mut();
+            send(h, WM_APP_CLOSE, 0);
+            assert!(posted(h, WM_APP_CLOSE).is_none());
+        });
+        send(h, WM_NULL, 0);
+        assert!(posted(h, WM_APP_CLOSE).is_some());
+        send(h, WM_NULL, 0);
+        assert!(posted(h, WM_APP_CLOSE).is_none());
+    }
+
+    #[test]
+    fn alt_f4_keeps_the_window() {
+        let h = window();
+        send(h, WM_SYSCOMMAND, SC_CLOSE as usize);
+        // SAFETY: plain query.
+        assert!(unsafe { IsWindow(Some(h)) }.as_bool());
+        assert!(posted(h, WM_APP_CLOSE).is_some());
+    }
+
+    #[test]
+    fn worker_reports_which_folders_exist() {
+        let h = window();
+        let folder = |p: PathBuf| config::PinnedFolder { path: p, name: Some("n".into()) };
+        panel::check_folders(h, vec![folder(std::env::temp_dir()), folder(r"C:\no such folder".into())]);
+        let lp = (0..500).find_map(|_| {
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            posted(h, WM_APP_FOLDERS)
+        });
+        // SAFETY: the box posted by check_folders, reclaimed once.
+        let found = unsafe { *Box::from_raw(lp.unwrap().0 as *mut Vec<(PathBuf, (String, bool))>) };
+        assert_eq!(found.iter().map(|f| f.1.1).collect::<Vec<_>>(), [true, false]);
+    }
+}

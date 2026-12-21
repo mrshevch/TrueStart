@@ -1,0 +1,60 @@
+//! Small helpers around Win32 strings and folders, shared by every module that calls the shell.
+
+use std::ffi::OsStr;
+use std::os::windows::ffi::OsStrExt;
+use std::path::PathBuf;
+
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath};
+use windows::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MessageBoxW, PostMessageW};
+use windows::core::{GUID, PCWSTR, PWSTR, w};
+
+/// NUL-terminated UTF-16.
+pub fn wide(s: impl AsRef<OsStr>) -> Vec<u16> {
+    s.as_ref().encode_wide().chain(Some(0)).collect()
+}
+
+pub(crate) fn pwstr_to_string(p: PWSTR) -> String {
+    // SAFETY: p came from a shell allocation and is NUL-terminated; freed right after the copy.
+    unsafe {
+        let s = p.to_string().unwrap_or_default();
+        CoTaskMemFree(Some(p.0 as _));
+        s
+    }
+}
+
+/// UTF-16 up to the first NUL, or the whole buffer.
+pub(crate) fn from_utf16z(buf: &[u16]) -> String {
+    String::from_utf16_lossy(buf.split(|&c| c == 0).next().unwrap_or_default())
+}
+
+/// The program has no console: anything the user must know goes through this box.
+pub fn message(text: &str) {
+    // SAFETY: both buffers outlive the call.
+    unsafe {
+        MessageBoxW(None, PCWSTR(wide(text).as_ptr()), w!("TrueStart"), MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
+    }
+}
+
+/// Posts `v` to a window as a `Box` pointer in lParam: the receiver reclaims it exactly once. Gives `v` back if posting fails.
+pub fn post_box<T>(to: HWND, msg: u32, v: T) -> Result<(), T> {
+    let p = Box::into_raw(Box::new(v));
+    // SAFETY: posting is safe from any thread; after a failure nobody else has the pointer.
+    unsafe { PostMessageW(Some(to), msg, WPARAM(0), LPARAM(p as isize)).map_err(|_| *Box::from_raw(p)) }
+}
+
+pub fn known_folder(id: &GUID) -> Option<PathBuf> {
+    // SAFETY: plain shell call; result freed in pwstr_to_string.
+    unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok() }.map(|p| PathBuf::from(pwstr_to_string(p)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_box_that_cannot_be_posted_comes_back() {
+        assert_eq!(post_box(HWND(1 as _), 0x8000, "v".to_string()), Err("v".into()));
+    }
+}

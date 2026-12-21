@@ -1,0 +1,478 @@
+//! The D2 panel: DWM acrylic popup, Direct2D/DirectWrite drawing, hover, keys, activation.
+//! Show path: cloak → ShowWindow → draw → uncloak; the target lives while hidden.
+
+mod activate;
+mod draw;
+mod input;
+
+use std::collections::{HashMap, HashSet};
+use std::ffi::c_void;
+
+use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Direct2D::Common::{D2D_SIZE_U, D2D1_COLOR_F};
+use windows::Win32::Graphics::Direct2D::*;
+use windows::Win32::Graphics::DirectWrite::{DWRITE_FACTORY_TYPE_SHARED, DWriteCreateFactory, IDWriteFactory};
+use windows::Win32::Graphics::Dwm::*;
+use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, ValidateRect};
+use windows::Win32::Graphics::Imaging::{IWICBitmap, IWICImagingFactory};
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
+use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
+use windows::Win32::UI::Accessibility::NotifyWinEvent;
+use windows::Win32::UI::Controls::MARGINS;
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows::Win32::UI::Shell::{
+    FOLDERID_Desktop, FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_Videos, IShellItem, SHCreateItemFromParsingName, SIGDN_NORMALDISPLAY,
+};
+use windows::Win32::UI::WindowsAndMessaging::*;
+use windows::core::*;
+
+use self::draw::{Fonts, accent, display_name, font_family, load_avatar};
+use super::icons::{self, Key};
+use super::layout::{self, Counts, Place, Row, RowKind};
+use super::menus;
+use super::searchbox::SearchBox;
+use super::strings as s;
+use crate::catalog::defaults::Handler;
+use crate::catalog::{self, Launch};
+use crate::config::{self, Render};
+use crate::input::hooks;
+use crate::search::{EntryKind, Index};
+use crate::taskbar::placement::{self, Rect};
+use crate::taskbar::{self, TaskbarInfo};
+use crate::messages::WM_APP_FOLDERS;
+use crate::win::{known_folder, post_box, pwstr_to_string, wide};
+
+pub struct PanelModel {
+    pub pinned: Vec<config::PinnedProgram>,
+    pub frequent: Vec<catalog::App>,
+    pub folders: Vec<config::PinnedFolder>,
+    /// Per pinned folder: display name and whether it exists.
+    pub folder_info: Vec<(String, bool)>,
+    pub index: Index,
+    /// App id → launch target, for activating a search result.
+    pub launches: HashMap<String, Launch>,
+    /// App id → description, for the second line of the left rows.
+    pub descs: HashMap<String, String>,
+    /// The user's default browser and text editor; rows are shown only for resolved ones.
+    pub browser: Option<Handler>,
+    pub editor: Option<Handler>,
+}
+
+/// A search result row: what to show and what Enter does.
+struct Hit {
+    name: String,
+    kind: EntryKind,
+    id: String,
+}
+
+pub struct Panel {
+    hwnd: HWND,
+    render: Render,
+    /// Hardware lost its device twice in a row: use software until the user picks a renderer again.
+    hw_failed: bool,
+    d2d: ID2D1Factory,
+    dw: IDWriteFactory,
+    family: PCWSTR,
+    fonts: Fonts,
+    target: Option<ID2D1HwndRenderTarget>,
+    avatar: Option<IWICBitmap>,
+    avatar_bmp: Option<ID2D1Bitmap>,
+    name: String,
+    model: PanelModel,
+    rows: Vec<Row>,
+    size: (i32, i32),
+    /// The search caret: None until the user clicks the field, then its blink phase.
+    caret: Option<bool>,
+    /// Menu height in px: a fixed share of the work area, as XP sized its menu to the screen.
+    menu_h: f32,
+    dpi: u32,
+    at: Option<TaskbarInfo>,
+    hot: Option<usize>,
+    accent: D2D1_COLOR_F,
+    visible: bool,
+    tracking_leave: bool,
+    /// Last real pointer position (screen px): moving or resizing the panel sends a WM_MOUSEMOVE
+    /// with the pointer standing still, which must not steal the keyboard selection.
+    last_mouse: Option<(i32, i32)>,
+    /// Row icons as D2D bitmaps, made from the icon cache; they belong to the current target.
+    bitmaps: HashMap<Key, ID2D1Bitmap>,
+    wic: Option<IWICImagingFactory>,
+    search: SearchBox,
+    results: Vec<Hit>,
+    explorer_row: String,
+}
+
+/// Timer id for opening a cascade after the pointer rests on its row.
+/// Timer ids share the panel window: 1 is the taskbar tracker's debounce, 3 is menus.rs's repaint.
+const CASCADE_TIMER: usize = 2;
+/// Blinks the search caret at the system rate once the user clicked the field.
+const CARET_TIMER: usize = 5;
+/// One shot after start and after each hide: gives the resident memory back to Windows.
+const TRIM_TIMER: usize = 6;
+const TRIM_AFTER_MS: u32 = 60_000;
+
+/// Its icon shows whether the bin is full, so it is extracted again on every show.
+const RECYCLE_BIN: &str = "shell:RecycleBinFolder";
+const SNIPPING_ID: &str = "Microsoft.ScreenSketch_8wekyb3d8bbwe!App";
+const TERMINAL_ID: &str = "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App";
+const SETTINGS_APP: &str = r"shell:AppsFolder\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
+
+fn report(what: &str, r: Result<()>) {
+    #[cfg(debug_assertions)]
+    if let Err(e) = r {
+        eprintln!("truestart: {what}: {e}");
+    }
+    #[cfg(not(debug_assertions))]
+    let _ = (what, r);
+}
+
+fn dwm_set(hwnd: HWND, attr: DWMWINDOWATTRIBUTE, v: i32) -> Result<()> {
+    // SAFETY: pointer to a live i32 and its size.
+    unsafe { DwmSetWindowAttribute(hwnd, attr, &v as *const i32 as *const c_void, 4) }
+}
+
+/// XP's menu took about 62% of a 1024x768 screen's height; the work area excludes the taskbar.
+const MENU_SHARE: f32 = 0.65;
+
+/// The user's standard folders in the menu's own language, others by the last path component. No disk access.
+pub fn folder_label(f: &config::PinnedFolder) -> String {
+    standard_label(f).unwrap_or_else(|| f.path.file_name().unwrap_or(f.path.as_os_str()).to_string_lossy().into_owned())
+}
+
+fn standard_label(f: &config::PinnedFolder) -> Option<String> {
+    if f.name.is_some() {
+        return f.name.clone();
+    }
+    let standard = [
+        (&FOLDERID_Desktop, s::DESKTOP.get()),
+        (&FOLDERID_Documents, s::DOCUMENTS.get()),
+        (&FOLDERID_Downloads, s::DOWNLOADS.get()),
+        (&FOLDERID_Pictures, s::PICTURES.get()),
+        (&FOLDERID_Videos, s::VIDEOS.get()),
+        (&FOLDERID_Music, s::MUSIC.get()),
+    ];
+    let (_, name) = standard.iter().find(|(id, _)| known_folder(id).is_some_and(|p| p.to_string_lossy().to_lowercase() == f.path.to_string_lossy().to_lowercase()))?;
+    Some(name.to_string())
+}
+
+/// Shell names and existence of the pinned folders, posted as `WM_APP_FOLDERS`. On a worker: a dead share takes 20 s to answer.
+pub fn check_folders(ui: HWND, folders: Vec<config::PinnedFolder>) {
+    let ui = ui.0 as isize;
+    std::thread::spawn(move || {
+        // SAFETY: COM for this short-lived thread, balanced below.
+        let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+        let shell_name = |f: &config::PinnedFolder| {
+            // SAFETY: the path outlives the call.
+            let item = unsafe { SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(&f.path).as_ptr()), None).and_then(|i| i.GetDisplayName(SIGDN_NORMALDISPLAY)) };
+            item.map_or_else(|_| folder_label(f), pwstr_to_string)
+        };
+        let found: Vec<_> = folders.iter().map(|f| (f.path.clone(), (standard_label(f).unwrap_or_else(|| shell_name(f)), f.path.is_dir()))).collect();
+        let _ = post_box(HWND(ui as _), WM_APP_FOLDERS, found);
+        if com {
+            // SAFETY: balances the CoInitializeEx above.
+            unsafe { CoUninitialize() };
+        }
+    });
+}
+
+/// No tracked taskbar: anchor at the bottom-left of the work area of the monitor under the cursor.
+fn cursor_info() -> Option<TaskbarInfo> {
+    // SAFETY: plain cursor and monitor queries into valid locals.
+    unsafe {
+        let mut pt = POINT::default();
+        GetCursorPos(&mut pt).ok()?;
+        let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        GetMonitorInfoW(MonitorFromPoint(pt, MONITOR_DEFAULTTONEAREST), &mut mi).ok().ok()?;
+        let (m, w) = (mi.rcMonitor, mi.rcWork);
+        let monitor = Rect { left: m.left, top: m.top, right: m.right, bottom: m.bottom };
+        let work = Rect { left: w.left, top: w.top, right: w.right, bottom: w.bottom };
+        let taskbar = Rect { top: w.bottom, ..monitor };
+        Some(TaskbarInfo { start: Rect { left: w.left, top: w.bottom, right: w.left, bottom: m.bottom }, taskbar, monitor, work })
+    }
+}
+
+impl Panel {
+    pub fn new(hwnd: HWND, render: Render) -> Result<Panel> {
+        dwm_set(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1)?;
+        dwm_set(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW.0)?;
+        dwm_set(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0)?;
+        let m = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
+        // SAFETY: factory creation and window queries on the UI thread.
+        let (d2d, dw, dpi, screen_h) = unsafe {
+            DwmExtendFrameIntoClientArea(hwnd, &m)?;
+            (
+                D2D1CreateFactory::<ID2D1Factory>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?,
+                DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED)?,
+                GetDpiForWindow(hwnd).max(96),
+                GetSystemMetrics(SM_CYSCREEN),
+            )
+        };
+        let family = font_family(&dw)?;
+        let fonts = Fonts::new(&dw, family, dpi as f32 / 96.0)?;
+        let mut p = Panel {
+            hwnd,
+            render,
+            hw_failed: false,
+            d2d,
+            dw,
+            family,
+            fonts,
+            target: None,
+            avatar: load_avatar(),
+            avatar_bmp: None,
+            name: display_name(),
+            model: PanelModel { pinned: Vec::new(), frequent: Vec::new(), folders: Vec::new(), folder_info: Vec::new(), index: Index::new(Vec::new()), launches: HashMap::new(), descs: HashMap::new(), browser: None, editor: None },
+            rows: Vec::new(),
+            size: (0, 0),
+            menu_h: screen_h as f32 * MENU_SHARE,
+            caret: None,
+            dpi,
+            at: None,
+            hot: None,
+            accent: accent(),
+            visible: false,
+            tracking_leave: false,
+            last_mouse: None,
+            bitmaps: HashMap::new(),
+            wic: None,
+            search: SearchBox::default(),
+            results: Vec::new(),
+            explorer_row: String::new(),
+        };
+        p.relayout();
+        p.prime();
+        Ok(p)
+    }
+
+    pub fn visible(&self) -> bool {
+        self.visible
+    }
+
+    pub fn toggle(&mut self, at: Option<TaskbarInfo>) {
+        if self.visible {
+            self.hide();
+        } else {
+            self.show(at);
+        }
+    }
+
+    pub fn set_model(&mut self, m: PanelModel) {
+        // The selected result by its id: the new model may put it on another row.
+        let (explorer, id) = match self.hot.map(|i| self.rows[i].kind) {
+            Some(RowKind::Explorer) => (true, None),
+            Some(RowKind::Result(k)) => (false, Some(self.results[k].id.clone())),
+            _ => (false, None),
+        };
+        self.model = m;
+        self.requery();
+        let kept = if explorer { Some(self.results.len()) } else { id.and_then(|id| self.results.iter().position(|h| h.id == id)) };
+        if let Some(k) = kept {
+            self.hot = Some(k + 1); // row 0 is the search field
+        }
+        if self.visible {
+            self.place();
+            self.paint();
+        } else {
+            self.relayout();
+        }
+    }
+
+    /// Takes in icons that arrived: repaints, or while hidden converts them now to keep the show path lean.
+    pub fn refresh(&mut self) {
+        // It may be the Recycle Bin's new icon: remake that bitmap from the cache.
+        self.bitmaps.retain(|k, _| k.0 != RECYCLE_BIN);
+        if self.visible {
+            self.paint();
+        } else if self.target.is_some() {
+            self.sync_icons();
+        }
+    }
+
+    /// Drops the target and creates `r` at once; choosing Hardware again retries the GPU.
+    pub fn set_render(&mut self, r: Render) {
+        self.render = r;
+        self.hw_failed = false;
+        self.drop_target();
+        let made = self.ensure_target();
+        report("render target", made);
+        if self.visible {
+            self.paint();
+        }
+    }
+
+    fn searching(&self) -> bool {
+        !self.search.text().trim().is_empty()
+    }
+
+    /// Per keystroke: one index query. The selection starts on the first result.
+    fn requery(&mut self) {
+        let q = self.search.text().trim();
+        self.results = self.model.index.query(q, 10).into_iter().map(|e| Hit { name: e.name.clone(), kind: e.kind, id: e.id.clone() }).collect();
+        self.explorer_row = if q.is_empty() { String::new() } else { s::explorer_row(q) };
+        self.hot = self.searching().then_some(1);
+    }
+
+    /// Screen readers take the panel for one control named by its title (shown nowhere): put the selected row there.
+    /// shortcut: only the selected row can be read, not the whole list; write a UI Automation provider if that is asked for.
+    fn announce(&self) {
+        let kind = self.hot.map_or(RowKind::Search, |i| self.rows[i].kind);
+        let text = match kind {
+            // Their labels are icon glyphs.
+            RowKind::Lock => s::LOCK.get().into(),
+            RowKind::Sleep => s::SLEEP.get().into(),
+            RowKind::PinnedFolder(f) if !self.model.folder_info[f].1 => format!("{} {}", self.label(kind), s::NOT_FOUND.get()),
+            k => self.label(k).to_string(),
+        };
+        // SAFETY: our own window; the string outlives the call.
+        unsafe {
+            let _ = SetWindowTextW(self.hwnd, PCWSTR(wide(text).as_ptr()));
+            NotifyWinEvent(EVENT_OBJECT_FOCUS, self.hwnd, OBJID_CLIENT.0, CHILDID_SELF as i32);
+        }
+    }
+
+    fn scale(&self) -> f32 {
+        self.dpi as f32 / 96.0
+    }
+
+    /// Rows and size for the current model, DPI and height cap. Rows that overflow their band are
+    /// dropped. shortcut: no scrolling of the middle band; only a very long pin list overflows (frequent rows go first).
+    fn relayout(&mut self) {
+        let c = Counts { pinned_programs: self.model.pinned.len(), frequent: self.model.frequent.len(), pinned_folders: self.model.folders.len(), browser: self.model.browser.is_some(), editor: self.model.editor.is_some(), screenshot: self.model.launches.contains_key(SNIPPING_ID) };
+        let (w, h, mut rows) = layout::layout(&c, self.scale(), self.menu_h);
+        if self.searching() {
+            let (w, h, rows) = layout::search_layout(self.results.len(), self.scale(), w, h);
+            (self.rows, self.size) = (rows, (w.ceil() as i32, h.ceil() as i32));
+            return;
+        }
+        // Both columns end where "All programs" ends; rows past that do not fit.
+        let ap = rows.iter().find(|r| r.kind == RowKind::AllPrograms).map_or((h, h), |r| (r.y, r.y + r.h));
+        rows.retain(|r| match r.kind {
+            RowKind::PinnedProgram(_) | RowKind::Frequent(_) => r.y + r.h <= ap.0 + 0.5,
+            RowKind::PinnedFolder(_) | RowKind::Place(_) => r.y + r.h <= ap.1 + 0.5,
+            _ => true,
+        });
+        self.rows = rows;
+        self.size = (w.ceil() as i32, h.ceil() as i32);
+    }
+
+    /// Picks up the monitor DPI, lays out and moves the window next to the Start button.
+    fn place(&mut self) {
+        let Some(at) = self.at else { return };
+        // SAFETY: plain monitor and window calls on the UI thread.
+        unsafe {
+            let centre = POINT { x: (at.monitor.left + at.monitor.right) / 2, y: (at.monitor.top + at.monitor.bottom) / 2 };
+            let (mut dx, mut dy) = (0, 0);
+            if GetDpiForMonitor(MonitorFromPoint(centre, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut dx, &mut dy).is_ok() && dx != self.dpi && dx >= 96 {
+                match Fonts::new(&self.dw, self.family, dx as f32 / 96.0) {
+                    Ok(f) => (self.dpi, self.fonts) = (dx, f),
+                    Err(e) => report("text format", Err(e)),
+                }
+            }
+            let work_h = (at.work.bottom - at.work.top) as f32;
+            self.menu_h = (work_h * MENU_SHARE).max(layout::MIN_H * self.scale()).min(work_h);
+            self.relayout();
+            let (w, h) = self.size;
+            let (x, y) = placement::place_menu(taskbar::centered(), w, h, at.start, at.taskbar, at.monitor, at.work);
+            report("SetWindowPos", SetWindowPos(self.hwnd, Some(HWND_TOPMOST), x, y, w, h, SWP_NOACTIVATE));
+            if self.visible {
+                hooks::set_panel_rect(self.screen_rect());
+            }
+            if let Some(t) = &self.target
+                && t.Resize(&D2D_SIZE_U { width: w as u32, height: h as u32 }).is_err()
+            {
+                self.drop_target();
+            }
+        }
+    }
+
+    /// Creates the surfaces once at startup while cloaked, so the first open costs no more than later ones.
+    fn prime(&mut self) {
+        let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 1);
+        // SAFETY: plain window calls on our own window.
+        unsafe {
+            let _ = SetWindowPos(self.hwnd, None, 0, 0, self.size.0, self.size.1, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
+            let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+            self.paint();
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
+            SetTimer(Some(self.hwnd), TRIM_TIMER, TRIM_AFTER_MS, None);
+        }
+        let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 0);
+    }
+
+    // No disk, UIA or catalog work here: this is the measured open path.
+    fn show(&mut self, at: Option<TaskbarInfo>) {
+        icons::shown();
+        self.at = at.or_else(cursor_info);
+        self.accent = accent();
+        self.hot = None;
+        self.place();
+        let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 1);
+        self.visible = true;
+        // SAFETY: plain window calls on our own window.
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_SHOWNORMAL);
+            // Foreground before the first visible frame: DWM draws solid grey instead of acrylic for a
+            // window first seen inactive, and keeps it grey after activation until the next show.
+            let _ = SetForegroundWindow(self.hwnd);
+            if GetForegroundWindow() != self.hwnd {
+                // Refused by the foreground lock: borrow the foreground thread's input state for one call.
+                let fg = GetWindowThreadProcessId(GetForegroundWindow(), None);
+                let me = GetCurrentThreadId();
+                if fg != 0 && fg != me && AttachThreadInput(fg, me, true).as_bool() {
+                    let _ = SetForegroundWindow(self.hwnd);
+                    let _ = AttachThreadInput(fg, me, false);
+                }
+            }
+            // Detaching can leave us in front with no keyboard focus (seen when the taskbar was in front):
+            // keys then come as WM_SYSCHAR and are lost, and a click does not help, the window being active already.
+            let _ = SetFocus(Some(self.hwnd));
+            self.paint();
+            // Drawn already: drop the WM_PAINT that ShowWindow queued.
+            let _ = ValidateRect(Some(self.hwnd), None);
+            let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 0);
+        }
+        hooks::set_panel_rect(self.screen_rect());
+        self.announce();
+        // After the first frame: warm the All programs icons so the cascade opens with them.
+        menus::prefetch(self.hwnd);
+        if let Some(k) = self.icon_key(RowKind::Place(Place::RecycleBin)) {
+            icons::reload(self.hwnd, k);
+        }
+    }
+
+    fn screen_rect(&self) -> Option<Rect> {
+        let mut r = RECT::default();
+        // SAFETY: valid out pointer, our own window.
+        unsafe { GetWindowRect(self.hwnd, &mut r) }.ok()?;
+        Some(Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom })
+    }
+
+    pub fn close(&mut self) {
+        if self.visible {
+            self.hide();
+        }
+    }
+
+    fn hide(&mut self) {
+        hooks::set_panel_rect(None);
+        self.visible = false;
+        self.hot = None;
+        self.tracking_leave = false;
+        self.caret = None;
+        self.search.clear();
+        self.requery();
+        self.relayout();
+        // SAFETY: plain window calls on our own window. The target is kept.
+        unsafe {
+            let _ = KillTimer(Some(self.hwnd), CASCADE_TIMER);
+            let _ = KillTimer(Some(self.hwnd), CARET_TIMER);
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
+            SetTimer(Some(self.hwnd), TRIM_TIMER, TRIM_AFTER_MS, None);
+        }
+        // Only the panel's own icons stay cached while hidden.
+        let keep: HashSet<Key> = self.rows.iter().filter_map(|r| self.icon_key(r.kind)).collect();
+        self.bitmaps.retain(|k, _| keep.contains(k));
+        icons::hide_trim(keep);
+    }
+}

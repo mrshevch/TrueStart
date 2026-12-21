@@ -1,0 +1,40 @@
+# Push a tag like v0.1.0, equal to the version in Cargo.toml, to publish a release.
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions: {}
+
+jobs:
+  check:
+    permissions:
+      contents: read
+    uses: ./.github/workflows/ci.yml
+
+  release:
+    needs: check
+    runs-on: windows-2025
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The tag is the version in Cargo.toml
+        run: |
+          $version = (cargo metadata --no-deps --locked --format-version 1 | ConvertFrom-Json).packages[0].version
+          if ($env:GITHUB_REF_NAME -cne "v$version") { throw "Tag $env:GITHUB_REF_NAME, but Cargo.toml has $version" }
+      - run: cargo build --release --locked
+      # Inno Setup is part of the runner image.
+      - run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\truestart.iss'
+      - name: Checksum
+        working-directory: target/installer
+        run: |
+          $hash = (Get-FileHash TrueStart-Setup.exe -Algorithm SHA256).Hash.ToLower()
+          "$hash  TrueStart-Setup.exe" | Set-Content TrueStart-Setup.exe.sha256
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create $env:GITHUB_REF_NAME target/installer/TrueStart-Setup.exe target/installer/TrueStart-Setup.exe.sha256 --verify-tag --generate-notes --title "TrueStart $env:GITHUB_REF_NAME"

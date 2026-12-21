@@ -1,0 +1,9 @@
+/target
+.superpowers/
+
+# Working notes of the author, not published (ADR 0005)
+/specs/
+/spikes/
+/tools/
+/RAM-audit.md
+/TODOS.md

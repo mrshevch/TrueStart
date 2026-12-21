@@ -1,0 +1,216 @@
+# Manual checks
+
+The texts quoted in Russian are those of the Russian menu; the English ones stand next to them in `src/ui/strings.rs`.
+
+Run on the installed copy. Its hooks ignore injected input, so an agent can check the panel only on a copy built without hooks.
+
+## App skeleton and hooks
+
+- Lone Win toggles the window and the system Start never appears.
+- Win+R, Win+E, Win+X and Win+Shift+S work.
+- After Win+L and unlock, the first lone Win toggles.
+
+## Start-button tracking
+
+- Start click x20 toggles, and the system Start never opens.
+- After pinning or unpinning a taskbar icon, a Start click still toggles.
+- After `Stop-Process -Name explorer`, Start clicks toggle again, without a Win press in between.
+- Move the pointer on and off the taskbar for a minute while the PC is busy (a build, an install), then click Start: TrueStart opens. The same on a second monitor's taskbar.
+
+## Catalog scan and UserAssist seed
+
+- After installing a program that adds a Start Menu shortcut, it appears in the catalog without restarting TrueStart.
+- A system folder with a desktop.ini (e.g. Accessories) shows its translated name.
+- On first run (no config.toml), frequently used apps appear, seeded from UserAssist.
+
+## Actions
+
+- An app launched from the menu has explorer.exe as its parent process.
+- Run as administrator shows the UAC prompt.
+- Open file location opens Explorer with the .lnk target selected.
+- The Explorer search row opens a search for the typed query.
+
+## Panel window and rendering
+
+- The panel opens at the Start button, with acrylic and round corners, in < 50 ms by feel.
+- Arrow navigation, Enter, Esc and click-outside work.
+- The pinned standard folders open and are named in the menu's language, whatever the language of Windows.
+- Explorer, Recycle Bin, Terminal, Screenshot (Snipping Tool), Settings and Run work.
+- Lock and Sleep act at once; "Выключение" opens Завершение работы / Перезагрузка / Выход.
+- Right-click on Корзина: "Очистить корзину" asks for confirmation, and is disabled when the bin is empty; the icon follows on the next open.
+- With a centred taskbar the menu opens in the middle of the monitor.
+- A program started from the menu comes to the front, also when it already runs behind another window. Its open window is shown (restored if minimised), and no second one opens: Notepad, Calculator, the browser and the editor rows. Right-click > "Открыть новое окно" does open a second one, on programs and on the browser, editor and terminal rows.
+- Open by clicking Start while another app is focused, then press Esc; reopen and click outside — both close the panel.
+
+## Panel regression checks
+
+Run all of them after any change in `src/ui/`. Expected results describe the panel as of 2026-12-21. "Repeat with the CPU
+renderer" means: footer, right click, "Отрисовка", "Процессор (CPU)".
+
+### Opening and closing
+
+| # | Do | Expect |
+|---|---|---|
+| P1 | Press Win; press it again | The panel opens next to the Start button (centred taskbar: middle of the monitor), blurred, with round corners; the second press closes it |
+| P2 | Open, press Esc | It closes |
+| P3 | Open, click another window or the desktop | It closes |
+| P4 | Open with the pointer already over the place where a row appears | No row is selected until the pointer moves |
+| P5 | Hover a row, type "a", close, open again | Nothing is selected, the search field is empty, there is no caret |
+| P6 | Close, wait over a minute, open | It opens as usual; before that Task Manager shows about 1 MB for `truestart.exe` |
+
+### Look
+
+| # | Do | Expect |
+|---|---|---|
+| P7 | Look at the header and the left column | Round account picture (an accent-coloured disc without one) and name; "Закреплённые" above the pins (absent with no pins), "Недавние" above the frequent programs, "Все программы ▸" at the bottom; a dimmed description under a program's name when it has one |
+| P8 | Look at the right column | Pinned folders with ▸, Проводник, Корзина; a line; Браузер, Редактор with the program's name beneath; a line; Параметры, Терминал, Скриншот, Выполнить…. The block ends level with "Все программы" |
+| P9 | Look at the footer | Lock and Sleep glyph buttons, then "Выключение ▾" |
+| P10 | Look at the icons | Every program, folder and right-column row has one, sharp at the current scaling; Корзина shows empty or full as it is |
+| P11 | Repeat P7–P10 with the CPU renderer | The same picture; switch back to the GPU afterwards |
+| P12 | Change the scaling (Settings > Display) and open | Text and icons are sharp and nothing is cut off |
+
+### Mouse
+
+| # | Do | Expect |
+|---|---|---|
+| P13 | Move over the rows, then out of the panel | One row at a time is highlighted under its icon; none after leaving |
+| P14 | Rest on "Все программы", then on a pinned folder | Its cascade opens by itself after the system menu delay |
+| P15 | Pass quickly over "Все программы" to another row | No cascade opens (with the system menu delay at 0, `MenuShowDelay`, it may) |
+| P16 | Click the search field | A blinking caret appears; before the click there is none |
+| P17 | Click an empty place of the panel | Nothing happens, the panel stays |
+
+### Keyboard
+
+| # | Do | Expect |
+|---|---|---|
+| P18 | Open, press Down repeatedly, then Up | The selection walks down the left column to "Выключение" and stays there; Up goes back to the search field |
+| P19 | Press Left and Right from several rows | The selection moves to the row of the other column at the same height; in the footer it moves between the three buttons |
+| P20 | Select "Все программы" or a pinned folder, press Right | Its cascade opens at once |
+| P21 | Select a program, press Enter | It starts and the panel closes |
+| P22 | Select a row, press Shift+F10 or the Menu key | Its context menu opens at the row; with nothing selected nothing happens |
+
+### Search
+
+| # | Do | Expect |
+|---|---|---|
+| P23 | Open and type "пар" | The first letter is not lost; up to 10 results, the first one selected, "Искать «пар» в Проводнике" last; Settings pages are marked "Параметр" on the right |
+| P24 | Press Down past the end, then Up past the start | The selection stops at the last row and at the first result; it never reaches the field |
+| P25 | Backspace, Ctrl+Backspace, Ctrl+A then a letter | Deletes a letter, a word; Ctrl+A paints the text selected and the letter replaces it |
+| P26 | Type only spaces | The ordinary panel stays, no results |
+| P27 | With text typed press Esc, then Esc again | The first clears the text and brings the ordinary panel back, the second closes it |
+| P28 | Type something that matches nothing | Only the Explorer row is left, and it is selected |
+| P29 | Enter on an application, a Settings page, the Explorer row | It starts; the page opens; Explorer searches for the text |
+
+### Rows and menus
+
+| # | Do | Expect |
+|---|---|---|
+| P30 | Click each row of the right column | It opens what it names and the panel closes |
+| P31 | Click a pinned folder | It opens in Explorer; a missing one is dimmed, marked "(не найдена)" and offers "Открепить" instead |
+| P32 | Right-click a pinned program | Open new window, file location and run as administrator (both absent for Store apps), unpin, move up/down (grey when impossible); each works, and moving keeps the panel open |
+| P33 | Right-click a frequent program and an application in the results | The same menu with "Закрепить", or "Открепить" if it is pinned |
+| P34 | Right-click Браузер, Редактор, Терминал, Скриншот | "Открыть новое окно" only |
+| P35 | Right-click Проводник, Параметры, Выполнить…, "Все программы", a Settings result | No menu |
+| P36 | Right-click Корзина | "Открыть" and "Очистить корзину", the latter grey when the bin is empty |
+| P37 | "Запуск от имени администратора", then decline UAC | Nothing starts |
+| P38 | Click "Выключение" | "Завершение работы", "Перезагрузка", "Выход"; Esc closes only this menu |
+| P39 | Right-click the footer | "Отрисовка" with the GPU/CPU choice and "Язык / Language", the current ones marked; a choice applies at once |
+| P40 | Open any of these menus, click another window | The menu and the panel both close |
+| P41 | Click Lock; Sleep; an item of "Выключение" | The panel closes and the action follows. Last, as they interrupt the session |
+| P42 | Open, press Alt+F4 | The panel closes; `truestart.exe` keeps running |
+| P43 | With Narrator on, open, press Down a few times, type a letter | Narrator reads the search field, then each selected row, then the first result |
+| P44 | Start Task Manager, minimise it, start it from the menu | Its window comes back, and no second one opens |
+
+## Cascades, icons and item context menu
+
+- The All programs cascade matches the system list, folders come first, and the menus are dark (the power popup too).
+- Every folder in the All programs cascade, at every level, has the yellow folder icon.
+- A folder with more than 30 entries shows "Открыть папку…".
+- Each context-menu item works, and pins survive a restart.
+- Resting the pointer on "All programs" or a pinned folder opens its cascade; Right arrow opens it at once; clicking a subfolder in a folder cascade opens it in Explorer.
+- Icons appear in the panel rows and in cascade items (possibly a moment after the menu opens).
+- Right-click on an app inside All programs offers Pin, and the app appears in the pinned list.
+- Clicking a missing (dimmed) pinned folder offers Unpin.
+
+## Search
+
+- Typing focuses the search box at once (the first character after opening appears in it). No caret is drawn until the field is clicked; then it blinks.
+- Change the taskbar alignment (left/centre) while TrueStart runs, then click Start: TrueStart opens, not the system menu. The same with a centred taskbar after opening and closing a few programs, and on a second monitor's taskbar.
+- Click the empty taskbar (then the desktop), then the Start button: the background is blurred, not solid grey, and typing works, both with and without a click on the search field.
+- "vd" finds Virtual Desktop and "сеть" finds the network settings page. On the Russian layout, pressing P, A finds Paint.
+- The Explorer row opens Explorer search.
+
+## Footer menu, rendering switch
+
+- Right-click on the footer row (and Shift+F10 / the Menu key on it) opens a dark popup: "Отрисовка" with the submenu "Видеокарта (GPU)" / "Процессор (CPU)", and "Язык / Language" (below); the current choices are marked. Left-click on the footer still opens the power menu.
+- Picking the other choice switches the rendering at once, without a restart, and the panel redraws correctly.
+- After a restart the saved choice is used (config.toml `render` matches).
+- Picking "Видеокарта (GPU)" while it is already selected is harmless.
+
+## Languages
+
+- With no `language` in config.toml: Russian on a Russian Windows, English on any other.
+- Right-click on the footer > "Язык / Language" > the other language: every row, caption, folder name and popup changes at once, without a restart, and the current choice is marked. After a restart the choice stays.
+- In English: "All apps", "File Explorer", "Recycle Bin", "Power" and the search hint are not cut off, also at 200% and on a low screen; P7-P9, P23, P31 and P38 show the English texts.
+- In both languages "звук" and "sound" find the sound settings page.
+- `--nope` and `--status` show their box in the chosen language, with the menu running or not.
+- `--install` in either language: "Show more options" in Explorer has "Закрепить в TrueStart" or "Pin to TrueStart", in the language of the account that confirmed UAC. Switching later does not change it; installing again does.
+- A clean Windows (Sandbox) without the Visual C++ runtime starts the program.
+
+## Single instance, commands, Explorer verbs
+
+- Run `truestart.exe --install` (asks for UAC once). Right-click a program (.exe or .lnk) and a folder, then "Show more options": "Закрепить в TrueStart" appears and pins it; the panel shows it at once.
+- After `--install`: TrueStart runs from `C:\Program Files\TrueStart`, not elevated; it runs again after sign-out and sign-in; ending it in Task Manager brings it back within about a minute.
+- Ctrl+Alt+Del, Task Manager, Win: only TrueStart opens. Then the same with a click on the Start button.
+- `truestart.exe --uninstall` removes the entries, the tasks and the program, and keeps the config; running it twice is harmless.
+- Starting `truestart.exe` a second time does not create a second instance (one `truestart.exe` in Task Manager; `truestart-helper.exe` is the Win-key helper).
+- `truestart.exe --show` while the instance runs toggles the panel.
+- `truestart.exe --pin <path>` / `--unpin <path>` with the instance running updates the panel; with no instance running it edits config.toml directly.
+- Pinning a .txt file (`--pin C:\x\a.txt`) shows a message box and changes nothing.
+- A bad flag (`--nope`) shows a readable message box in the menu's language, in the release build too.
+- `--show` with no instance running shows a message box.
+
+## All users and files in use (ADR 0004)
+
+- Install over a version that had tasks for one account: Task Scheduler shows both tasks for the group Users, and the Explorer entry appears once.
+- A second account signs in: its menu and helper start, with its own pins; "Закрепить в TrueStart" is there.
+- Switch between two signed-in accounts (Win+L > other user): Win and the Start button work in both.
+- End `truestart.exe` in the second account, then in the first: each comes back within about a minute, in its own session.
+- Leave it running for ten minutes: Task Manager still shows one `truestart.exe` and one `truestart-helper.exe` per session.
+- Uninstall from the installed exe, install again without a restart, then restart: TrueStart is still there and starts; no `*.old` files are left in `C:\Program Files\TrueStart`.
+- Uninstall from the installed exe, then restart: the folder is gone.
+- Update (`--install` from a new build) while another user is signed in: it succeeds; that user keeps the old menu until they sign in again, then gets the new one; the `*.old` files are gone after a restart.
+- `--install` from an account without administrator rights, UAC answered by another administrator: note how long the success box takes (up to about a minute) and that the menu belongs to the account in front, not to the administrator.
+- As a user without administrator rights: Win opens the menu, except with an administrator window in front.
+
+## Setup (ADR 0005)
+
+Build: `cargo build --release`, then `ISCC.exe installer\truestart.iss`. Run these in a VM where possible.
+
+- **Install**, box unticked: UAC and one page with the box are the only questions; the last page says to press Win, and Win opens TrueStart. Settings > Apps shows it with icon, version and publisher. The box's text is not cut off, in both languages and at 200%.
+- Windows in Russian: Russian wizard. Windows in English or German: English.
+- Windows 10, Windows 11 before 24H2, an ARM PC: a clear message, nothing is installed.
+- **Update** with a newer version, and **repair** with the same one, while TrueStart runs: one entry in Settings with the new version, pins are kept, no request to restart Windows. The same over an earlier `--install`, which had no entry.
+- **Box ticked**: Start is blocked at the end. Run Setup again: the box is not offered, and Start stays blocked.
+- Box ticked where blocking fails (a VM whose Start package was removed): the last page says so.
+- **Install fails** (keep `C:\Program Files\TrueStart\truestart.new` open without sharing): one box with the reason, then Setup's page says that it is not complete; no new entry in Settings.
+- **Uninstall** from Settings: menu, helper, tasks, Explorer entries, `C:\Program Files\TrueStart` and the entry are gone without a restart; Win opens the system Start; the settings in `%APPDATA%` stay.
+- **Uninstall with Start blocked**: Start is back. If the program returns an error, its box appears, and the program and the entry stay.
+- `truestart.exe --uninstall` by hand after Setup: one UAC prompt, one result box, no entry left. With `--uninstall --elevated` from an administrator prompt the entry stays, and Uninstall in Settings removes it.
+- From an account without administrator rights, another administrator answering UAC: Setup finishes within about a minute, the menu belongs to the account in front.
+- **Silent**, from an administrator prompt: `TrueStart-Setup.exe /VERYSILENT` and `unins000.exe /VERYSILENT` show nothing and return 0; `/TASKS=blockstart` also blocks Start.
+- Task Manager still shows `truestart.exe` and `truestart-helper.exe` under these names.
+
+## Blocking the system Start
+
+Install the build first (`--install`): an older installed copy has no item to restore Start and its `--uninstall` does not lift the block.
+
+- `--block-system-start`, UAC declined: no box, `--status` says the same as before.
+- `--block-system-start`, UAC accepted: the box says it worked. `StartMenuExperienceHost.exe` is gone from Task Manager and stays away after a restart; Win opens TrueStart; `C:\Program Files\TrueStart\start-blocked` exists. The same on a PC that is already blocked without the file.
+- `--block-system-start` with TrueStart not installed, or with one of its tasks disabled: it refuses and Start is not blocked.
+- `--status` without administrator rights: blocked; off; and with the file present but Start not blocked, "undone by a Windows update".
+- The "Выключение" dropdown ends with "Вернуть стандартный Пуск" only while Start is blocked. It closes the menu, the UAC prompt and the result box come to the front, and the item is gone the next time the menu is opened.
+- After restoring, Win still opens TrueStart. After `--uninstall` on a blocked PC, Win opens the system Start and `C:\Program Files\TrueStart` is gone (after a restart if it was started from there).
+- Both commands with UAC answered by another administrator's account.
+- The command in each result box that has one, copied into Win+R, works.
+- `--uninstall` where Start was never blocked succeeds even if the package status cannot be read.

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrueStart: the Start menu they took away, for Windows 11</title>
+<meta name="description" content="Windows 8 took the Start menu away and it never came back. TrueStart is that menu for Windows 11. Free, no ads, no web results.">
+<link rel="canonical" href="https://mrshevch.github.io/TrueStart/">
+<link rel="alternate" hreflang="en" href="https://mrshevch.github.io/TrueStart/">
+<link rel="alternate" hreflang="ru" href="https://mrshevch.github.io/TrueStart/ru/">
+<link rel="alternate" hreflang="x-default" href="https://mrshevch.github.io/TrueStart/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="TrueStart: the Start menu they took away, for Windows 11">
+<meta property="og:description" content="Programs on the left, places on the right, no ads and no web results. Free and open source.">
+<meta property="og:url" content="https://mrshevch.github.io/TrueStart/">
+<meta property="og:locale" content="en_US">
+<meta property="og:image" content="https://mrshevch.github.io/TrueStart/assets/screenshots/menu-en.png">
+<meta property="og:image:alt" content="The TrueStart menu">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="icon" href="assets/logo.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header class="wrap top">
+  <span class="brand"><img src="assets/logo.svg" alt="" width="36" height="36">TrueStart</span>
+  <a href="ru/" hreflang="ru" lang="ru">Русский</a>
+</header>
+
+<main>
+<section class="hero"><div class="wrap split">
+  <div>
+    <h1>The Start menu they took away</h1>
+    <p>Windows 8 removed it in 2012. Windows 10 and 11 brought back the name, with tiles, recommendations and web results, but not the menu itself.</p>
+    <p>TrueStart is that menu, made for Windows 11: your programs on the left, your folders and tools on the right. Small, fast, and nothing extra.</p>
+    <p><a class="button" href="https://github.com/MrShevch/TrueStart/releases/latest/download/TrueStart-Setup.exe">Download TrueStart</a></p>
+    <p class="note">Windows 11 24H2 or later, 64-bit Intel or AMD. Free, MIT license.</p>
+  </div>
+  <figure><img src="assets/screenshots/menu-en.png" alt="The TrueStart menu: pinned and recent programs on the left; folders, browser, settings and other places on the right; a search field and power buttons."></figure>
+</div></section>
+
+<section><div class="wrap">
+  <h2>What it does</h2>
+  <div class="split">
+    <ul>
+      <li>Opens with the Win key or the Start button, in place of the Windows menu.</li>
+      <li>Keeps the programs and folders you pin. Rest the pointer on a pinned folder and its contents open beside it.</li>
+      <li>Shows all your programs as a list that unfolds, with the programs you launch most often close at hand.</li>
+      <li>Finds programs and Windows settings as soon as you type.</li>
+      <li>Has no ads and no web results.</li>
+      <li>Speaks English and Russian.</li>
+    </ul>
+    <figure><img src="assets/screenshots/programs-en.png" loading="lazy" alt="The list of all programs open beside the TrueStart menu."><figcaption>All programs</figcaption></figure>
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <h2>Compared with the Windows Start menu</h2>
+  <p>Measured on one PC on 21 December 2026. On yours the numbers will differ.</p>
+  <div class="table" role="region" aria-label="Measurements" tabindex="0"><table>
+    <thead><tr><td></td><th scope="col">TrueStart</th><th scope="col">Windows Start and Search</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Memory while closed</th><td>about 1 MB after a minute, 11–23 MB before that (the menu alone; its helper adds up to 9 MB)</td><td>about 164 MB: Start 42, Search 33, its web parts 89</td></tr>
+      <tr><th scope="row">Processes</th><td>2</td><td>8</td></tr>
+      <tr><th scope="row">Time to open</th><td>usually 9.5 ms, 13 ms at worst in 20 tries</td><td>not measured</td></tr>
+    </tbody>
+  </table></div>
+  <p><strong>Installing TrueStart does not free this memory by itself.</strong> The Windows menu keeps running next to it unless you tick “Turn off the Windows Start menu” in the setup. That frees the memory of Start only. Windows Search still runs: TrueStart cannot turn it off yet.</p>
+  <div class="table" role="region" aria-label="Features" tabindex="0"><table>
+    <thead><tr><td></td><th scope="col">TrueStart</th><th scope="col">Windows Start</th></tr></thead>
+    <tbody>
+      <tr><th scope="row">Pinned programs</th><td>a list with descriptions</td><td>a grid of icons</td></tr>
+      <tr><th scope="row">Pinned folders that unfold</th><td>yes</td><td>no, a row of folder shortcuts</td></tr>
+      <tr><th scope="row">All programs</th><td>an unfolding menu</td><td>a full-page list</td></tr>
+      <tr><th scope="row">Search</th><td>programs and Windows settings; files are searched in File Explorer</td><td>programs, settings, files and the web</td></tr>
+      <tr><th scope="row">Ads and web results</th><td>none</td><td>possible</td></tr>
+      <tr><th scope="row">Recycle Bin, Terminal, Run</th><td>in the menu</td><td>not in the menu</td></tr>
+      <tr><th scope="row">Recent files, jump lists, drag and drop, touch layout, account and phone panels</th><td>no</td><td>yes</td></tr>
+    </tbody>
+  </table></div>
+</div></section>
+
+<section><div class="wrap">
+  <h2>How to install</h2>
+  <div class="split">
+    <ol>
+      <li><strong>Download and open</strong> <a href="https://github.com/MrShevch/TrueStart/releases/latest/download/TrueStart-Setup.exe">TrueStart-Setup.exe</a>.</li>
+      <li><strong>Get past the warning.</strong> Windows says that the publisher is unknown, because the program is not signed. Choose <strong>More info</strong>, then <strong>Run anyway</strong>, and agree when Windows asks for administrator rights. If you want to check first, <a href="https://github.com/MrShevch/TrueStart">the whole source code is public</a>.</li>
+      <li><strong>Choose Install</strong>, then press the Win key. TrueStart is installed for everyone who uses the PC. If you turn off the Windows Start menu, that is for everyone too, and you can undo it: in TrueStart, choose Power, then Restore the Windows Start menu.</li>
+    </ol>
+    <figure><img src="assets/screenshots/search-en.png" loading="lazy" alt="Search results in the TrueStart menu."><figcaption>Search: open the menu and type</figcaption></figure>
+  </div>
+</div></section>
+
+<section><div class="wrap">
+  <h2>How to uninstall</h2>
+  <p>Open Settings, then Apps, then Installed apps. Find TrueStart and choose Uninstall. The Windows Start menu comes back, also if you had turned it off.</p>
+</div></section>
+</main>
+
+<footer><div class="wrap">
+  <a href="https://github.com/MrShevch/TrueStart">GitHub</a>
+  <a href="https://github.com/MrShevch/TrueStart/issues">Report a problem</a>
+  <a href="https://github.com/MrShevch/TrueStart/blob/main/LICENSE">MIT license</a>
+</div></footer>
+</body>
+</html>

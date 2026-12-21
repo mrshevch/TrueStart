@@ -1,0 +1,172 @@
+//! All UI text in one table, Russian and English side by side: a text without one of them does not compile.
+
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
+
+use windows::Win32::Globalization::GetUserDefaultUILanguage;
+use windows::Win32::System::SystemServices::LANG_RUSSIAN;
+
+use crate::config::Language;
+
+static RUSSIAN: AtomicBool = AtomicBool::new(false);
+
+/// Sets the language of this process.
+pub fn set(l: Language) {
+    let ru = match l {
+        Language::Ru => true,
+        Language::En => false,
+        // SAFETY: plain query. The low 10 bits are the language, the rest the country.
+        Language::Auto => (unsafe { GetUserDefaultUILanguage() }) as u32 & 0x3FF == LANG_RUSSIAN,
+    };
+    RUSSIAN.store(ru, Relaxed);
+}
+
+pub fn russian() -> bool {
+    RUSSIAN.load(Relaxed)
+}
+
+/// Russian, English.
+pub struct Text(pub &'static str, pub &'static str);
+
+impl Text {
+    pub fn get(&self) -> &'static str {
+        if russian() { self.0 } else { self.1 }
+    }
+}
+
+/// The command line of the installed program: it is not on PATH, and Win+R takes this. Alone on its line, to be copied.
+macro_rules! installed {
+    ($flag:literal) => {
+        concat!(r#""%ProgramFiles%\TrueStart\truestart.exe" "#, $flag)
+    };
+}
+
+// The same in both languages.
+pub const POWERSHELL: &str = "PowerShell";
+pub const LANGUAGE: &str = "Язык / Language";
+pub const LANGUAGE_RU: &str = "Русский";
+pub const LANGUAGE_EN: &str = "English";
+
+pub const PINNED: Text = Text("Закреплённые", "Pinned");
+pub const RECENT: Text = Text("Недавние", "Recent");
+pub const ALL_PROGRAMS: Text = Text("Все программы", "All apps");
+pub const SEARCH_PLACEHOLDER: Text = Text("Поиск программ и параметров", "Search for apps and settings");
+pub const EXPLORER: Text = Text("Проводник", "File Explorer");
+pub const BROWSER: Text = Text("Браузер", "Browser");
+pub const EDITOR: Text = Text("Редактор", "Editor");
+pub const SETTINGS: Text = Text("Параметры", "Settings");
+pub const RECYCLE_BIN: Text = Text("Корзина", "Recycle Bin");
+pub const EMPTY_BIN: Text = Text("Очистить корзину", "Empty Recycle Bin");
+pub const TERMINAL: Text = Text("Терминал", "Terminal");
+pub const SCREENSHOT: Text = Text("Скриншот", "Screenshot");
+pub const DESKTOP: Text = Text("Рабочий стол", "Desktop");
+pub const DOCUMENTS: Text = Text("Документы", "Documents");
+pub const DOWNLOADS: Text = Text("Загрузки", "Downloads");
+pub const PICTURES: Text = Text("Изображения", "Pictures");
+pub const VIDEOS: Text = Text("Видео", "Videos");
+pub const MUSIC: Text = Text("Музыка", "Music");
+pub const RUN: Text = Text("Выполнить…", "Run…");
+pub const NOT_FOUND: Text = Text("(не найдена)", "(not found)");
+pub const POWER: Text = Text("Выключение", "Power");
+pub const LOCK: Text = Text("Заблокировать", "Lock");
+pub const SLEEP: Text = Text("Спящий режим", "Sleep");
+pub const SHUT_DOWN: Text = Text("Завершение работы", "Shut down");
+pub const RESTART: Text = Text("Перезагрузка", "Restart");
+pub const SIGN_OUT: Text = Text("Выход", "Sign out");
+pub const RESTORE_START: Text = Text("Вернуть стандартный Пуск", "Restore the Windows Start menu");
+pub const OPEN_FOLDER: Text = Text("Открыть папку…", "Open folder…");
+pub const EMPTY: Text = Text("(пусто)", "(empty)");
+pub const OPEN: Text = Text("Открыть", "Open");
+pub const OPEN_LOCATION: Text = Text("Расположение файла", "Open file location");
+pub const NEW_WINDOW: Text = Text("Открыть новое окно", "Open new window");
+pub const RUN_AS_ADMIN: Text = Text("Запуск от имени администратора", "Run as administrator");
+pub const PIN: Text = Text("Закрепить", "Pin");
+pub const UNPIN: Text = Text("Открепить", "Unpin");
+pub const MOVE_UP: Text = Text("Переместить вверх", "Move up");
+pub const MOVE_DOWN: Text = Text("Переместить вниз", "Move down");
+pub const RENDERING: Text = Text("Отрисовка", "Rendering");
+pub const RENDER_GPU: Text = Text("Видеокарта (GPU)", "Graphics card (GPU)");
+pub const RENDER_CPU: Text = Text("Процессор (CPU)", "Processor (CPU)");
+pub const SETTING_TAG: Text = Text("Параметр", "Setting");
+
+/// The last search row.
+pub fn explorer_row(q: &str) -> String {
+    if russian() { format!("Искать «{q}» в Проводнике") } else { format!("Search for “{q}” in File Explorer") }
+}
+
+pub const PIN_TO_TRUESTART: Text = Text("Закрепить в TrueStart", "Pin to TrueStart");
+pub const PIN_REJECTED: Text = Text(
+    "Закрепить можно только программы (.exe, .lnk) и папки с этого компьютера.",
+    "Only apps (.exe, .lnk) and folders on this PC can be pinned.",
+);
+pub const CLI_UNKNOWN: Text = Text("неизвестный параметр", "unknown option");
+pub const CLI_MISSING_PATH: Text = Text("не указан путь для", "no path given for");
+pub const CLI_CONFLICT: Text = Text("несовместимые параметры", "these options cannot be used together");
+pub const INSTALLED: Text = Text(
+    "TrueStart установлен для всех пользователей и будет запускаться при входе в Windows.",
+    "TrueStart is installed for all users and will start when you sign in to Windows.",
+);
+pub const UNINSTALLED: Text = Text("TrueStart удалён. Ваши настройки сохранены.", "TrueStart is uninstalled. Your settings were kept.");
+pub const START_BLOCKED: Text = Text(
+    concat!("Стандартный Пуск заблокирован и не занимает память.\n\nВернуть его: «Выключение» > «Вернуть стандартный Пуск» в меню или команда для окна Win+R:\n", installed!("--restore-system-start")),
+    concat!("The Windows Start menu is blocked and uses no memory.\n\nTo bring it back, choose Power > Restore the Windows Start menu in the menu, or press Win+R and enter:\n", installed!("--restore-system-start")),
+);
+pub const START_RESTORED: Text = Text(
+    "Стандартный Пуск больше не заблокирован.\n\nПока TrueStart установлен, клавиша Win открывает его. Чтобы она снова открывала стандартный Пуск, удалите TrueStart: Параметры > Приложения > Установленные приложения.",
+    "The Windows Start menu is no longer blocked.\n\nWhile TrueStart is installed, the Win key opens TrueStart. To open the Windows Start menu with it again, uninstall TrueStart in Settings > Apps > Installed apps.",
+);
+pub const START_OFF: Text = Text(
+    concat!("Стандартный Пуск не заблокирован.\n\nЗаблокировать его при установленном TrueStart, команда для окна Win+R:\n", installed!("--block-system-start")),
+    concat!("The Windows Start menu is not blocked.\n\nTo block it while TrueStart is installed, press Win+R and enter:\n", installed!("--block-system-start")),
+);
+pub const START_UNDONE: Text = Text(
+    concat!("Обновление Windows сняло блокировку стандартного Пуска.\n\nЗаблокировать снова, команда для окна Win+R:\n", installed!("--block-system-start")),
+    concat!("A Windows update has unblocked the Windows Start menu.\n\nTo block it again, press Win+R and enter:\n", installed!("--block-system-start")),
+);
+pub const START_NEEDS_INSTALL: Text = Text(
+    "сначала установите TrueStart: запустите этот же файл truestart.exe с параметром --install. Если он установлен, включите его задачи «TrueStart» и «TrueStart Keys» в Планировщике заданий. Без них клавиша Win ничего не откроет.",
+    "install TrueStart first: run this same truestart.exe with the option --install. If it is installed, enable its tasks “TrueStart” and “TrueStart Keys” in Task Scheduler. Without them the Win key would open nothing.",
+);
+pub const START_NOT_FOUND: Text = Text("стандартный Пуск не найден в этой Windows.", "this Windows has no Start menu that TrueStart knows.");
+pub const NOT_RUNNING: Text = Text("TrueStart не запущен.", "TrueStart is not running.");
+pub const NOT_ACCEPTED: Text = Text("Запущенный TrueStart не принял команду. Попробуйте ещё раз.", "The running TrueStart did not accept the command. Try again.");
+pub const NO_SYSTEM_FOLDER: Text = Text("системная папка не найдена", "a system folder was not found");
+pub const DID_NOT_CLOSE: Text = Text("запущенный TrueStart не закрылся", "the running TrueStart did not close");
+pub const DID_NOT_START: Text = Text("TrueStart установлен, но задачи входа в систему его не запустили", "TrueStart is installed, but its sign-in tasks did not start it");
+
+pub fn start_unchanged(package: &dyn std::fmt::Display) -> String {
+    if russian() { format!("Windows не изменила состояние пакета {package}") } else { format!("Windows did not change the status of the package {package}") }
+}
+
+pub fn start_half_blocked(e: &dyn std::fmt::Display, undo: &dyn std::fmt::Display) -> String {
+    let cmd = installed!("--restore-system-start");
+    if russian() {
+        format!("{e}\n\nСтандартный Пуск мог остаться заблокированным ({undo}). Вернуть его, команда для окна Win+R:\n{cmd}")
+    } else {
+        format!("{e}\n\nThe Windows Start menu may still be blocked ({undo}). To bring it back, press Win+R and enter:\n{cmd}")
+    }
+}
+
+pub fn failed(e: &dyn std::fmt::Display) -> String {
+    if russian() { format!("Не удалось выполнить операцию: {e}") } else { format!("The operation failed: {e}") }
+}
+
+pub fn config_unreadable(e: &dyn std::fmt::Display) -> String {
+    if russian() {
+        format!("Файл настроек не читается, поэтому изменения не сохранятся: {e}")
+    } else {
+        format!("The settings file cannot be read, so changes will not be saved: {e}")
+    }
+}
+
+pub fn config_not_saved(e: &dyn std::fmt::Display) -> String {
+    if russian() { format!("Настройки не сохранены: {e}") } else { format!("The settings were not saved: {e}") }
+}
+
+pub fn config_reset(backup: &std::path::Path) -> String {
+    let backup = backup.display();
+    if russian() {
+        format!("Файл настроек повреждён, поэтому меню начато заново. Старый файл сохранён:\n{backup}")
+    } else {
+        format!("The settings file is damaged, so the menu starts afresh. The old file was kept:\n{backup}")
+    }
+}

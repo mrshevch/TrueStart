@@ -1,0 +1,12 @@
+pub mod app;
+mod catalog;
+pub mod cli;
+mod config;
+mod input;
+mod ipc;
+mod messages;
+mod search;
+mod system;
+mod taskbar;
+mod ui;
+mod win;

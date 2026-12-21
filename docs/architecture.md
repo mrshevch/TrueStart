@@ -1,0 +1,142 @@
+# Architecture
+
+How TrueStart works today. Decisions that are hard to reverse, with their reasons, are in [adr/](adr/); checks on the real
+screen are in [manual-checks.md](manual-checks.md). Keep this file true when the code changes.
+
+## What must stay true
+
+- **Fast and light.** The first frame comes within 50 ms of the key press, the hidden menu uses no CPU and at most 20 MB
+  of private memory. No polling timers, no WebView, no XAML.
+- **Windows shortcuts keep working.** Only a lone Win press belongs to TrueStart.
+- **The menu never runs as administrator.** Only the small Win-key helper does.
+- **No code in other processes**, nothing written under `C:\Windows`.
+- **Nobody is left without a Start menu.** The system Start can be blocked only where TrueStart is installed, and
+  uninstalling lifts the block first.
+- **No ads, no web results, nothing sent anywhere.**
+
+## Processes and threads
+
+`truestart.exe` is the menu. `truestart-helper.exe` is a copy of it, started with `--keys` and administrator rights; it only
+watches the Win key while an administrator window is in front ([ADR 0002](adr/0002-win-key-over-elevated-windows.md)).
+
+The menu has three threads:
+
+- **Hook thread:** the low-level keyboard and mouse hooks. Callbacks read cached state and post messages, nothing else:
+  Windows silently removes a slow hook.
+- **UI thread:** the panel, popup menus, UI Automation, launching. Nothing slow runs here.
+- **Workers:** reading the program list, icons, folder names, saving the config. They post their results as a boxed value.
+
+One menu runs per session, held by a mutex. A second start with `--show`, `--pin` or `--unpin` passes the command on with
+`WM_COPYDATA` and exits.
+
+## Modules
+
+| Module | Responsibility |
+|---|---|
+| `main.rs`, `cli.rs`, `ipc.rs` | Arguments; passing commands to the running menu |
+| `app.rs`, `messages.rs` | Start-up, the window's message handler, shared state; the private messages |
+| `win.rs` | Small Win32 helpers |
+| `config/` | `config.toml`, pins, ranking by use |
+| `catalog/` | The program list, pinned-folder contents, the default browser and editor |
+| `search/` | Index and matching, the table of Windows settings pages |
+| `input/` | The hooks around a pure Win-key state machine |
+| `taskbar/` | Where the Start buttons are, where the menu opens |
+| `system/` | Launching, power, install, Explorer entries, blocking the system Start |
+| `ui/` | The panel, its layout, popup menus, icons, texts |
+
+Dependencies: `windows`, `windows-core`, `serde`, `toml`.
+
+## Win key
+
+`input/winkey.rs` decides from key events alone. Win goes down: passed through, so every Win+key shortcut works. Another key
+follows: it was a shortcut. Win comes up alone: the hook injects an unassigned key (`0xE8`), so that Explorer sees a
+shortcut and does not open the system Start, and then toggles the menu. Injected keys are ignored.
+
+## Start button
+
+Explorer keeps a hidden window named `Start` on the button; the mouse hook reads its place at the moment of the click
+([ADR 0001](adr/0001-start-button-detection.md)). Where a Windows has no such window, UI Automation is asked, and its last
+good answer is kept. A click on the button is swallowed and toggles the menu. No property-changed handler is registered:
+in `windows` 0.101 it corrupts the heap.
+
+## Panel
+
+- One popup window, created at start and then only shown and hidden. Direct2D and DirectWrite on the system's acrylic.
+- It takes the foreground while cloaked, before its first frame: a window first composed inactive gets solid grey instead
+  of acrylic.
+- The render target stays alive while hidden: releasing it saves memory but makes opening slower. After a minute hidden
+  the resident memory goes back to Windows.
+- GPU rendering by default, CPU on request or when the GPU target cannot be created.
+- `ui/layout.rs` builds a flat list of rows; mouse, keyboard and drawing all use it.
+- For screen readers the panel is one control named after the selected row.
+
+## Cascades and icons
+
+Popup menus are native and owner-drawn, filled when they open. A pinned folder shows at most 30 entries, the most recent
+ones. Icons are extracted on a worker and appear when ready; the top level of "All apps" is requested as soon as the panel
+is shown. Folders there are merged from two places and have no path of their own, so they share the plain folder icon. While
+hidden, only the panel's own icons stay cached. Dark menus use two undocumented `uxtheme` functions; without them menus are
+light.
+
+## Program list
+
+- The two Start Menu folders, merged, plus packaged apps. File watchers trigger a new scan; packaged apps are counted when
+  the menu opens.
+- A program is identified by its AppUserModelID, else its target and arguments, else its path. Pins, usage and duplicates
+  use that id. A pin starts what the list has under its id, because an update may rename the shortcut.
+- Programs start through Explorer, so they are its children, as with the system Start. If a program already has a window,
+  that window is shown instead.
+
+## Search
+
+Matching ignores case and ranks exact names, prefixes, word starts, initials ("vd" finds Virtual Desktop) and substrings, in
+this order. A query is also tried as if typed on the other keyboard layout (English/Russian). Windows has no public list of
+its settings pages, so ours is kept by hand. The last row hands the text to File Explorer.
+
+## Config
+
+`%APPDATA%\TrueStart\config.toml`, one per user, written to a temporary file and then renamed. A damaged file is kept under
+another name and reported.
+
+```toml
+version = 3
+folder_cascade_cap = 30
+render = "hardware"   # or "software"
+language = "auto"     # as Windows; or "ru", "en"
+```
+
+Pins and usage counts follow in the same file.
+
+## Languages
+
+Every text is `Text(russian, english)` in `ui/strings.rs`, so one without the other does not compile. A process sets its
+language once, before it reads its arguments. If another administrator confirms the UAC prompt, error boxes of that
+elevated half and the Explorer entry follow that administrator's language.
+
+## Install and restart
+
+- The program lives in `Program Files\TrueStart`, where only administrators can replace it. Two scheduled tasks for the
+  group Users start the menu and the helper at sign-in, for everybody ([ADR 0004](adr/0004-install-for-all-users.md)).
+- A trigger every minute brings a crashed menu back. While one runs, the new copy finds the mutex and exits at once, silently.
+- A file still in use is renamed to `*.old` and deleted at the next start of Windows.
+- `installer/truestart.iss` only wraps `--install`, `--block-system-start` and `--uninstall` and adds the entry in Windows
+  Settings ([ADR 0005](adr/0005-public-release.md)). If the program reports an error, the setup or the uninstaller stops.
+- The exe has no file description on purpose: Task Manager would show both processes under it.
+
+## Release and site
+
+- Push a tag `v` + the version in Cargo.toml: `release.yml` checks, builds the setup and publishes it with its SHA-256.
+- Publish only what GitHub built: a local build carries the path of your user folder, and so your account name, inside the exe.
+- `pages.yml` publishes `site/` together with `assets/`. The pages find the pictures only in that published folder.
+- `THIRD-PARTY-NOTICES.txt` is made by hand. After a change in Cargo.lock compare it with
+  `cargo tree -e normal,no-proc-macro`. The setup puts it next to the program.
+
+## Blocking the system Start
+
+`--block-system-start` disables the Start package for the whole PC and leaves the marker `start-blocked`
+([ADR 0003](adr/0003-blocking-the-system-start.md)). A Windows update can undo it; `--status` tells. Search is not blocked.
+
+## Errors
+
+One bad item is skipped, never the whole menu. What the user must know is shown in a message box, as the release build has
+no console. A dead network folder is checked on a worker: the answer can take 20 s.
