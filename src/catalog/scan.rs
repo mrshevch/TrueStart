@@ -11,22 +11,28 @@ use crate::config::frequent;
 use std::collections::{BTreeMap, HashMap};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
+use std::time::UNIX_EPOCH;
 use windows::Win32::Foundation::*;
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
 use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Com::*;
 use windows::Win32::System::Com::StructuredStorage::PropVariantToStringAlloc;
+use windows::Win32::System::Registry::*;
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::Win32::UI::Shell::*;
 use windows::ApplicationModel::AppInfo;
-use windows::core::{HSTRING, Interface, PCWSTR};
+use windows::core::{HSTRING, Interface, PCWSTR, w};
 
 static SCAN_RUNNING: AtomicBool = AtomicBool::new(false);
 static SCAN_DIRTY: AtomicBool = AtomicBool::new(false);
 static RECHECK_RUNNING: AtomicBool = AtomicBool::new(false);
 /// AppsFolder item count seen by the last scan; usize::MAX until the first one.
 static APPS_COUNT: AtomicUsize = AtomicUsize::new(usize::MAX);
+/// Start (Unix seconds) of the last count that matched `APPS_COUNT`; 0 until the first one.
+static CHECKED: AtomicI64 = AtomicI64::new(0);
+/// The registry changes before AppsFolder shows the app: a count this soon after a change is not the last one.
+const APPS_SETTLE_S: i64 = 60;
 const WATCH_DEBOUNCE_MS: u64 = 500;
 fn skip(what: &str, e: impl std::fmt::Display) {
     #[cfg(debug_assertions)]
@@ -221,8 +227,29 @@ fn count_appsfolder() -> windows::core::Result<usize> {
     }
 }
 
+/// When a packaged app was last installed, updated or removed, in Unix seconds.
+fn packages_changed() -> Option<i64> {
+    // Undocumented path, but reading it is far cheaper than AppsFolder; if it goes away, every show counts again.
+    let path = w!(r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages");
+    let (mut key, mut t) = (HKEY::default(), FILETIME::default());
+    // SAFETY: valid out pointers; the key is closed.
+    unsafe {
+        RegOpenKeyExW(HKEY_CURRENT_USER, path, None, KEY_QUERY_VALUE, &mut key).ok().ok()?;
+        let r = RegQueryInfoKeyW(key, None, None, None, None, None, None, None, None, None, None, Some(&mut t));
+        let _ = RegCloseKey(key);
+        r.ok().ok()?;
+    }
+    // FILETIME: 100 ns steps since 1601.
+    Some(((t.dwHighDateTime as i64) << 32 | t.dwLowDateTime as i64) / 10_000_000 - 11_644_473_600)
+}
+
+/// No packaged app came or went since the count at `checked`. A `checked` in the future means the clock was set back.
+fn still_valid(changed: Option<i64>, checked: i64, now: i64) -> bool {
+    checked <= now && changed.is_some_and(|c| c + APPS_SETTLE_S <= checked)
+}
+
 /// Menu open: packaged-app installs fire no file watcher, so rescan when the
-/// AppsFolder count changed. Runs on a worker; at most one check at a time.
+/// AppsFolder count changed; it is counted only after a change in the registry. Runs on a worker; at most one check at a time.
 pub fn spawn_recheck(ui: HWND) {
     if SCAN_RUNNING.load(Ordering::SeqCst) || RECHECK_RUNNING.swap(true, Ordering::SeqCst) {
         return;
@@ -233,8 +260,15 @@ pub fn spawn_recheck(ui: HWND) {
         let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
         // The defaults change in Settings without touching any watched folder: re-read them on every show.
         post_defaults(ui);
-        if count_appsfolder().is_ok_and(|n| n != APPS_COUNT.load(Ordering::SeqCst)) {
-            spawn_scan(HWND(ui as _));
+        let now = UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs() as i64);
+        if !still_valid(packages_changed(), CHECKED.load(Ordering::SeqCst), now)
+            && let Ok(n) = count_appsfolder()
+        {
+            if n == APPS_COUNT.load(Ordering::SeqCst) {
+                CHECKED.store(now, Ordering::SeqCst);
+            } else {
+                spawn_scan(HWND(ui as _));
+            }
         }
         if com {
             // SAFETY: this thread initialised COM.
@@ -375,6 +409,15 @@ mod tests {
         let mut got: Vec<_> = links.iter().map(|l| l.display_name.as_str()).collect();
         got.sort();
         assert_eq!(got, ["Ansi", "Click", "Игра"]);
+    }
+
+    #[test]
+    fn apps_are_counted_again_after_a_change() {
+        assert!(still_valid(Some(1000), 1060, 1060));
+        assert!(!still_valid(Some(1000), 1059, 2000), "counted too soon after the change");
+        assert!(!still_valid(Some(1000), 1060, 1059), "clock set back");
+        assert!(!still_valid(None, 1060, 2000), "key not readable");
+        assert!(!still_valid(Some(1000), 0, 2000), "never counted");
     }
 
     #[test]

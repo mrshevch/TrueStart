@@ -75,13 +75,15 @@ in `windows` 0.101 it corrupts the heap.
 Popup menus are native and owner-drawn, filled when they open. A pinned folder shows at most 30 entries, the most recent
 ones. Icons are extracted on a worker and appear when ready; the top level of "All apps" is requested as soon as the panel
 is shown. Folders there are merged from two places and have no path of their own, so they share the plain folder icon. While
-hidden, only the panel's own icons stay cached. Dark menus use two undocumented `uxtheme` functions; without them menus are
-light.
+hidden, only the panel's own icons and that top level stay cached; the first open after a new scan extracts the top level
+again, because an update may have changed an icon. Dark menus use two undocumented `uxtheme` functions; without them menus
+are light.
 
 ## Program list
 
-- The two Start Menu folders, merged, plus packaged apps. File watchers trigger a new scan; packaged apps are counted when
-  the menu opens.
+- The two Start Menu folders, merged, plus packaged apps. File watchers trigger a new scan. Packaged apps have no watcher:
+  when the menu opens they are counted, but only if an undocumented registry key says that one was installed, updated or
+  removed since the last count (or less than 60 s before it). If the key cannot be read, they are counted on every open.
 - A program is identified by its AppUserModelID, else its target and arguments, else its path. Pins, usage and duplicates
   use that id. A pin starts what the list has under its id, because an update may rename the shortcut.
 - Programs start through Explorer, so they are its children, as with the system Start. If a program already has a window,

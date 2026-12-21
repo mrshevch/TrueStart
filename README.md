@@ -26,7 +26,7 @@ English or Russian.
 - **Pin programs and folders.** A pinned folder opens as a cascade, so a file is two clicks away.
 - **All programs in one cascading menu**, and the ones you use most right in front of you.
 - **Type to search** installed programs and Windows settings. Files are handed to File Explorer.
-- **Light.** About 1 MB of memory once hidden for a minute.
+- **Light.** About 3 MB of memory once hidden for a minute.
 - **The Windows Start menu can be turned off** and kept out of memory, if you want that. You can bring it back at any time.
 - **Nothing is sent anywhere.** No ads, no web results, no telemetry.
 
@@ -54,11 +54,16 @@ Manager shows. Expect other numbers elsewhere.
 
 | | TrueStart | Windows 11 Start + Search |
 |---|---|---|
-| Memory while hidden (the menu alone) | about 1 MB once hidden for a minute; 11–23 MB before that. The Win-key helper adds up to 9 MB, part of it shared with other programs | ~164 MB: StartMenuExperienceHost 42, SearchHost 33, its six WebView2 processes 89 |
+| Memory while hidden | about 3 MB once hidden for a minute (menu 2, Win-key helper 1), about 15 MB right after use | about 194 MB: StartMenuExperienceHost 48, SearchHost 38, its six WebView2 processes 108 |
 | Processes | 2 once installed (menu and Win-key helper) | 8 |
-| Time to open | 9.5 ms median, 13 ms worst of 20 | not measured |
-| Idle CPU | 16 ms over 20 s | not measured |
+| Win key to menu on the screen, 20 times | 22 ms median, 25 ms worst | 30 ms median, 36 ms worst |
+| Typed letter to results, 8 times | 8 ms median, 10 ms worst | 50 ms median, 63 ms worst |
+| CPU time per opening and closing | about 30 ms (version 0.1.0: 290) | about 145 ms |
+| Idle CPU over 20 s | 0–16 ms | 0–31 ms |
 | Size on disk | 0.9 MB executable | part of Windows |
+
+Times are taken from the screen itself, with the same probe for both menus; one screen frame, 7 ms, is its limit. CPU time
+is the sum over the processes of each menu, without the desktop's own drawing.
 
 The memory is only won back once the system programs are blocked. Start can be turned off in the
 setup or with `--block-system-start`; Search cannot yet. Without that, TrueStart runs **next to** them.

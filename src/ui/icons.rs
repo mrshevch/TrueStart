@@ -106,6 +106,11 @@ pub fn hide_trim(keep: HashSet<Key>) {
     KEEP.with(|k| *k.borrow_mut() = Some(keep));
 }
 
+/// Drops icons whose files may have changed, so that the next `request` extracts them again.
+pub fn forget(keys: &[Key]) {
+    CACHE.with(|c| c.borrow_mut().retain(|k| !keys.contains(k)));
+}
+
 pub fn shown() {
     KEEP.with(|k| *k.borrow_mut() = None);
 }

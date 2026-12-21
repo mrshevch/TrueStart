@@ -90,6 +90,8 @@ struct Model {
 
 thread_local! {
     static CATALOG: RefCell<Option<Rc<Folder>>> = const { RefCell::new(None) };
+    /// A scan came since the last show: an updated program may have a new icon under the same key.
+    static STALE: Cell<bool> = const { Cell::new(false) };
     static CAP: Cell<usize> = const { Cell::new(30) };
     static MENU: RefCell<Option<Model>> = const { RefCell::new(None) };
     /// A cascade is tracking: a context menu on top of it needs TPM_RECURSE.
@@ -125,6 +127,7 @@ pub fn menu_delay() -> u32 {
 
 pub fn set_catalog(tree: Rc<Folder>) {
     CATALOG.with(|c| *c.borrow_mut() = Some(tree));
+    STALE.set(true);
 }
 
 pub fn set_folder_cap(cap: usize) {
@@ -460,19 +463,27 @@ fn with_model<R>(f: impl FnOnce(&mut Model) -> Option<R>) -> Option<R> {
     MENU.with(|m| f(m.try_borrow_mut().ok()?.as_mut()?))
 }
 
-/// Queues the icons of the All programs top level and the folder icon all its levels share, so that cascade
-/// opens with them instead of repainting as they arrive. Hide trims them again.
-pub fn prefetch(owner: HWND) {
+/// Icons of the All programs top level and the folder icon all its levels share: queued on show, kept while hidden.
+pub fn top_icons(owner: HWND) -> Vec<Key> {
     // SAFETY: plain query on our own window.
     let px = 16 * unsafe { GetDpiForWindow(owner) }.max(96) / 96;
-    if let Some(f) = folder_icon() {
-        icons::request(owner, (f, px));
-    }
     CATALOG.with(|c| {
-        for a in c.borrow().iter().flat_map(|t| &t.apps) {
-            icons::request(owner, (launch_target(&a.launch), px));
-        }
-    });
+        let c = c.borrow();
+        let apps = c.iter().flat_map(|t| &t.apps).map(|a| launch_target(&a.launch));
+        folder_icon().into_iter().chain(apps).map(|n| (n, px)).collect()
+    })
+}
+
+/// Queues the missing `top_icons`, so that All programs opens with them instead of repainting as they arrive.
+pub fn prefetch(owner: HWND) {
+    let keys = top_icons(owner);
+    // Here and not when the scan arrives: no cascade is open now that would lose its icons.
+    if STALE.take() {
+        icons::forget(&keys);
+    }
+    for k in keys {
+        icons::request(owner, k);
+    }
 }
 
 /// Shows the cascade at `at` (screen px) and returns what was chosen. Submenus fill as they open.

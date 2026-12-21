@@ -59,9 +59,11 @@
   <div class="table" role="region" aria-label="Measurements" tabindex="0"><table>
     <thead><tr><td></td><th scope="col">TrueStart</th><th scope="col">Windows Start and Search</th></tr></thead>
     <tbody>
-      <tr><th scope="row">Memory while closed</th><td>about 1 MB after a minute, 11–23 MB before that (the menu alone; its helper adds up to 9 MB)</td><td>about 164 MB: Start 42, Search 33, its web parts 89</td></tr>
+      <tr><th scope="row">Memory while closed</th><td>about 3 MB after a minute, about 15 MB right after use</td><td>about 194 MB: Start 48, Search 38, its web parts 108</td></tr>
       <tr><th scope="row">Processes</th><td>2</td><td>8</td></tr>
-      <tr><th scope="row">Time to open</th><td>usually 9.5 ms, 13 ms at worst in 20 tries</td><td>not measured</td></tr>
+      <tr><th scope="row">Win key to menu</th><td>usually 22 ms, 25 ms at worst in 20 tries</td><td>usually 30 ms, 36 ms at worst</td></tr>
+      <tr><th scope="row">Typed letter to results</th><td>usually 8 ms</td><td>usually 50 ms</td></tr>
+      <tr><th scope="row">Processor time per opening</th><td>about 30 ms</td><td>about 145 ms</td></tr>
     </tbody>
   </table></div>
   <p><strong>Installing TrueStart does not free this memory by itself.</strong> The Windows menu keeps running next to it unless you tick “Turn off the Windows Start menu” in the setup. That frees the memory of Start only. Windows Search still runs: TrueStart cannot turn it off yet.</p>
