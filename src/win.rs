@@ -7,7 +7,9 @@ use std::path::PathBuf;
 use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::Win32::UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath};
-use windows::Win32::UI::WindowsAndMessaging::{MB_ICONINFORMATION, MB_OK, MB_SETFOREGROUND, MessageBoxW, PostMessageW};
+use windows::Win32::UI::WindowsAndMessaging::{
+    IDYES, MB_DEFBUTTON2, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_YESNO, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MessageBoxW, PostMessageW,
+};
 use windows::core::{GUID, PCWSTR, PWSTR, w};
 
 /// NUL-terminated UTF-16.
@@ -31,10 +33,17 @@ pub(crate) fn from_utf16z(buf: &[u16]) -> String {
 
 /// The program has no console: anything the user must know goes through this box.
 pub fn message(text: &str) {
+    show_box(text, MB_OK | MB_ICONINFORMATION);
+}
+
+/// A Yes/No warning; No is the default.
+pub fn confirm(text: &str) -> bool {
+    show_box(text, MB_YESNO | MB_ICONWARNING | MB_DEFBUTTON2) == IDYES
+}
+
+fn show_box(text: &str, style: MESSAGEBOX_STYLE) -> MESSAGEBOX_RESULT {
     // SAFETY: both buffers outlive the call.
-    unsafe {
-        MessageBoxW(None, PCWSTR(wide(text).as_ptr()), w!("TrueStart"), MB_OK | MB_ICONINFORMATION | MB_SETFOREGROUND);
-    }
+    unsafe { MessageBoxW(None, PCWSTR(wide(text).as_ptr()), w!("TrueStart"), style | MB_SETFOREGROUND) }
 }
 
 /// Posts `v` to a window as a `Box` pointer in lParam: the receiver reclaims it exactly once. Gives `v` back if posting fails.

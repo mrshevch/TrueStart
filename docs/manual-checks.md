@@ -120,6 +120,7 @@ renderer" means: footer, right click, "Отрисовка", "Процессор 
 | P42 | Open, press Alt+F4 | The panel closes; `truestart.exe` keeps running |
 | P43 | With Narrator on, open, press Down a few times, type a letter | Narrator reads the search field, then each selected row, then the first result |
 | P44 | Start Task Manager, minimise it, start it from the menu | Its window comes back, and no second one opens |
+| P45 | With a second user signed in, choose "Завершение работы", then "Перезагрузка"; answer "Нет", and last of all "Да" | The panel closes and a warning about the other users' unsaved work appears, "Нет" preselected; "Нет" keeps everything as is, with no error; "Да" shuts down or restarts, and your own programs can still ask to save |
 
 ## Cascades, icons and item context menu
 

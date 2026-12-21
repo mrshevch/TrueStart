@@ -768,22 +768,28 @@ pub fn item_context_menu(owner: HWND, at: POINT, target: &ContextTarget) -> Opti
         items.push((MoveUp, s::MOVE_UP.get(), up));
         items.push((MoveDown, s::MOVE_DOWN.get(), down));
     }
+    let labels: Vec<_> = items.iter().map(|&(_, label, on)| (label, on)).collect();
+    popup(owner, &labels, TPM_LEFTALIGN, at).map(|n| items[n].0)
+}
+
+/// A flat popup menu of (label, enabled) items at `at` (screen px), also on top of an open cascade; the index of the chosen one.
+pub fn popup(owner: HWND, items: &[(&str, bool)], align: TRACK_POPUP_MENU_FLAGS, at: POINT) -> Option<usize> {
     let nested = TRACKING.get();
     // SAFETY: a menu we own, destroyed before return; AppendMenuW copies the strings.
     let cmd = unsafe {
         let menu = CreatePopupMenu().ok()?;
-        for (n, (_, label, on)) in items.iter().enumerate() {
+        for (n, (label, on)) in items.iter().enumerate() {
             let flags = if *on { MF_STRING } else { MF_STRING | MF_GRAYED };
             let _ = AppendMenuW(menu, flags, n + 1, PCWSTR(text(label).as_ptr()));
         }
-        let flags = if nested { TPM_RETURNCMD | TPM_RIGHTBUTTON | TPM_RECURSE } else { TPM_RETURNCMD | TPM_RIGHTBUTTON };
+        let flags = TPM_RETURNCMD | TPM_RIGHTBUTTON | align | if nested { TPM_RECURSE } else { Default::default() };
         hooks::set_popup_open(true);
         let cmd = TrackPopupMenuEx(menu, flags.0, at.x, at.y, owner, None).0;
         hooks::set_popup_open(nested);
         let _ = DestroyMenu(menu);
         cmd
     };
-    (cmd as usize).checked_sub(1).and_then(|i| items.get(i)).map(|x| x.0)
+    (cmd as usize).checked_sub(1).filter(|&n| n < items.len())
 }
 
 #[cfg(test)]

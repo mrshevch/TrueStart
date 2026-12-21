@@ -19,7 +19,7 @@ use crate::system::stage2;
 use crate::ui::layout::{Place, RowKind};
 use crate::ui::menus::{self, CascadeRoot, ContextAction, ContextTarget, Picked};
 use crate::ui::strings as s;
-use crate::win::{message, post_box, wide};
+use crate::win::{confirm, message, post_box, wide};
 
 impl Panel {
     pub(super) fn activate(&mut self, i: usize) {
@@ -86,7 +86,20 @@ impl Panel {
     }
 
     fn power(&mut self, p: Power) {
-        self.done("power", actions::power(p));
+        match actions::power(p, false) {
+            Err(e) if e.code() == ERROR_SHUTDOWN_USERS_LOGGED_ON.to_hresult() => {
+                self.hide();
+                // On its own thread: the question must not hold the panel.
+                std::thread::spawn(move || {
+                    if confirm(s::OTHERS_SIGNED_IN.get())
+                        && let Err(e) = actions::power(p, true)
+                    {
+                        message(&s::failed(&e));
+                    }
+                });
+            }
+            r => self.done("power", r),
+        }
     }
 
     /// What the browser, editor, terminal and screenshot rows start.
@@ -272,21 +285,9 @@ impl Panel {
 
     /// A flat popup menu of (label, enabled) items at `pt` (screen px); the index of the chosen one.
     fn popup(&mut self, items: &[(&str, bool)], align: TRACK_POPUP_MENU_FLAGS, pt: POINT) -> Option<usize> {
-        // SAFETY: a menu we own, destroyed before return; strings outlive AppendMenuW (it copies them).
-        let cmd = unsafe {
-            let menu = CreatePopupMenu().ok()?;
-            for (n, (label, on)) in items.iter().enumerate() {
-                let w = wide(label);
-                let _ = AppendMenuW(menu, if *on { MF_STRING } else { MF_STRING | MF_GRAYED }, n + 1, PCWSTR(w.as_ptr()));
-            }
-            hooks::set_popup_open(true);
-            let cmd = TrackPopupMenuEx(menu, (TPM_RETURNCMD | TPM_RIGHTBUTTON | align).0, pt.x, pt.y, self.hwnd, None).0;
-            hooks::set_popup_open(false);
-            let _ = DestroyMenu(menu);
-            cmd
-        };
+        let n = menus::popup(self.hwnd, items, align, pt);
         self.after_popup();
-        (cmd as usize).checked_sub(1).filter(|&n| n < items.len())
+        n
     }
 
     /// Footer popup: the renderer and the language, a submenu each. The app applies and saves the choice once this handler

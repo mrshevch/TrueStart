@@ -16,7 +16,7 @@ use windows::Win32::System::Com::*;
 use windows::Win32::System::Power::SetSuspendState;
 use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::System::Shutdown::{
-    EWX_LOGOFF, ExitWindowsEx, InitiateShutdownW, LockWorkStation, SHTDN_REASON_FLAG_PLANNED, SHUTDOWN_FLAGS, SHUTDOWN_HYBRID, SHUTDOWN_POWEROFF, SHUTDOWN_RESTART,
+    EWX_LOGOFF, ExitWindowsEx, InitiateShutdownW, LockWorkStation, SHTDN_REASON_FLAG_PLANNED, SHUTDOWN_FLAGS, SHUTDOWN_FORCE_OTHERS, SHUTDOWN_HYBRID, SHUTDOWN_POWEROFF, SHUTDOWN_RESTART,
 };
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::Win32::System::Variant::VARIANT;
@@ -215,19 +215,24 @@ fn enable_shutdown_privilege() -> Result<()> {
     }
 }
 
-pub fn power(p: Power) -> Result<()> {
+/// `force_others` signs out the other users, who lose unsaved work. Without it, shutdown and restart fail with
+/// ERROR_SHUTDOWN_USERS_LOGGED_ON while somebody else is signed in.
+pub fn power(p: Power, force_others: bool) -> Result<()> {
     // SAFETY: plain Win32 calls with valid arguments.
     unsafe {
         match p {
             Power::Shutdown | Power::Restart => {
                 enable_shutdown_privilege()?;
-                let flags = if p == Power::Restart {
+                let mut flags = if p == Power::Restart {
                     SHUTDOWN_RESTART
                 } else if fast_startup_on() {
                     SHUTDOWN_POWEROFF | SHUTDOWN_HYBRID
                 } else {
                     SHUTDOWN_POWEROFF
                 };
+                if force_others {
+                    flags |= SHUTDOWN_FORCE_OTHERS;
+                }
                 let err = InitiateShutdownW(PCWSTR::null(), PCWSTR::null(), 0, SHUTDOWN_FLAGS(flags.0), SHTDN_REASON_FLAG_PLANNED);
                 WIN32_ERROR(err).ok()
             }

@@ -72,6 +72,10 @@ pub const SLEEP: Text = Text("Спящий режим", "Sleep");
 pub const SHUT_DOWN: Text = Text("Завершение работы", "Shut down");
 pub const RESTART: Text = Text("Перезагрузка", "Restart");
 pub const SIGN_OUT: Text = Text("Выход", "Sign out");
+pub const OTHERS_SIGNED_IN: Text = Text(
+    "На этом компьютере работают другие пользователи. Их несохранённые данные пропадут. Продолжить?",
+    "Other users are signed in to this PC. Their unsaved work will be lost. Continue?",
+);
 pub const RESTORE_START: Text = Text("Вернуть стандартный Пуск", "Restore the Windows Start menu");
 pub const OPEN_FOLDER: Text = Text("Открыть папку…", "Open folder…");
 pub const EMPTY: Text = Text("(пусто)", "(empty)");
