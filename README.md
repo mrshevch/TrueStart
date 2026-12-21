@@ -54,16 +54,13 @@ Manager shows. Expect other numbers elsewhere.
 
 | | TrueStart | Windows 11 Start + Search |
 |---|---|---|
-| Memory while hidden | about 3 MB once hidden for a minute (menu 2, Win-key helper 1), about 15 MB right after use | about 194 MB: StartMenuExperienceHost 48, SearchHost 38, its six WebView2 processes 108 |
-| Processes | 2 once installed (menu and Win-key helper) | 8 |
-| Win key to menu on the screen, 20 times | 22 ms median, 25 ms worst | 30 ms median, 36 ms worst |
-| Typed letter to results, 8 times | 8 ms median, 10 ms worst | 50 ms median, 63 ms worst |
-| CPU time per opening and closing | about 30 ms (version 0.1.0: 290) | about 145 ms |
-| Idle CPU over 20 s | 0–16 ms | 0–31 ms |
-| Size on disk | 0.9 MB executable | part of Windows |
+| Memory | about 15 MB in use, about 3 MB hidden | about 194 MB |
+| Processes | 2 | 8 |
+| Typed letter to results | 8 ms | 50 ms |
+| CPU time per opening and closing | about 30 ms | about 145 ms |
 
-Times are taken from the screen itself, with the same probe for both menus; one screen frame, 7 ms, is its limit. CPU time
-is the sum over the processes of each menu, without the desktop's own drawing.
+TrueStart counts as hidden a minute after it closes. The time is the median of 8 tries. CPU time is the sum over the processes
+of each menu, without the desktop's own drawing.
 
 The memory is only won back once the system programs are blocked. Start can be turned off in the
 setup or with `--block-system-start`; Search cannot yet. Without that, TrueStart runs **next to** them.
