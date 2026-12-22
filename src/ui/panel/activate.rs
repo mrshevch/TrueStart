@@ -19,6 +19,15 @@ use crate::ui::menus::{self, CascadeRoot, ContextAction, ContextTarget, Picked};
 use crate::ui::strings as s;
 use crate::win::{com_thread, confirm, message, post_box, wide};
 
+fn tell(what: &str, r: Result<()>) {
+    if let Err(e) = &r {
+        let text = s::failed(e);
+        // On its own thread: the box must not hold the panel.
+        std::thread::spawn(move || message(&text));
+    }
+    report(what, r);
+}
+
 impl Panel {
     pub(super) fn activate(&mut self, i: usize) {
         match self.rows[i].kind {
@@ -81,9 +90,10 @@ impl Panel {
     }
 
     fn power(&mut self, p: Power) {
+        // First: the call that puts the PC to sleep returns only after it has woken up.
+        self.leave();
         match actions::power(p, false) {
             Err(e) if e.code() == ERROR_SHUTDOWN_USERS_LOGGED_ON.to_hresult() => {
-                self.leave();
                 // On its own thread: the question must not hold the panel.
                 std::thread::spawn(move || {
                     if confirm(s::OTHERS_SIGNED_IN.get())
@@ -93,7 +103,7 @@ impl Panel {
                     }
                 });
             }
-            r => self.done("power", r),
+            r => tell("power", r),
         }
     }
 
@@ -118,16 +128,6 @@ impl Panel {
     fn leave(&mut self) {
         hooks::expect_second_click();
         self.hide();
-    }
-
-    fn done(&mut self, what: &str, r: Result<()>) {
-        self.leave();
-        if let Err(e) = &r {
-            let text = s::failed(e);
-            // On its own thread: the box must not hold the panel.
-            std::thread::spawn(move || message(&text));
-        }
-        report(what, r);
     }
 
     /// Closes the menu and makes a call into Explorer on its own thread: over a broken shortcut Explorer shows a box,
@@ -257,7 +257,10 @@ impl Panel {
             (ContextAction::RunAsAdmin, ContextTarget::Program { app, .. }) => match actions::run_as_admin(&app.launch) {
                 // UAC cancelled: nothing happened.
                 Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => {}
-                r => self.done("run as admin", r),
+                r => {
+                    self.leave();
+                    tell("run as admin", r);
+                }
             },
             (ContextAction::Open, ContextTarget::Folder { path, .. }) => {
                 self.explorer("open", None, move || actions::open_path(&path));

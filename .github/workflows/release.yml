@@ -22,10 +22,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: The tag is the version in Cargo.toml
+      - name: The tag is the version in Cargo.toml, and the changelog describes it
         run: |
           $version = (cargo metadata --no-deps --locked --format-version 1 | ConvertFrom-Json).packages[0].version
           if ($env:GITHUB_REF_NAME -cne "v$version") { throw "Tag $env:GITHUB_REF_NAME, but Cargo.toml has $version" }
+          $log = Get-Content CHANGELOG.md -Raw
+          $v = [regex]::Escape($version)
+          $changes = [regex]::Match($log, "(?ms)^## \[$v\][^\n]*\n(.*?)(?=^## |^\[|\z)").Groups[1].Value.Trim()
+          if (!$changes) { throw "CHANGELOG.md has no section [$version], or it is empty" }
+          $link = [regex]::Match($log, "(?m)^\[$v\]: (\S+)").Groups[1].Value
+          if (!$link) { throw "CHANGELOG.md has no link line for [$version] at its end" }
+          # The page shows each line break, so an entry goes on one line.
+          $changes -replace '\r?\n +(?=[^-\s])', ' ' | Set-Content "$env:RUNNER_TEMP/notes.md"
+          "ALL_CHANGES=$link" | Add-Content $env:GITHUB_ENV
       - run: cargo build --release --locked
       # Inno Setup is part of the runner image.
       - run: '& "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" installer\truestart.iss'
@@ -37,4 +46,7 @@ jobs:
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create $env:GITHUB_REF_NAME target/installer/TrueStart-Setup.exe target/installer/TrueStart-Setup.exe.sha256 --verify-tag --generate-notes --title "TrueStart $env:GITHUB_REF_NAME"
+        run: |
+          $sum = Get-Content target/installer/TrueStart-Setup.exe.sha256
+          "", "SHA-256: ``$sum``", "", "**All changes**: $env:ALL_CHANGES" | Add-Content "$env:RUNNER_TEMP/notes.md"
+          gh release create $env:GITHUB_REF_NAME target/installer/TrueStart-Setup.exe target/installer/TrueStart-Setup.exe.sha256 --verify-tag --notes-file "$env:RUNNER_TEMP/notes.md" --title "TrueStart $env:GITHUB_REF_NAME"

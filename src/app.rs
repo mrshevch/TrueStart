@@ -3,9 +3,11 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::io::Write;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
+use std::thread::JoinHandle;
+use std::time::{Duration, Instant};
 
 use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
@@ -41,11 +43,14 @@ use crate::ui::menus::{self, ContextAction, ContextTarget};
 use crate::ui::panel::{self, Panel, PanelModel};
 use std::sync::atomic::Ordering::Relaxed;
 
+/// Takes configs to save; its thread ends after the last one once the sender is dropped.
+type Saver = (Sender<Config>, JoinHandle<()>);
+
 /// Config and catalog. Never borrowed across a modal loop, so it is always free when a message arrives.
 struct State {
     cfg: Config,
     /// None when the config could not be read: saving then would overwrite the user's data.
-    saver: Option<Sender<Config>>,
+    saver: Option<Saver>,
     catalog: Option<Rc<Folder>>,
     /// No usage yet (a new config, or one written by --pin): seed the starter set with the first catalog.
     seed_pending: bool,
@@ -57,8 +62,19 @@ struct State {
 
 impl State {
     fn save(&self) {
-        if let Some(tx) = &self.saver {
+        if let Some((tx, _)) = &self.saver {
             let _ = tx.send(self.cfg.clone());
+        }
+    }
+
+    /// The process ends: waits for the last save, but not for a disk that hangs or an open error box.
+    fn end(self) {
+        if let Some((tx, thread)) = self.saver {
+            drop(tx);
+            let start = Instant::now();
+            while !thread.is_finished() && start.elapsed() < Duration::from_secs(2) {
+                std::thread::sleep(Duration::from_millis(5));
+            }
         }
     }
 
@@ -187,9 +203,15 @@ fn log_lost_mouse(admin: bool) {
     // SAFETY: plain query.
     let t = unsafe { GetLocalTime() };
     let line = format!("{}-{:02}-{:02} {:02}:{:02} the mouse hook missed moves; administrator window in front: {}\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, if admin { "yes" } else { "no" });
-    if let Some(mut f) = known_folder(&FOLDERID_RoamingAppData).and_then(|d| std::fs::File::options().create(true).append(true).open(d.join("TrueStart").join("mouse-hook.log")).ok()) {
-        let _ = f.write_all(line.as_bytes());
+    if let Some(d) = known_folder(&FOLDERID_RoamingAppData) {
+        let _ = append(&d.join("TrueStart").join("mouse-hook.log"), &line);
     }
+}
+
+/// Adds the line; a file of 64 KB or more starts afresh.
+fn append(log: &Path, line: &str) -> std::io::Result<()> {
+    let full = log.metadata().is_ok_and(|m| m.len() >= 64 * 1024);
+    std::fs::File::options().create(true).write(true).append(!full).truncate(full).open(log)?.write_all(line.as_bytes())
 }
 
 /// The taskbar to open at: the clicked Start button, or the one on the cursor's monitor for the Win key.
@@ -488,27 +510,27 @@ fn create_window() -> Result<HWND> {
 }
 
 /// One saver thread writes the latest config; saves never block the UI thread.
-fn spawn_saver(path: PathBuf) -> Sender<Config> {
+fn spawn_saver(save: impl Fn(&Config) -> std::io::Result<()> + Send + 'static) -> Saver {
     let (tx, rx) = mpsc::channel::<Config>();
-    std::thread::spawn(move || {
+    let thread = std::thread::spawn(move || {
         while let Ok(mut cfg) = rx.recv() {
             while let Ok(newer) = rx.try_recv() {
                 cfg = newer;
             }
-            if let Err(e) = config::save(&path, &cfg) {
+            if let Err(e) = save(&cfg) {
                 // On this thread: newer configs wait and coalesce while the box is open.
                 message(&strings::config_not_saved(&e));
             }
         }
     });
-    tx
+    (tx, thread)
 }
 
 fn config_path() -> Option<PathBuf> {
     known_folder(&FOLDERID_RoamingAppData).map(|d| d.join("TrueStart").join("config.toml"))
 }
 
-/// For every command, before the first text is shown.
+/// Before the first text is shown, for every command but `--keys`: the elevated helper must not read the user's settings.
 pub fn set_language() {
     strings::set(config_path().map_or(Language::Auto, |p| config::language(&p)));
 }
@@ -540,7 +562,7 @@ fn load_state() -> State {
         }
         None => (Config::default(), false, None),
     };
-    State { cfg, saver: path.map(spawn_saver), catalog: None, seed_pending, defaults: (None, None), folders: HashMap::new() }
+    State { cfg, saver: path.map(|p| spawn_saver(move |cfg| config::save(&p, cfg))), catalog: None, seed_pending, defaults: (None, None), folders: HashMap::new() }
 }
 
 /// Takes the mutex, which is held until the process ends. An elevated copy refuses it to us: it runs, too.
@@ -594,6 +616,9 @@ fn run_app(auto: bool) -> Result<i32> {
         // Now, not in the thread-local destructors: releasing Direct2D during process exit crashes with 0x87A.
         PANEL.take();
         TRACKER.take();
+        if let Some(s) = STATE.take() {
+            s.end();
+        }
         Ok(0)
     }
 }
@@ -762,6 +787,61 @@ mod tests {
         for q in ["звук", "sound"] {
             assert_eq!(index.query(q, 1)[0].id, "ms-settings:sound", "{q}");
         }
+    }
+
+    fn temp_dir(name: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!("truestart-{name}-{}", std::process::id()));
+        std::fs::create_dir_all(&d).unwrap();
+        d
+    }
+
+    /// Changes a setting, ends at once, and tells how long the end took.
+    fn ends_with(save: impl Fn(&Config) -> std::io::Result<()> + Send + 'static) -> Duration {
+        let cfg = Config { folder_cascade_cap: 7, ..Default::default() };
+        let state = State { cfg, saver: Some(spawn_saver(save)), catalog: None, seed_pending: false, defaults: (None, None), folders: HashMap::new() };
+        state.save();
+        let t = Instant::now();
+        state.end();
+        t.elapsed()
+    }
+
+    #[test]
+    fn a_change_right_before_the_end_is_saved() {
+        let dir = temp_dir("saver");
+        let path = dir.join("config.toml");
+        let to = path.clone();
+        ends_with(move |cfg| {
+            std::thread::sleep(Duration::from_millis(300));
+            config::save(&to, cfg)
+        });
+        let text = std::fs::read_to_string(&path).unwrap();
+        assert!(text.contains("folder_cascade_cap = 7"), "{text}");
+        std::fs::remove_dir_all(dir).unwrap();
+    }
+
+    #[test]
+    fn a_hanging_save_does_not_hold_the_end() {
+        let t = ends_with(|_| {
+            std::thread::sleep(Duration::from_secs(60));
+            Ok(())
+        });
+        assert!(t >= Duration::from_millis(1900) && t < Duration::from_secs(3), "{t:?}");
+    }
+
+    #[test]
+    fn a_log_of_64_kb_starts_afresh() {
+        let dir = temp_dir("log");
+        let log = dir.join("mouse-hook.log");
+        append(&log, "one\n").unwrap();
+        append(&log, "two\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "one\ntwo\n");
+        std::fs::write(&log, vec![b'x'; 65535]).unwrap();
+        append(&log, "three\n").unwrap();
+        assert_eq!(log.metadata().unwrap().len(), 65541);
+        std::fs::write(&log, vec![b'x'; 65536]).unwrap();
+        append(&log, "four\n").unwrap();
+        assert_eq!(std::fs::read_to_string(&log).unwrap(), "four\n");
+        std::fs::remove_dir_all(dir).unwrap();
     }
 
     /// A hidden window of this test's thread; messages are given to `wndproc` directly.

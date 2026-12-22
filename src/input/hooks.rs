@@ -263,6 +263,15 @@ fn helper_toggle() {
     }
 }
 
+/// Windows hides key-ups while an administrator window is in front: before a press, lets go of every Shift, Ctrl, Alt and Win
+/// that is up by now. Not of the pressed key itself: inside the hook Windows does not count it as down yet.
+fn release_hidden(w: &mut WinKey, pressed: u16, is_down: impl Fn(u16) -> bool) {
+    for vk in (VK_LSHIFT.0..=VK_RMENU.0).chain([VK_LWIN.0, VK_RWIN.0]).filter(|&vk| vk != pressed && !is_down(vk)) {
+        // The decision is dropped: a Win released long ago must not open the menu now.
+        w.on_key(vk, false, false);
+    }
+}
+
 unsafe extern "system" fn kb_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         // SAFETY: for WH_KEYBOARD_LL with HC_ACTION, lp points at a KBDLLHOOKSTRUCT.
@@ -276,17 +285,14 @@ unsafe extern "system" fn kb_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
                 // SAFETY: forwarding the hook chain.
                 return unsafe { CallNextHookEx(None, code, wp, lp) };
             }
-            // Windows hides key-ups while an administrator window is in front: a modifier long up must not make this Ctrl+Esc.
-            if down && !injected && k.vkCode == VK_ESCAPE.0 as u32 {
-                // SAFETY: plain query.
-                for vk in (VK_LSHIFT.0..=VK_RMENU.0).filter(|&vk| unsafe { GetAsyncKeyState(vk as i32) } >= 0) {
-                    if let Ok(mut g) = WK.lock() {
-                        g.as_mut().map(|w| w.on_key(vk, false, false));
-                    }
-                }
-            }
             // The guard is a temporary: it is dropped before SendInput can re-enter this hook.
-            let dec = WK.lock().ok().and_then(|mut g| g.as_mut().map(|w| w.on_key(k.vkCode as u16, down, injected)));
+            let dec = WK.lock().ok().and_then(|mut g| g.as_mut().map(|w| {
+                if down && !injected {
+                    // SAFETY: plain query.
+                    release_hidden(w, k.vkCode as u16, |vk| unsafe { GetAsyncKeyState(vk as i32) } < 0);
+                }
+                w.on_key(k.vkCode as u16, down, injected)
+            }));
             if let Some(dec) = dec {
                 if HELPER.load(Relaxed) {
                     // The helper swallows nothing, so Ctrl+Esc over an administrator window stays with Windows.
@@ -366,28 +372,22 @@ fn over_tray(x: i32, y: i32) -> bool {
 unsafe extern "system" fn ms_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         let msg = wp.0 as u32;
+        // SAFETY: for WH_MOUSE_LL with HC_ACTION, lp points at an MSLLHOOKSTRUCT.
+        let m = unsafe { &*(lp.0 as *const MSLLHOOKSTRUCT) };
         // The place before this event: a move's own point can lie outside the screen.
         let (x, y) = pointer();
         SEEN[0].store(x, Relaxed);
         SEEN[1].store(y, Relaxed);
         if msg == WM_MOUSEMOVE {
-            // SAFETY: for WH_MOUSE_LL with HC_ACTION, lp points at an MSLLHOOKSTRUCT.
-            let m = unsafe { &*(lp.0 as *const MSLLHOOKSTRUCT) };
             let over = over_tray(m.pt.x, m.pt.y);
             // UIA events miss some moves of the button (a new taskbar alignment): re-read it before it can be clicked.
             if over != OVER_TRAY.swap(over, Relaxed) && over {
                 post(WM_APP_REFRESH, 1, 0);
             }
-        } else {
-            // SAFETY: for WH_MOUSE_LL with HC_ACTION, lp points at an MSLLHOOKSTRUCT.
-            let m = unsafe { &*(lp.0 as *const MSLLHOOKSTRUCT) };
-            if m.flags & LLMHF_INJECTED == 0 {
-                INPUT_AT.store(m.time, Relaxed);
-            }
+        } else if m.flags & LLMHF_INJECTED == 0 {
+            INPUT_AT.store(m.time, Relaxed);
         }
         if matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) && PANEL_VISIBLE.load(Relaxed) && !POPUP_OPEN.load(Relaxed) {
-            // SAFETY: for WH_MOUSE_LL with HC_ACTION, lp points at an MSLLHOOKSTRUCT.
-            let m = unsafe { &*(lp.0 as *const MSLLHOOKSTRUCT) };
             let r = &PANEL_RECT;
             let (x, y) = (m.pt.x, m.pt.y);
             let inside = x >= r[0].load(Relaxed) && x < r[2].load(Relaxed) && y >= r[1].load(Relaxed) && y < r[3].load(Relaxed);
@@ -397,8 +397,6 @@ unsafe extern "system" fn ms_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
             }
         }
         if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) && !away() {
-            // SAFETY: for WH_MOUSE_LL with HC_ACTION, lp points at an MSLLHOOKSTRUCT.
-            let m = unsafe { &*(lp.0 as *const MSLLHOOKSTRUCT) };
             // Injected buttons are never swallowed and never touch the press.
             if m.flags & LLMHF_INJECTED == 0 {
                 let (down, helper) = (msg == WM_LBUTTONDOWN, HELPER.load(Relaxed));
@@ -601,6 +599,34 @@ mod tests {
         assert_eq!(key_event(WM_KEYDOWN), Some(true));
         assert_eq!(key_event(WM_KEYUP), Some(false));
         assert_eq!(key_event(WM_CHAR), None);
+    }
+
+    #[test]
+    fn a_hidden_release_does_not_spoil_the_next_keys() {
+        const N1: u16 = 0x31;
+        let (esc, shift, ctrl, lwin, rwin) = (VK_ESCAPE.0, VK_LSHIFT.0, VK_LCONTROL.0, VK_LWIN.0, VK_RWIN.0);
+        // `seen` reaches the hook; then the keys of `held` are really down and the last key is pressed.
+        let last = |seen: &[(u16, bool)], held: &[u16], pressed: u16| {
+            let mut w = WinKey::new(false);
+            for &(vk, down) in seen {
+                w.on_key(vk, down, false);
+            }
+            release_hidden(&mut w, pressed, |vk| held.contains(&vk));
+            let press = w.on_key(pressed, true, false);
+            (press.verdict, press.action, w.on_key(pressed, false, false).action)
+        };
+        // Win+1, the release of Win is hidden, Ctrl+Esc.
+        assert_eq!(last(&[(lwin, true), (N1, true), (N1, false), (ctrl, true)], &[ctrl], esc), (Verdict::Swallow, Action::Toggle, Action::None));
+        // The same, then Ctrl+Left in the search.
+        assert_eq!(last(&[(lwin, true), (N1, true), (N1, false), (ctrl, true)], &[ctrl], VK_LEFT.0), (Verdict::Pass, Action::None, Action::None));
+        // The release of Shift is hidden, Win+Ctrl+D.
+        assert_eq!(last(&[(shift, true), (lwin, true), (ctrl, true)], &[lwin, ctrl], 0x44), (Verdict::Pass, Action::Close, Action::None));
+        // Right Win+1, its release is hidden, the left Win alone.
+        assert_eq!(last(&[(rwin, true), (N1, true), (N1, false)], &[], lwin), (Verdict::Pass, Action::None, Action::Toggle));
+        // Win alone, its release is hidden, a plain Esc.
+        assert_eq!(last(&[(lwin, true)], &[], esc), (Verdict::Pass, Action::None, Action::None));
+        // Win is really held: Win+Ctrl+Esc is not ours.
+        assert_eq!(last(&[(lwin, true), (N1, true), (N1, false), (ctrl, true)], &[lwin, ctrl], esc), (Verdict::Pass, Action::None, Action::None));
     }
 
     #[test]

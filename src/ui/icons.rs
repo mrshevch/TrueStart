@@ -1,19 +1,20 @@
-//! Shell icons: an LRU of HBITMAPs on the UI thread, filled by one worker thread.
+//! Shell icons: an LRU of HBITMAPs on the UI thread, filled by a worker thread; behind a stuck one a new one goes on.
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::mpsc::{self, Sender};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, SIZE};
 use windows::Win32::Graphics::Gdi::{DeleteObject, HBITMAP};
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY};
 use windows::core::PCWSTR;
 
 use crate::messages::WM_APP_ICON;
-use crate::win::{post_box, wide};
+use crate::win::{com_thread, post_box, wide};
 
 pub struct Lru<K, V> {
     cap: usize,
@@ -130,7 +131,16 @@ pub fn reload(ui: HWND, k: Key) {
 fn send(ui: HWND, k: Key, idle: bool) {
     WORKER.with(|w| {
         let mut w = w.borrow_mut();
-        let tx = w.get_or_insert_with(|| spawn(ui.0 as isize));
+        let ui = ui.0 as isize;
+        let tx = w.get_or_insert_with(|| {
+            spawn(move |k| {
+                // A failed item is skipped.
+                let Ok(h) = extract(&k) else { return };
+                if post_box(HWND(ui as _), WM_APP_ICON, (k, h.0 as isize)).is_err() {
+                    drop(Bitmap(h));
+                }
+            })
+        });
         let _ = tx.send((GENERATION.load(Relaxed), idle, k));
     });
 }
@@ -157,26 +167,54 @@ fn extract(k: &Key) -> windows::core::Result<HBITMAP> {
     }
 }
 
-fn spawn(ui: isize) -> Sender<Job> {
+/// A dead share holds an extraction for 20 s and more: after this time the others go on without it.
+const LIMIT: Duration = Duration::from_secs(1);
+
+/// Is the worker at a job?
+type Busy = Arc<(Mutex<bool>, Condvar)>;
+
+/// A thread that does `work` for each job; it ends when its sender is dropped.
+fn worker(work: impl Fn(Key) + Send + 'static) -> (Sender<Job>, Busy) {
+    let (tx, rx) = mpsc::channel::<Job>();
+    let busy = Busy::default();
+    let mine = busy.clone();
+    com_thread(move || {
+        for (_, _, k) in rx {
+            work(k);
+            *mine.0.lock().unwrap() = false;
+            mine.1.notify_one();
+        }
+    });
+    (tx, busy)
+}
+
+/// The queue in front of the workers. `work` extracts and delivers one icon.
+fn spawn(work: impl Fn(Key) + Clone + Send + 'static) -> Sender<Job> {
     let (tx, rx) = mpsc::channel::<Job>();
     std::thread::spawn(move || {
-        // SAFETY: the thread lives for the process; COM stays initialised for it.
-        let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
         let mut queue = Vec::new();
+        let mut current = worker(work.clone());
+        // Left behind over LIMIT: each still delivers its icon, then ends.
+        let mut stuck: Vec<(Key, Busy)> = Vec::new();
         loop {
             // Asked for last, extracted first: what has just opened overtakes the rest.
             for job in rx.try_iter() {
                 let at = if job.1 { 0 } else { queue.len() };
                 queue.insert(at, job);
             }
-            let Some((generation, _, k)) = queue.pop().or_else(|| rx.recv().ok()) else { return };
-            if generation != GENERATION.load(Relaxed) {
-                continue; // queued before a hide
+            let Some((generation, idle, k)) = queue.pop().or_else(|| rx.recv().ok()) else { return };
+            stuck.retain(|(_, busy)| *busy.0.lock().unwrap());
+            // Queued before a hide, or a thread is at it already: dead ones must not pile up.
+            if generation < GENERATION.load(Relaxed) || stuck.iter().any(|(s, _)| *s == k) {
+                continue;
             }
-            // A failed item is skipped.
-            let Ok(h) = extract(&k) else { continue };
-            if post_box(HWND(ui as _), WM_APP_ICON, (k, h.0 as isize)).is_err() {
-                drop(Bitmap(h));
+            let (jobs, busy) = &current;
+            *busy.0.lock().unwrap() = true;
+            let _ = jobs.send((generation, idle, k.clone()));
+            let late = busy.1.wait_timeout_while(busy.0.lock().unwrap(), LIMIT, |busy| *busy).unwrap().1.timed_out();
+            if late {
+                let (_, busy) = std::mem::replace(&mut current, worker(work.clone()));
+                stuck.push((k, busy));
             }
         }
     });
@@ -186,6 +224,54 @@ fn spawn(ui: isize) -> Sender<Job> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Instant;
+
+    #[test]
+    fn dead_icons_do_not_hold_up_the_others() {
+        let (log, seen) = mpsc::channel();
+        let share = Arc::new(Mutex::new(()));
+        let down = share.lock().unwrap();
+        let work = {
+            let share = share.clone();
+            move |k: Key| {
+                let _ = log.send(format!("start {}", k.0));
+                if k.0.starts_with("dead") {
+                    drop(share.lock());
+                }
+                let _ = log.send(format!("done {}", k.0));
+            }
+        };
+        let tx = spawn(work);
+        // The newest generation there can be: other tests hide a panel meanwhile.
+        let ask = |k: &str, idle| tx.send((u64::MAX, idle, (k.into(), 32))).unwrap();
+        let next = || seen.recv_timeout(Duration::from_secs(4)).expect("held up by a dead one");
+
+        ask("dead 1", false);
+        assert_eq!(next(), "start dead 1");
+        let t = Instant::now();
+        // All of these wait behind it. The last one is asked for first, the idle one last.
+        for (k, idle) in [("a", false), ("idle", true), ("dead 2", false), ("dead 3", false), ("b", false)] {
+            ask(k, idle);
+        }
+        let got: Vec<_> = (0..8).map(|_| next()).collect();
+        assert_eq!(got, ["start b", "done b", "start dead 3", "start dead 2", "start a", "done a", "start idle", "done idle"]);
+        assert!(t.elapsed() < Duration::from_secs(4), "{:?}", t.elapsed());
+
+        // The menu is opened again: what is stuck is not started a second time.
+        for k in ["c", "dead 1", "dead 2", "dead 3"] {
+            ask(k, false);
+        }
+        assert_eq!([next(), next()], ["start c", "done c"]);
+
+        // The late ones still come, each once, and may be asked for again.
+        drop(down);
+        let mut late = [next(), next(), next()];
+        late.sort();
+        assert_eq!(late, ["done dead 1", "done dead 2", "done dead 3"]);
+        std::thread::sleep(Duration::from_millis(50)); // the report follows the delivery
+        ask("dead 1", false);
+        assert_eq!([next(), next()], ["start dead 1", "done dead 1"]);
+    }
 
     #[test]
     fn lru_evicts_least_recent() {

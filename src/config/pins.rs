@@ -36,23 +36,22 @@ pub fn pin_folder(cfg: &mut Config, f: PinnedFolder) -> bool {
     true
 }
 
-pub fn unpin(cfg: &mut Config, key: &str) -> bool {
+/// The pin with this program id or folder path.
+fn find(cfg: &Config, key: &str) -> Option<(PinKind, usize)> {
     if let Some(i) = cfg.pinned_programs.iter().position(|p| p.id == key) {
-        cfg.pinned_programs.remove(i);
-        return true;
+        return Some((PinKind::Program, i));
     }
     let k = key.to_lowercase();
-    match cfg
-        .pinned_folders
-        .iter()
-        .position(|f| folder_key(&f.path) == k)
-    {
-        Some(i) => {
-            cfg.pinned_folders.remove(i);
-            true
-        }
-        None => false,
+    cfg.pinned_folders.iter().position(|f| folder_key(&f.path) == k).map(|i| (PinKind::Folder, i))
+}
+
+pub fn unpin(cfg: &mut Config, key: &str) -> bool {
+    match find(cfg, key) {
+        Some((PinKind::Program, i)) => drop(cfg.pinned_programs.remove(i)),
+        Some((PinKind::Folder, i)) => drop(cfg.pinned_folders.remove(i)),
+        None => return false,
     }
+    true
 }
 
 #[derive(Debug, PartialEq, Clone, Copy)]
@@ -72,16 +71,9 @@ fn shift<T>(v: &mut [T], i: usize, dir: Dir) -> bool {
 }
 
 pub fn move_pin(cfg: &mut Config, key: &str, dir: Dir) -> bool {
-    if let Some(i) = cfg.pinned_programs.iter().position(|p| p.id == key) {
-        return shift(&mut cfg.pinned_programs, i, dir);
-    }
-    let k = key.to_lowercase();
-    match cfg
-        .pinned_folders
-        .iter()
-        .position(|f| folder_key(&f.path) == k)
-    {
-        Some(i) => shift(&mut cfg.pinned_folders, i, dir),
+    match find(cfg, key) {
+        Some((PinKind::Program, i)) => shift(&mut cfg.pinned_programs, i, dir),
+        Some((PinKind::Folder, i)) => shift(&mut cfg.pinned_folders, i, dir),
         None => false,
     }
 }
