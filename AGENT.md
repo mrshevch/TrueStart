@@ -16,12 +16,16 @@ What it does and how to use it: [README.md](README.md). Working on the code: [sr
 | `docs/adr/` | Decisions that are hard to reverse, with their reasons |
 | `installer/truestart.iss` | The setup for ordinary people; it only wraps `--install` and `--uninstall` |
 
-`specs/`, `spikes/`, `tools/`, `RAM-audit.md` and `TODOS.md` are git-ignored: the author's working notes, present only on
+Every folder has its own `AGENT.md` with what is easy to break there; `CLAUDE.md` beside it only loads it. A new folder gets
+both.
+
+`specs/`, `spikes/`, `tools/` and `TODOS.md` are git-ignored: the author's working notes, present only on
 their PC. Published files must not link to them. Where `specs/start-menu/requirements.md` exists, its items tagged
 **[user]** are the user's decisions: never relax them silently.
 
 ## How work goes here
 
+- `main` is the main branch and holds the latest state. Any other local branch is private history: never push it.
 - Specs come first: a change in behaviour updates `docs/architecture.md` in the same commit. No issue tracker.
 - A new dependency, or anything hard to reverse, needs the user's choice and an ADR.
 - Files, comments and commits are in English; the menu's own texts are in Russian and English.

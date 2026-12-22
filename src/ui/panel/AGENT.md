@@ -1,0 +1,19 @@
+# panel: guide for coding agents
+
+The panel's window, one `Panel` split by job.
+
+| File | What it does |
+|---|---|
+| `mod.rs` | The window, showing and hiding, the model |
+| `input.rs` | Window messages: pointer, keys, typing, timers |
+| `activate.rs` | What a row does |
+| `draw.rs` | Direct2D drawing |
+
+- `show` is the measured path to the first frame, 50 ms at most. No disk or catalog work before it is drawn.
+- The order in `show` matters: cloaked, shown, in front, drawn, uncloaked. Another order gives grey instead of acrylic, or a
+  menu without the keyboard.
+- A click needs press and release on one row. No cascade opens while the left button is down: its menu would take the
+  release.
+- After a choice call `leave`, not `hide`: it also stops the second half of a double-click.
+- Dimmed text must keep a contrast of 4.5 over a white window: `WASH` and `DIM` in `draw.rs` belong together.
+- Check GPU and CPU rendering after a change in `draw.rs`.
