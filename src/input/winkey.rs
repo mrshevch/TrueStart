@@ -1,10 +1,15 @@
-//! Lone-Win state machine: decides pass/swallow/mask for each low-level keyboard event.
+//! Lone-Win and Ctrl+Esc state machine: decides pass/swallow/mask for each low-level keyboard event.
 
 pub const VK_LWIN: u16 = 0x5B;
 pub const VK_RWIN: u16 = 0x5C;
 pub const MASK_VK: u16 = 0xE8;
 const VK_S: u16 = 0x53;
 const VK_Q: u16 = 0x51;
+const VK_ESC: u16 = 0x1B;
+/// Left, Right, D, F4: with Win+Ctrl they switch, add or close a virtual desktop.
+const DESKTOP_KEYS: [u16; 4] = [0x25, 0x27, 0x44, 0x73];
+/// The bits of `mod_bit` for Ctrl, left Ctrl and right Ctrl.
+const CTRL: u16 = 1 << 1 | 1 << 5 | 1 << 6;
 
 #[derive(Debug, PartialEq)]
 pub enum Verdict {
@@ -19,6 +24,8 @@ pub enum Action {
     None,
     Toggle,
     OpenSearch,
+    /// The virtual desktop changes: an open menu must go.
+    Close,
 }
 
 #[derive(Debug, PartialEq)]
@@ -75,6 +82,11 @@ impl WinKey {
         self.swallowed = None;
     }
 
+    /// Ctrl is held, Shift and Alt are not.
+    fn only_ctrl(&self) -> bool {
+        self.mods & CTRL != 0 && self.mods & !CTRL == 0
+    }
+
     pub fn on_key(&mut self, vk: u16, down: bool, injected: bool) -> Decision {
         if injected {
             return d(Verdict::Pass, Action::None);
@@ -119,10 +131,18 @@ impl WinKey {
             }
             return d(Verdict::Pass, Action::None);
         }
+        // Ctrl+Esc is the other key for Start. Its repeats are swallowed even after Ctrl is up.
+        if vk == VK_ESC && (self.swallowed == Some(vk) || self.wins == 0 && self.only_ctrl()) {
+            let repeat = self.swallowed.replace(vk) == Some(vk);
+            return d(Verdict::Swallow, if repeat { Action::None } else { Action::Toggle });
+        }
         if self.wins == 0 {
             return d(Verdict::Pass, Action::None);
         }
         self.combo = true;
+        if self.only_ctrl() && DESKTOP_KEYS.contains(&vk) {
+            return d(Verdict::Pass, Action::Close);
+        }
         if self.stage2 && self.mods == 0 && (vk == VK_S || vk == VK_Q) {
             self.masked = true;
             let repeat = self.swallowed == Some(vk);
@@ -277,6 +297,39 @@ mod tests {
     #[test]
     fn stage2_win_q_opens_search() {
         search(0x51);
+    }
+
+    #[test]
+    fn ctrl_esc_toggles_once_and_is_swallowed() {
+        let swallow = || d(Verdict::Swallow, Action::None);
+        let mut w = WinKey::new(false);
+        w.on_key(0xA2, true, false);
+        assert_eq!(w.on_key(VK_ESC, true, false), d(Verdict::Swallow, Action::Toggle));
+        assert_eq!(w.on_key(VK_ESC, true, false), swallow());
+        assert_eq!(w.on_key(0xA2, false, false), pass());
+        assert_eq!(w.on_key(VK_ESC, true, false), swallow());
+        assert_eq!(w.on_key(VK_ESC, false, false), swallow());
+        assert_eq!(w.on_key(VK_ESC, true, false), pass()); // a plain Esc
+        assert_eq!(w.on_key(VK_ESC, false, false), pass());
+        // Ctrl+Shift+Esc is Task Manager; Alt and Win make other shortcuts.
+        for other in [0xA0, 0xA4, VK_LWIN] {
+            let mut w = WinKey::new(false);
+            w.on_key(0xA2, true, false);
+            w.on_key(other, true, false);
+            assert_eq!(w.on_key(VK_ESC, true, false), pass());
+        }
+    }
+
+    #[test]
+    fn switching_the_virtual_desktop_closes() {
+        for (ctrl, key, action) in [(true, 0x25, Action::Close), (true, 0x44, Action::Close), (false, 0x25, Action::None), (false, 0x56, Action::None), (true, 0x20, Action::None)] {
+            let mut w = WinKey::new(false);
+            w.on_key(VK_LWIN, true, false);
+            if ctrl {
+                w.on_key(0xA2, true, false);
+            }
+            assert_eq!(w.on_key(key, true, false), d(Verdict::Pass, action));
+        }
     }
 
     #[test]

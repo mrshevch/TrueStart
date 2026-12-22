@@ -1,4 +1,7 @@
-//! The search box model: append, Backspace, Ctrl+Backspace, Ctrl+A, no caret movement.
+//! The search box model: append, paste, Backspace, Ctrl+Backspace, Ctrl+A, no caret movement.
+
+/// Longer than any name; a pasted book must not slow every keystroke after it.
+const PASTE_MAX: usize = 256;
 
 #[derive(Default)]
 pub struct SearchBox {
@@ -64,6 +67,17 @@ impl SearchBox {
         true
     }
 
+    /// Appends the first line of `t` without control characters. True if the text changed.
+    pub fn paste(&mut self, t: &str) -> bool {
+        let line = t.trim_start().split(['\r', '\n']).next().unwrap_or_default();
+        let mut any = false;
+        for c in line.chars().filter(|c| !c.is_control()).take(PASTE_MAX) {
+            self.insert(c);
+            any = true;
+        }
+        any
+    }
+
     pub fn select_all(&mut self) {
         self.selected = !self.text.is_empty();
     }
@@ -124,6 +138,17 @@ mod tests {
         b.on_utf16(0xD83D);
         assert!(b.on_utf16('y' as u16));
         assert_eq!(b.text(), "x😀y");
+    }
+
+    #[test]
+    fn paste_takes_one_clean_line() {
+        let mut b = with("a");
+        assert!(b.paste("\r\nb\tc d\r\ne"));
+        assert_eq!(b.text(), "abc d");
+        assert!(!b.paste("\n"));
+        b.select_all();
+        b.paste(&"я".repeat(1000));
+        assert_eq!(b.text().chars().count(), PASTE_MAX);
     }
 
     #[test]

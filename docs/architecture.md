@@ -23,8 +23,9 @@ The menu has three threads:
 
 - **Hook thread:** the low-level keyboard and mouse hooks. Callbacks read cached state and post messages, nothing else:
   Windows silently removes a slow hook.
-- **UI thread:** the panel, popup menus, UI Automation, launching. Nothing slow runs here.
-- **Workers:** reading the program list, icons, folder names, saving the config. They post their results as a boxed value.
+- **UI thread:** the panel, popup menus, UI Automation. Nothing slow runs here.
+- **Workers:** reading the program list, icons, folder names, saving the config, calls into Explorer that start something. They
+  post their results as a boxed value.
 
 One menu runs per session, held by a mutex. A second start with `--show`, `--pin` or `--unpin` passes the command on with
 `WM_COPYDATA` and exits.
@@ -52,6 +53,10 @@ Dependencies: `windows`, `windows-core`, `serde`, `toml`.
 follows: it was a shortcut. Win comes up alone: the hook injects an unassigned key (`0xE8`), so that Explorer sees a
 shortcut and does not open the system Start, and then toggles the menu. Injected keys are ignored.
 
+Ctrl+Esc is swallowed and toggles the menu too; Ctrl+Shift+Esc passes. While an administrator window is in front Ctrl+Esc
+stays with Windows, as the helper swallows nothing. Win+Ctrl+Left, Right, D and F4 pass and close an open menu: it would
+otherwise stay on the next virtual desktop.
+
 ## Start button
 
 Explorer keeps a hidden window named `Start` on the button; the mouse hook reads its place at the moment of the click
@@ -59,13 +64,27 @@ Explorer keeps a hidden window named `Start` on the button; the mouse hook reads
 good answer is kept. A click on the button is swallowed and toggles the menu. No property-changed handler is registered:
 in `windows` 0.101 it corrupts the heap.
 
+A finger tap on the button reaches no hook. It shows in the foreground window: the taskbar, then directly a window of the
+system Start or of Search, with no real key or mouse button in the last second. The menu then opens; if the same tap has just
+closed it, only that system window is closed. Known limit: a tap on the taskbar's search box looks the same and opens
+TrueStart too.
+
 ## Panel
 
 - One popup window, created at start and then only shown and hidden. Direct2D and DirectWrite on the system's acrylic.
 - It takes the foreground while cloaked, before its first frame: a window first composed inactive gets solid grey instead
   of acrylic.
+- While the system Start or Search is in front, Windows refuses the foreground to the menu. Every way of opening therefore
+  first sends it an Esc and waits, 200 ms at most, until it is gone (measured about 20 ms).
 - The render target stays alive while hidden: releasing it saves memory but makes opening slower. After a minute hidden
   the resident memory goes back to Windows.
+- It opens against the work area, so under a self-hiding taskbar it stands at the edge of the screen. A new resolution or
+  scaling closes an open menu.
+- A click counts only if the button goes down and up on the same row. After a click that closes the menu, the second half of a
+  double-click is swallowed, or it would land in the window beneath.
+- While the menu is open, a new program list or new usage counts wait until it closes: no row moves under the pointer. The
+  first list and what the user changes in the menu show at once.
+- A dark wash (0.40) over the acrylic and an opacity of 0.82 keep dimmed text at a contrast of 4.5 or more over white.
 - GPU rendering by default, CPU on request or when the GPU target cannot be created.
 - `ui/layout.rs` builds a flat list of rows; mouse, keyboard and drawing all use it.
 - For screen readers the panel is one control named after the selected row.
@@ -73,7 +92,8 @@ in `windows` 0.101 it corrupts the heap.
 ## Cascades and icons
 
 Popup menus are native and owner-drawn, filled when they open. A pinned folder shows at most 30 entries, the most recent
-ones. Icons are extracted on a worker and appear when ready; the top level of "All apps" is requested as soon as the panel
+ones. A name wider than 480 px (at 100%) ends with an ellipsis. A cascade closes when the pointer rests on another part of the
+panel for the system menu delay, at least 400 ms. None opens while the left button is down: it would swallow the click. Icons are extracted on a worker and appear when ready; the top level of "All apps" is requested as soon as the panel
 is shown. Folders there are merged from two places and have no path of their own, so they share the plain folder icon. While
 hidden, only the panel's own icons and that top level stay cached; the first open after a new scan extracts the top level
 again, because an update may have changed an icon. Dark menus use two undocumented `uxtheme` functions; without them menus
@@ -88,12 +108,15 @@ are light.
   use that id. A pin starts what the list has under its id, because an update may rename the shortcut.
 - Programs start through Explorer, so they are its children, as with the system Start. If a program already has a window,
   that window is shown instead.
+- The menu passes its foreground right on and hides first; the call to Explorer then runs on its own thread, because it lasts
+  as long as Explorer's own error box.
 
 ## Search
 
-Matching ignores case and ranks exact names, prefixes, word starts, initials ("vd" finds Virtual Desktop) and substrings, in
+Matching ignores case, takes "ё" as "е" and ranks exact names, prefixes, word starts, initials ("vd" finds Virtual Desktop) and substrings, in
 this order. A query is also tried as if typed on the other keyboard layout (English/Russian). Windows has no public list of
-its settings pages, so ours is kept by hand. The last row hands the text to File Explorer.
+its settings pages, so ours is kept by hand. Ctrl+V and Shift+Insert paste the first line of the clipboard, up to 256
+characters. The last row hands the text to File Explorer.
 
 ## Config
 

@@ -11,6 +11,10 @@ use super::draw::accent;
 use super::{CARET_TIMER, CASCADE_TIMER, Panel, TRIM_TIMER};
 use crate::ui::layout::{self, Nav};
 use crate::ui::menus::menu_delay;
+use crate::win::clipboard_text;
+
+/// What Ctrl+V sends as WM_CHAR, on any keyboard layout.
+const CTRL_V: u16 = 0x16;
 
 impl Panel {
     pub fn wndproc(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
@@ -70,7 +74,10 @@ impl Panel {
             WM_TIMER if wp.0 == CASCADE_TIMER => {
                 // SAFETY: a timer on our own window.
                 let _ = unsafe { KillTimer(Some(self.hwnd), CASCADE_TIMER) };
-                if let Some(i) = self.hot.filter(|&i| self.visible && self.cascades(i)) {
+                // Not in the middle of a click: the menu loop of the cascade would eat the release.
+                // SAFETY: plain query.
+                let clicking = unsafe { GetKeyState(VK_LBUTTON.0 as i32) } < 0;
+                if let Some(i) = self.hot.filter(|&i| self.visible && !clicking && self.cascades(i)) {
                     self.cascade(i);
                 }
             }
@@ -96,9 +103,14 @@ impl Panel {
                     self.context_menu(i, pt);
                 }
             }
+            WM_LBUTTONDOWN => {
+                let (x, y) = xy();
+                self.pressed = layout::hit(&self.rows, x, y);
+            }
             WM_LBUTTONUP => {
                 let (x, y) = xy();
-                if let Some(i) = layout::hit(&self.rows, x, y) {
+                let pressed = self.pressed.take();
+                if let Some(i) = layout::hit(&self.rows, x, y).filter(|&i| pressed == Some(i)) {
                     self.activate(i);
                 }
             }
@@ -121,6 +133,11 @@ impl Panel {
                         if let Some(i) = self.hot {
                             self.activate(i);
                         }
+                        return Some(LRESULT(0));
+                    }
+                    // SAFETY: plain query.
+                    VK_INSERT if unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0 => {
+                        self.on_char(CTRL_V);
                         return Some(LRESULT(0));
                     }
                     VK_RIGHT if self.hot.is_some_and(|i| self.cascades(i)) => {
@@ -152,10 +169,10 @@ impl Panel {
                     self.hide();
                 }
             }
+            // `show` has already laid out for the DPI it caused; any other one came under the open menu.
             WM_DPICHANGED => {
-                if self.visible {
-                    self.place();
-                    self.paint();
+                if self.visible && (wp.0 & 0xFFFF) as u32 != self.dpi {
+                    self.hide();
                 }
             }
             WM_DWMCOLORIZATIONCOLORCHANGED => {
@@ -170,7 +187,8 @@ impl Panel {
     }
 
     fn on_char(&mut self, u: u16) {
-        if self.search.on_utf16(u) {
+        let changed = if u == CTRL_V { clipboard_text(self.hwnd).is_some_and(|t| self.search.paste(&t)) } else { self.search.on_utf16(u) };
+        if changed {
             self.text_changed();
         }
     }
@@ -234,6 +252,35 @@ mod tests {
         assert_eq!(p.hot, Some(1));
         p.wndproc(WM_MOUSELEAVE, WPARAM(0), LPARAM(0));
         assert_eq!(p.hot, Some(1));
+    }
+
+    #[test]
+    fn a_click_needs_press_and_release_on_one_row() {
+        // SAFETY: as above.
+        let h = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap();
+        let mut p = Panel::new(h, Render::Software).unwrap();
+        let mut at = |msg, row: usize| {
+            let r = p.rows[row];
+            p.wndproc(msg, WPARAM(0), LPARAM(((r.y as isize + 5) << 16) | (r.x as isize + 5)));
+            p.caret.is_some() // the search field, row 0, was activated
+        };
+        assert!(!at(WM_LBUTTONUP, 0));
+        at(WM_LBUTTONDOWN, 1);
+        assert!(!at(WM_LBUTTONUP, 0));
+        at(WM_LBUTTONDOWN, 0);
+        assert!(at(WM_LBUTTONUP, 0));
+    }
+
+    #[test]
+    fn another_dpi_closes_the_open_menu() {
+        // SAFETY: as above.
+        let h = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap();
+        let mut p = Panel::new(h, Render::Software).unwrap();
+        p.visible = true;
+        p.wndproc(WM_DPICHANGED, WPARAM(p.dpi as usize), LPARAM(0));
+        assert!(p.visible);
+        p.wndproc(WM_DPICHANGED, WPARAM(p.dpi as usize + 24), LPARAM(0));
+        assert!(!p.visible);
     }
 
     #[test]

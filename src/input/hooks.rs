@@ -2,11 +2,12 @@
 //! atomics, one short mutex, SendInput for the mask, and PostMessageW. No allocation, no COM.
 
 use std::sync::Mutex;
-use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicI32, AtomicIsize, AtomicU32, AtomicUsize, Ordering::Relaxed};
 
 use windows::Win32::Foundation::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::Security::{GetSidSubAuthority, GetTokenInformation, TOKEN_MANDATORY_LABEL, TOKEN_QUERY, TokenIntegrityLevel};
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::SystemServices::SECURITY_MANDATORY_MEDIUM_RID;
 use windows::Win32::System::Threading::{
     CreateMutexW, GetCurrentThread, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
@@ -18,6 +19,7 @@ use windows::core::{Result, w};
 
 use crate::messages::{WM_APP_CLOSE, WM_APP_REFRESH, WM_APP_TOGGLE};
 use crate::taskbar::placement::Rect;
+use crate::system::running::exe_of;
 use crate::taskbar::live_start_rect;
 use crate::input::winkey::{Action, MASK_VK, Verdict, WinKey};
 
@@ -39,6 +41,16 @@ static PANEL_VISIBLE: AtomicBool = AtomicBool::new(false);
 static PANEL_RECT: [AtomicI32; 4] = [const { AtomicI32::new(0) }; 4];
 // One of our popup menus is open: its clicks lie outside the panel rect but must not close it.
 static POPUP_OPEN: AtomicBool = AtomicBool::new(false);
+// The last real left press (ms, x, y). SECOND_CLICK: it chose something and closed the menu, so a second press right after it
+// is the rest of a double-click. SECOND_DOWN: that press was swallowed, its release must be too.
+static LAST_DOWN: (AtomicU32, AtomicI32, AtomicI32) = (AtomicU32::new(0), AtomicI32::new(0), AtomicI32::new(0));
+static SECOND_CLICK: AtomicBool = AtomicBool::new(false);
+static SECOND_DOWN: AtomicBool = AtomicBool::new(false);
+// For `on_foreground`: when the hooks last saw a real key or mouse button (ms of GetTickCount; our own injected keys follow
+// every tap), the taskbar that is in front or 0, when the panel was last hidden.
+static INPUT_AT: AtomicU32 = AtomicU32::new(0);
+static TRAY: AtomicIsize = AtomicIsize::new(0);
+static HIDDEN_AT: AtomicU32 = AtomicU32::new(0);
 // Locked by the hook thread per key event and by the UI thread only for reset(); never held across SendInput.
 static WK: Mutex<Option<WinKey>> = Mutex::new(None);
 
@@ -69,6 +81,9 @@ pub fn set_panel_rect(r: Option<Rect>) {
         for (slot, v) in PANEL_RECT.iter().zip([r.left, r.top, r.right, r.bottom]) {
             slot.store(v, Relaxed);
         }
+    } else {
+        // SAFETY: plain query.
+        HIDDEN_AT.store(unsafe { GetTickCount() }, Relaxed);
     }
     PANEL_VISIBLE.store(r.is_some(), Relaxed);
 }
@@ -77,8 +92,20 @@ pub fn set_popup_open(open: bool) {
     POPUP_OPEN.store(open, Relaxed);
 }
 
+/// The user chose something in the menu, which now closes: see SECOND_CLICK.
+pub fn expect_second_click() {
+    SECOND_CLICK.store(true, Relaxed);
+}
+
+/// Are two presses (ms, x, y) one double-click?
+/// Windows allows 2 px of movement at any scaling, too little for a hand on a 4K screen.
+fn is_second_click(first: (u32, i32, i32), second: (u32, i32, i32), limit_ms: u32) -> bool {
+    second.0.wrapping_sub(first.0) <= limit_ms && (second.1 - first.1).abs() <= 16 && (second.2 - first.2).abs() <= 16
+}
+
 pub fn reset_winkey() {
     BTN_DOWN_SWALLOWED.store(false, Relaxed);
+    SECOND_DOWN.store(false, Relaxed);
     if let Ok(mut g) = WK.lock()
         && let Some(w) = g.as_mut()
     {
@@ -86,21 +113,53 @@ pub fn reset_winkey() {
     }
 }
 
-fn send_mask() {
-    let mk = |flags| INPUT {
-        r#type: INPUT_KEYBOARD,
-        Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: VIRTUAL_KEY(MASK_VK), dwFlags: flags, ..Default::default() } },
-    };
-    let i = [mk(KEYBD_EVENT_FLAGS(0)), mk(KEYEVENTF_KEYUP)];
+fn send_key(vk: VIRTUAL_KEY, flags: &[KEYBD_EVENT_FLAGS]) {
+    let mk = |&flags| INPUT { r#type: INPUT_KEYBOARD, Anonymous: INPUT_0 { ki: KEYBDINPUT { wVk: vk, dwFlags: flags, ..Default::default() } } };
+    let i: Vec<INPUT> = flags.iter().map(mk).collect();
     // SAFETY: valid INPUT slice.
     unsafe { SendInput(&i, size_of::<INPUT>() as i32) };
 }
 
-fn post_toggle(trigger: usize, rect: usize) {
+const DOWN_UP: [KEYBD_EVENT_FLAGS; 2] = [KEYBD_EVENT_FLAGS(0), KEYEVENTF_KEYUP];
+
+fn send_mask() {
+    send_key(VIRTUAL_KEY(MASK_VK), &DOWN_UP);
+}
+
+/// Does `h` belong to the system Start or to Search?
+fn is_host(h: HWND) -> bool {
+    let exe = exe_of(h).unwrap_or_default();
+    ["SearchHost.exe", "StartMenuExperienceHost.exe"].iter().any(|n| exe.rsplit('\\').next().is_some_and(|e| e.eq_ignore_ascii_case(n)))
+}
+
+/// Closes the system Start or Search if it is in front: Windows then refuses the foreground to everybody else, and the menu
+/// would open without the keyboard. Waits until it is gone (about 20 ms), 200 ms at most. Our hooks ignore this Esc.
+pub fn dismiss_host() {
+    // SAFETY: plain queries.
+    unsafe {
+        let front = GetForegroundWindow();
+        if !is_host(front) {
+            return;
+        }
+        // Opened by Ctrl+Esc, Ctrl is still down and would make our Esc the same shortcut.
+        for vk in [VK_LCONTROL, VK_RCONTROL].into_iter().filter(|vk| GetAsyncKeyState(vk.0 as i32) < 0) {
+            send_key(vk, &[KEYEVENTF_KEYUP]);
+        }
+        send_key(VK_ESCAPE, &DOWN_UP);
+        for _ in 0..40 {
+            if GetForegroundWindow() != front {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+    }
+}
+
+fn post(msg: u32, wp: usize, lp: usize) {
     let h = UI_HWND.load(Relaxed);
     // SAFETY: PostMessageW is safe from any thread; a stale HWND just fails.
     unsafe {
-        let _ = PostMessageW(Some(HWND(h as *mut _)), WM_APP_TOGGLE, WPARAM(trigger), LPARAM(rect as isize));
+        let _ = PostMessageW(Some(HWND(h as *mut _)), msg, WPARAM(wp), LPARAM(lp as isize));
     }
 }
 
@@ -146,22 +205,37 @@ unsafe extern "system" fn kb_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
         let k = unsafe { &*(lp.0 as *const KBDLLHOOKSTRUCT) };
         if let Some(down) = key_event(wp.0 as u32) {
             let injected = k.flags.0 & LLKHF_INJECTED.0 != 0;
+            if !injected {
+                INPUT_AT.store(k.time, Relaxed);
+            }
+            // Windows hides key-ups while an administrator window is in front: a modifier long up must not make this Ctrl+Esc.
+            if down && !injected && k.vkCode == VK_ESCAPE.0 as u32 {
+                // SAFETY: plain query.
+                for vk in (VK_LSHIFT.0..=VK_RMENU.0).filter(|&vk| unsafe { GetAsyncKeyState(vk as i32) } >= 0) {
+                    if let Ok(mut g) = WK.lock() {
+                        g.as_mut().map(|w| w.on_key(vk, false, false));
+                    }
+                }
+            }
             // The guard is a temporary: it is dropped before SendInput can re-enter this hook.
             let dec = WK.lock().ok().and_then(|mut g| g.as_mut().map(|w| w.on_key(k.vkCode as u16, down, injected)));
             if let Some(dec) = dec {
                 if HELPER.load(Relaxed) {
-                    if dec.action == Action::Toggle && elevated_in_front() {
+                    // The helper swallows nothing, so Ctrl+Esc over an administrator window stays with Windows.
+                    if dec.action == Action::Toggle && dec.verdict != Verdict::Swallow && elevated_in_front() {
                         helper_toggle();
                     }
                     // SAFETY: forwarding the hook chain.
                     return unsafe { CallNextHookEx(None, code, wp, lp) };
                 }
                 // Mask first, then toggle: the injected input gives the UI thread the foreground right.
-                if dec.verdict == Verdict::MaskThenPass {
+                if dec.verdict == Verdict::MaskThenPass || dec.action == Action::Toggle {
                     send_mask();
                 }
-                if dec.action == Action::Toggle {
-                    post_toggle(0, 0);
+                match dec.action {
+                    Action::Toggle => post(WM_APP_TOGGLE, 0, 0),
+                    Action::Close if PANEL_VISIBLE.load(Relaxed) => post(WM_APP_CLOSE, 0, 0),
+                    _ => {}
                 }
                 if dec.verdict == Verdict::Swallow {
                     return LRESULT(1);
@@ -207,11 +281,13 @@ unsafe extern "system" fn ms_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
             let over = over_tray(m.pt.x, m.pt.y);
             // UIA events miss some moves of the button (a new taskbar alignment): re-read it before it can be clicked.
             if over != OVER_TRAY.swap(over, Relaxed) && over {
-                let h = UI_HWND.load(Relaxed);
-                // SAFETY: PostMessageW is safe from any thread; a stale HWND just fails.
-                unsafe {
-                    let _ = PostMessageW(Some(HWND(h as *mut _)), WM_APP_REFRESH, WPARAM(1), LPARAM(0));
-                }
+                post(WM_APP_REFRESH, 1, 0);
+            }
+        } else {
+            // SAFETY: for WH_MOUSE_LL with HC_ACTION, lp points at an MSLLHOOKSTRUCT.
+            let m = unsafe { &*(lp.0 as *const MSLLHOOKSTRUCT) };
+            if m.flags & LLMHF_INJECTED == 0 {
+                INPUT_AT.store(m.time, Relaxed);
             }
         }
         if matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) && PANEL_VISIBLE.load(Relaxed) && !POPUP_OPEN.load(Relaxed) {
@@ -222,11 +298,7 @@ unsafe extern "system" fn ms_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
             let inside = x >= r[0].load(Relaxed) && x < r[2].load(Relaxed) && y >= r[1].load(Relaxed) && y < r[3].load(Relaxed);
             // The Start button keeps its toggle; the click itself always passes through.
             if m.flags & LLMHF_INJECTED == 0 && !inside && hits_start(x, y).is_none() {
-                let h = UI_HWND.load(Relaxed);
-                // SAFETY: PostMessageW is safe from any thread; a stale HWND just fails.
-                unsafe {
-                    let _ = PostMessageW(Some(HWND(h as *mut _)), WM_APP_CLOSE, WPARAM(0), LPARAM(0));
-                }
+                post(WM_APP_CLOSE, 0, 0);
             }
         }
         if msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP {
@@ -236,16 +308,25 @@ unsafe extern "system" fn ms_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
             let injected = m.flags & LLMHF_INJECTED != 0;
             if !injected {
                 if msg == WM_LBUTTONDOWN {
+                    let first = (LAST_DOWN.0.swap(m.time, Relaxed), LAST_DOWN.1.swap(m.pt.x, Relaxed), LAST_DOWN.2.swap(m.pt.y, Relaxed));
+                    // SAFETY: plain query.
+                    let second = SECOND_CLICK.swap(false, Relaxed) && is_second_click(first, (m.time, m.pt.x, m.pt.y), unsafe { GetDoubleClickTime() });
+                    SECOND_DOWN.store(second, Relaxed);
+                    if second {
+                        return LRESULT(1);
+                    }
                     if hits_start(m.pt.x, m.pt.y).is_some() {
                         BTN_DOWN_SWALLOWED.store(true, Relaxed);
                         return LRESULT(1);
                     }
+                } else if SECOND_DOWN.swap(false, Relaxed) {
+                    return LRESULT(1);
                 } else if BTN_DOWN_SWALLOWED.swap(false, Relaxed) {
                     // We swallowed the real down, so the real up goes too.
                     if let Some(i) = hits_start(m.pt.x, m.pt.y) {
                         // As for the Win key: the swallowed click gives no foreground right, our own input does.
                         send_mask();
-                        post_toggle(1, i);
+                        post(WM_APP_TOGGLE, 1, i);
                     }
                     return LRESULT(1);
                 }
@@ -291,6 +372,51 @@ fn hook_thread(ready: std::sync::mpsc::Sender<Result<()>>) {
 
 pub unsafe extern "system" fn on_desktop_switch(_: HWINEVENTHOOK, _: u32, _: HWND, _: i32, _: i32, _: u32, _: u32) {
     reset_winkey();
+}
+
+/// Was the Start button tapped with a finger, and does that open the menu? None: no tap. Whether a taskbar was in front just
+/// before the host, and ages in ms: since the hooks saw a key or a mouse button (Search can be slow to come after Win+S),
+/// since the panel was hidden (a tap on Start over the open panel hides it, and must not open it again).
+fn tapped_start(from_tray: bool, input: u32, hidden: u32) -> Option<bool> {
+    (from_tray && input > 1000).then_some(hidden > 500)
+}
+
+/// The taskbar takes touch as pointer input, which no hook sees. What shows is the foreground: it goes to the taskbar, if it
+/// is not there yet, and on to a window of the system Start or, where that is blocked, of Search. Runs on the UI thread.
+/// shortcut: a tap on the taskbar's search box looks the same and opens TrueStart too; tell them apart if somebody minds.
+pub unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, h: HWND, _: i32, _: i32, _: u32, time: u32) {
+    let mut buf = [0u16; 64];
+    // SAFETY: plain queries, a bounded buffer.
+    let (root, n, now) = unsafe {
+        let root = GetAncestor(h, GA_ROOT);
+        (root, GetClassNameW(root, &mut buf) as usize, GetTickCount())
+    };
+    let class = String::from_utf16_lossy(&buf[..n]);
+    if class == "Shell_TrayWnd" || class == "Shell_SecondaryTrayWnd" {
+        TRAY.store(root.0 as isize, Relaxed);
+        return;
+    }
+    // Taken, so one tap opens once, also if both hosts come to the front.
+    let tray = TRAY.swap(0, Relaxed);
+    let visible = PANEL_VISIBLE.load(Relaxed);
+    let hidden = if visible { 0 } else { now.wrapping_sub(HIDDEN_AT.load(Relaxed)) };
+    let Some(open) = tapped_start(tray != 0, time.wrapping_sub(INPUT_AT.load(Relaxed)), hidden) else { return };
+    if !is_host(root) {
+        return;
+    }
+    if !open {
+        if visible {
+            // Still open under a popup: the Esc below may give it the foreground back before it notices the loss.
+            post(WM_APP_CLOSE, 0, 0);
+        }
+        return dismiss_host();
+    }
+    // As for a click: our own input gives the foreground right.
+    send_mask();
+    match RECT_HWND[..RECT_N.load(Relaxed).min(MAX_RECTS)].iter().position(|r| r.load(Relaxed) == tray) {
+        Some(i) => post(WM_APP_TOGGLE, 1, i),
+        None => post(WM_APP_TOGGLE, 0, 0),
+    }
 }
 
 /// The helper's whole life: the keyboard hook and a message loop until the installer closes its window.
@@ -352,5 +478,22 @@ mod tests {
         assert_eq!(key_event(WM_KEYDOWN), Some(true));
         assert_eq!(key_event(WM_KEYUP), Some(false));
         assert_eq!(key_event(WM_CHAR), None);
+    }
+
+    #[test]
+    fn only_a_quick_near_press_is_a_second_click() {
+        let first = (u32::MAX - 100, 50, 50);
+        assert!(is_second_click(first, (99, 55, 45), 500)); // the tick count wrapped
+        assert!(!is_second_click(first, (600, 50, 50), 500));
+        assert!(!is_second_click(first, (99, 50, 90), 500));
+    }
+
+    #[test]
+    fn a_tap_is_a_taskbar_then_a_host_with_no_input() {
+        assert_eq!(tapped_start(true, 5000, 5000), Some(true));
+        assert_eq!(tapped_start(false, 5000, 5000), None); // not from the taskbar
+        assert_eq!(tapped_start(true, 800, 5000), None); // Win+S, or a mouse click on the search box
+        assert_eq!(tapped_start(true, 40, 60), None); // the same while the panel was open
+        assert_eq!(tapped_start(true, 5000, 60), Some(false)); // the same tap closed the panel
     }
 }

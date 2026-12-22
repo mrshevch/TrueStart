@@ -118,8 +118,12 @@ thread_local! {
     static TRACKER: RefCell<Option<Tracker>> = const { RefCell::new(None) };
     /// Borrowed for the whole panel handler, including its modal popup loop.
     static PANEL: RefCell<Option<Panel>> = const { RefCell::new(None) };
-    /// The panel model must be rebuilt once the panel is free.
+    /// The panel model changed in the background: rebuilt once the panel is hidden, or a click could meet another row.
     static MODEL_DIRTY: Cell<bool> = const { Cell::new(false) };
+    /// The user changed the model, or the panel has no programs yet: rebuilt as soon as the panel is free.
+    static MODEL_NOW: Cell<bool> = const { Cell::new(false) };
+    /// Names or existence of pinned folders changed: they show at once, as no row moves.
+    static FOLDERS_DIRTY: Cell<bool> = const { Cell::new(false) };
     /// Icons arrived while the panel was busy: repaint once it is free.
     static ICONS_DIRTY: Cell<bool> = const { Cell::new(false) };
     /// A message that needs the panel but came while it was busy; posted again once it is free. The last one wins.
@@ -141,7 +145,7 @@ fn with_state(f: impl FnOnce(&mut State)) {
 }
 
 fn flush_model(hwnd: HWND) {
-    if !MODEL_DIRTY.get() && !ICONS_DIRTY.get() && DEFERRED.get().is_none() {
+    if !MODEL_DIRTY.get() && !MODEL_NOW.get() && !FOLDERS_DIRTY.get() && !ICONS_DIRTY.get() && DEFERRED.get().is_none() {
         return;
     }
     PANEL.with(|p| {
@@ -161,13 +165,17 @@ fn flush_model(hwnd: HWND) {
         if ICONS_DIRTY.replace(false) {
             p.refresh();
         }
-        if !MODEL_DIRTY.get() {
+        if FOLDERS_DIRTY.replace(false) {
+            with_state(|s| p.set_folder_info(&s.folders));
+        }
+        if !(MODEL_NOW.get() || MODEL_DIRTY.get() && !p.visible()) {
             return;
         }
         let Some(m) = STATE.with(|s| s.try_borrow().ok().and_then(|s| s.as_ref().map(State::model))) else { return };
         panel::check_folders(hwnd, m.folders.clone());
         p.set_model(m);
         MODEL_DIRTY.set(false);
+        MODEL_NOW.set(false);
     });
 }
 
@@ -200,6 +208,11 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
         }
     });
     if handled {
+        if msg == WM_DISPLAYCHANGE {
+            // The open menu was laid out for the old screen. Posted: a popup may hold the panel.
+            // SAFETY: posting to our own window.
+            unsafe { let _ = PostMessageW(Some(hwnd), WM_APP_CLOSE, WPARAM(0), LPARAM(0)); }
+        }
         return LRESULT(0);
     }
     // SAFETY: all calls below run on the UI thread that owns hwnd.
@@ -240,6 +253,9 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         }
                         s.save();
                     }
+                    if s.catalog.is_none() {
+                        MODEL_NOW.set(true);
+                    }
                     let tree = Rc::new(tree);
                     menus::set_catalog(tree.clone());
                     s.catalog = Some(tree);
@@ -265,7 +281,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 with_state(|s| {
                     for (path, info) in found {
                         if s.folders.insert(path, info.clone()) != Some(info) {
-                            MODEL_DIRTY.set(true);
+                            FOLDERS_DIRTY.set(true);
                         }
                     }
                 });
@@ -289,7 +305,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                         s.save();
                     }
                 });
-                MODEL_DIRTY.set(true);
+                MODEL_NOW.set(true);
                 return LRESULT(0);
             }
             WM_APP_DEFAULTS => {
@@ -325,7 +341,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     s.folders.clear();
                     s.save();
                 });
-                MODEL_DIRTY.set(true);
+                MODEL_NOW.set(true);
                 return LRESULT(0);
             }
             WM_APP_ICON => {
@@ -354,7 +370,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                             handled = true;
                             if ipc::apply(&mut s.cfg, &c) {
                                 s.save();
-                                MODEL_DIRTY.set(true);
+                                MODEL_NOW.set(true);
                             }
                         });
                         if !handled {
@@ -386,8 +402,9 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             Some(r) => r.unwrap_or_else(|| DefWindowProcW(hwnd, msg, wp, lp)),
             None => {
                 // The panel is busy (a popup or a pumping COM call): deactivation must still close it later.
-                if msg == WM_ACTIVATE && (wp.0 & 0xFFFF) as u32 == WA_INACTIVE {
-                    DEFERRED.set(Some((msg, wp, lp)));
+                // So must a new scaling; its RECT in lParam does not outlive this call and is not used.
+                if msg == WM_ACTIVATE && (wp.0 & 0xFFFF) as u32 == WA_INACTIVE || msg == WM_DPICHANGED {
+                    DEFERRED.set(Some((msg, wp, LPARAM(0))));
                 }
                 DefWindowProcW(hwnd, msg, wp, lp)
             }
@@ -493,6 +510,8 @@ fn run_app() -> Result<i32> {
         if SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH, None, Some(hooks::on_desktop_switch), 0, 0, WINEVENT_OUTOFCONTEXT).0.is_null() {
             return Err(windows::core::Error::from_thread());
         }
+        // Only touch on the Start button needs it, so a failure is not worth stopping for.
+        SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(hooks::on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
         TRACKER.with(|t| Tracker::new(hwnd).map(|tr| *t.borrow_mut() = Some(tr)))?;
         hooks::start(hwnd)?;
         scan::spawn_scan(hwnd);
@@ -683,6 +702,27 @@ mod tests {
         assert!(posted(h, WM_APP_CLOSE).is_some());
         send(h, WM_NULL, 0);
         assert!(posted(h, WM_APP_CLOSE).is_none());
+    }
+
+    #[test]
+    fn a_background_change_waits_until_the_menu_closes() {
+        // A real top-level window: DWM refuses a message-only one. SAFETY: a plain system-class window.
+        let h = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap();
+        let mut p = Panel::new(h, Render::Software).unwrap();
+        p.pretend_visible();
+        PANEL.set(Some(p));
+        STATE.set(Some(State { cfg: Config::default(), saver: None, catalog: None, seed_pending: false, defaults: (None, None), folders: HashMap::new() }));
+        let catalog = || {
+            let tree = Box::into_raw(Box::new(Folder::default()));
+            // SAFETY: as in `send`; the handler reclaims the box.
+            unsafe { wndproc(h, WM_APP_CATALOG, WPARAM(0), LPARAM(tree as isize)) };
+            MODEL_DIRTY.get()
+        };
+        assert!(!catalog()); // the first one shows at once
+        assert!(catalog());
+        send(h, WM_APP_CLOSE, 0);
+        assert!(!MODEL_DIRTY.get());
+        PANEL.take();
     }
 
     #[test]

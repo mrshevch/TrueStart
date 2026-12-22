@@ -4,6 +4,7 @@ use std::sync::atomic::Ordering::Relaxed;
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result};
 
@@ -15,7 +16,7 @@ use crate::input::hooks;
 use crate::messages::{WM_APP_LANGUAGE, WM_APP_LAUNCHED, WM_APP_PIN, WM_APP_RENDER};
 use crate::search::EntryKind;
 use crate::system::actions::{self, Power};
-use crate::system::stage2;
+use crate::system::{running, stage2};
 use crate::ui::layout::{Place, RowKind};
 use crate::ui::menus::{self, CascadeRoot, ContextAction, ContextTarget, Picked};
 use crate::ui::strings as s;
@@ -27,50 +28,47 @@ impl Panel {
             RowKind::Search => self.show_caret(),
             RowKind::Result(k) => {
                 let Hit { kind, id, .. } = &self.results[k];
+                let id = id.clone();
                 match kind {
-                    EntryKind::Setting => {
-                        let r = actions::open_uri(id);
-                        self.done("open setting", r);
-                    }
+                    EntryKind::Setting => self.explorer("open setting", None, move || actions::open_uri(&id)),
                     EntryKind::App => {
-                        let id = id.clone();
                         if let Some(l) = self.model.launches.get(&id).cloned() {
-                            self.launch(&l, id);
+                            self.launch(l, Some(id));
                         }
                     }
                 }
             }
             RowKind::Explorer => {
-                let r = actions::explorer_search(self.search.text().trim());
-                self.done("explorer search", r);
+                let q = self.search.text().trim().to_string();
+                self.explorer("explorer search", None, move || actions::explorer_search(&q));
             }
             RowKind::AllPrograms => self.cascade(i),
             RowKind::PinnedProgram(p) => {
                 let p = &self.model.pinned[p];
                 let (l, id) = (menus::launch_of(&p.target), p.id.clone());
-                self.launch(&l, id);
+                self.launch(l, Some(id));
             }
             RowKind::Frequent(f) => {
                 let a = &self.model.frequent[f];
                 let (l, id) = (a.launch.clone(), a.id.clone());
-                self.launch(&l, id);
+                self.launch(l, Some(id));
             }
             // A missing folder offers Unpin.
             RowKind::PinnedFolder(f) if !self.model.folder_info[f].1 => self.context_menu(i, self.row_point(i)),
             RowKind::PinnedFolder(f) => {
                 let path = self.model.folders[f].path.clone();
-                self.done("open folder", actions::open_path(&path));
+                self.explorer("open folder", None, move || actions::open_path(&path));
             }
-            RowKind::Place(Place::Explorer) => self.done("Explorer", actions::open_uri("shell:MyComputerFolder")),
-            RowKind::Place(Place::Settings) => self.done("Settings", actions::open_uri("ms-settings:")),
-            RowKind::Place(Place::Run) => self.done("Run", actions::run_dialog()),
+            RowKind::Place(Place::Explorer) => self.explorer("Explorer", None, || actions::open_uri("shell:MyComputerFolder")),
+            RowKind::Place(Place::Settings) => self.explorer("Settings", None, || actions::open_uri("ms-settings:")),
+            RowKind::Place(Place::Run) => self.explorer("Run", None, actions::run_dialog),
             RowKind::Place(p @ (Place::Browser | Place::Editor | Place::Terminal | Place::Screenshot)) => {
                 // Not recorded in Frequent: the row is always there anyway.
                 if let Some(l) = self.place_launch(p) {
-                    self.done("launch", actions::launch(&l));
+                    self.launch(l, None);
                 }
             }
-            RowKind::Place(Place::RecycleBin) => self.done("Recycle Bin", actions::open_uri(RECYCLE_BIN)),
+            RowKind::Place(Place::RecycleBin) => self.explorer("Recycle Bin", None, || actions::open_uri(RECYCLE_BIN)),
             RowKind::Lock => self.power(Power::Lock),
             RowKind::Sleep => self.power(Power::Sleep),
             RowKind::Power => self.power_menu(i),
@@ -88,7 +86,7 @@ impl Panel {
     fn power(&mut self, p: Power) {
         match actions::power(p, false) {
             Err(e) if e.code() == ERROR_SHUTDOWN_USERS_LOGGED_ON.to_hresult() => {
-                self.hide();
+                self.leave();
                 // On its own thread: the question must not hold the panel.
                 std::thread::spawn(move || {
                     if confirm(s::OTHERS_SIGNED_IN.get())
@@ -119,8 +117,14 @@ impl Panel {
         }
     }
 
-    fn done(&mut self, what: &str, r: Result<()>) {
+    /// Closes the menu after a choice: a double-click's second click must not reach the window beneath.
+    fn leave(&mut self) {
+        hooks::expect_second_click();
         self.hide();
+    }
+
+    fn done(&mut self, what: &str, r: Result<()>) {
+        self.leave();
         if let Err(e) = &r {
             let text = s::failed(e);
             // On its own thread: the box must not hold the panel.
@@ -129,17 +133,39 @@ impl Panel {
         report(what, r);
     }
 
-    /// On success the app records the launch when it handles WM_APP_LAUNCHED.
-    fn launch(&mut self, l: &Launch, id: String) {
-        self.launched(actions::launch(l), id);
+    /// Closes the menu and makes a call into Explorer on its own thread: over a broken shortcut Explorer shows a box,
+    /// and the call returns only when that is closed. After a success the app counts `id` for Frequent.
+    fn explorer(&mut self, what: &'static str, id: Option<String>, call: impl FnOnce() -> Result<()> + Send + 'static) {
+        actions::hand_on_foreground();
+        self.leave();
+        let ui = self.hwnd.0 as isize;
+        std::thread::spawn(move || {
+            // SAFETY: COM for this short-lived thread, balanced below.
+            let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+            let r = call();
+            if com {
+                // SAFETY: balances the CoInitializeEx above; `call` has released its interfaces.
+                unsafe { CoUninitialize() };
+            }
+            match (&r, id) {
+                (Ok(()), Some(id)) => drop(post_box(HWND(ui as _), WM_APP_LAUNCHED, id)),
+                (Err(e), _) => message(&s::failed(e)),
+                _ => {}
+            }
+            report(what, r);
+        });
     }
 
-    /// Counts a successful launch for Frequent and closes the menu.
-    fn launched(&mut self, r: Result<()>, id: String) {
-        if r.is_ok() {
-            let _ = post_box(self.hwnd, WM_APP_LAUNCHED, id);
+    /// Shows the program's open window, or starts the program if it has none.
+    fn launch(&mut self, l: Launch, id: Option<String>) {
+        // Here, while the menu is in front: only then may it bring another window forward.
+        if running::show_window(&l) {
+            if let Some(id) = id {
+                let _ = post_box(self.hwnd, WM_APP_LAUNCHED, id);
+            }
+            return self.leave();
         }
-        self.done("launch", r);
+        self.explorer("launch", id, move || actions::start(&l));
     }
 
     /// Rows that open a cascade: All programs and pinned folders that exist.
@@ -184,8 +210,8 @@ impl Panel {
         let picked = menus::open_cascade(self.hwnd, pt, RECT { left: a.x, top: a.y, right: b.x, bottom: b.y }, root);
         self.after_popup();
         match picked {
-            Some(Picked::Launch(a)) => self.launch(&a.launch, a.id),
-            Some(Picked::Open(p)) => self.done("open", actions::open_path(&p)),
+            Some(Picked::Launch(a)) => self.launch(a.launch, Some(a.id)),
+            Some(Picked::Open(p)) => self.explorer("open", None, move || actions::open_path(&p)),
             Some(Picked::Context(t, a)) => self.context_action(t, a),
             None => {}
         }
@@ -219,7 +245,7 @@ impl Panel {
                 if self.popup(&[(s::NEW_WINDOW.get(), true)], TPM_LEFTALIGN, at).is_some()
                     && let Some(l) = self.place_launch(p)
                 {
-                    self.done("new window", actions::start(&l));
+                    self.explorer("new window", None, move || actions::start(&l));
                 }
                 return;
             }
@@ -234,20 +260,19 @@ impl Panel {
     }
 
     fn context_action(&mut self, t: ContextTarget, a: ContextAction) {
-        match (a, &t) {
-            (ContextAction::NewWindow, ContextTarget::Program { app, .. }) => self.launched(actions::start(&app.launch), app.id.clone()),
-            (ContextAction::OpenLocation, ContextTarget::Program { app, .. }) => self.done("open location", actions::open_location(&app.launch)),
+        match (a, t) {
+            (ContextAction::NewWindow, ContextTarget::Program { app, .. }) => self.explorer("new window", Some(app.id), move || actions::start(&app.launch)),
+            (ContextAction::OpenLocation, ContextTarget::Program { app, .. }) => self.explorer("open location", None, move || actions::open_location(&app.launch)),
             (ContextAction::RunAsAdmin, ContextTarget::Program { app, .. }) => match actions::run_as_admin(&app.launch) {
                 // UAC cancelled: nothing happened.
                 Err(e) if e.code() == ERROR_CANCELLED.to_hresult() => {}
                 r => self.done("run as admin", r),
             },
             (ContextAction::Open, ContextTarget::Folder { path, .. }) => {
-                let r = actions::open_path(path);
-                self.done("open", r);
+                self.explorer("open", None, move || actions::open_path(&path));
             }
             // Pins live in the app's config: it applies, saves and re-lays out the panel.
-            _ => {
+            (a, t) => {
                 let _ = post_box(self.hwnd, WM_APP_PIN, (t, a));
             }
         }
@@ -276,7 +301,7 @@ impl Panel {
 
     fn bin_menu(&mut self, at: POINT) {
         match self.popup(&[(s::OPEN.get(), true), (s::EMPTY_BIN.get(), !actions::bin_is_empty())], TPM_LEFTALIGN, at) {
-            Some(0) => self.done("Recycle Bin", actions::open_uri(RECYCLE_BIN)),
+            Some(0) => self.explorer("Recycle Bin", None, || actions::open_uri(RECYCLE_BIN)),
             // Not hidden here: the confirmation takes the foreground from the panel, which closes it.
             Some(_) => actions::empty_bin(),
             None => {}

@@ -26,6 +26,11 @@ pub enum Tier {
     Substring,
 }
 
+/// Lowercase, with "ё" as "е": people type either. Names and queries both go through here.
+fn fold(s: &str) -> String {
+    s.to_lowercase().replace('ё', "е")
+}
+
 /// The same keys on the US and the Russian layout, unshifted.
 const EN: &str = "`qwertyuiop[]asdfghjkl;'zxcvbnm,.";
 const RU: &str = "ёйцукенгшщзхъфывапролджэячсмитьбю";
@@ -55,7 +60,7 @@ fn words_match(mut qs: std::str::SplitWhitespace, name: &str, used: u64) -> bool
         .any(|(i, w)| used >> i & 1 == 0 && w.starts_with(q) && words_match(qs.clone(), name, used | 1 << i))
 }
 
-/// `name_lc`, `acr` and `q` must already be lowercase.
+/// `name_lc`, `acr` and `q` must already be folded.
 fn tier_lc(name_lc: &str, acr: &str, q: &str) -> Option<Tier> {
     if name_lc == q {
         Some(Tier::Exact)
@@ -81,13 +86,13 @@ struct Folded {
 
 impl Folded {
     fn new(s: &str) -> Self {
-        let name = s.to_lowercase();
+        let name = fold(s);
         let acr = acronym(&name);
         Folded { name, acr }
     }
 }
 
-/// Entries plus precomputed lowercase names, keywords and acronyms.
+/// Entries plus precomputed folded names, keywords and acronyms.
 pub struct Index {
     entries: Vec<Entry>,
     /// Per entry: name first, then keywords.
@@ -113,7 +118,8 @@ impl Index {
         if q.is_empty() {
             return Vec::new();
         }
-        let swapped = swap_layout(&q);
+        // Swapped before folding: "ё" and "е" are different keys.
+        let (q, swapped) = (fold(&q), fold(&swap_layout(&q)));
         // The bool: found only through the other layout, so it ranks after the same tier as typed.
         let mut hits: Vec<((Tier, bool), usize)> = self
             .folded
@@ -145,8 +151,8 @@ mod tests {
     use super::*;
 
     fn tier(name: &str, query: &str) -> Option<Tier> {
-        let name = name.to_lowercase();
-        tier_lc(&name, &acronym(&name), query.trim().to_lowercase().as_str())
+        let name = fold(name);
+        tier_lc(&name, &acronym(&name), &fold(query.trim()))
     }
 
     fn e(name: &str, kw: &[&str], kind: EntryKind, freq: f64) -> Entry {
@@ -185,6 +191,15 @@ mod tests {
     fn cyrillic_case_insensitive() {
         assert_eq!(tier("Параметры", "пара"), Some(Tier::Prefix));
         assert_eq!(tier("Вирт Диск", "ВД"), Some(Tier::Acronym));
+    }
+
+    #[test]
+    fn yo_equals_ye() {
+        let idx = Index::new(vec![e("Учётные записи", &["ёлка"], EntryKind::Setting, 0.0)]);
+        // The last one is "ёлка" typed on the English layout.
+        for q in ["учетные", "УЧЁТНЫЕ", "елка", "ёлка", "`krf"] {
+            assert_eq!(idx.query(q, 10).len(), 1, "{q}");
+        }
     }
 
     #[test]

@@ -32,8 +32,10 @@ fn rgba(r: f32, g: f32, b: f32, a: f32) -> D2D1_COLOR_F {
     D2D1_COLOR_F { r, g, b, a }
 }
 
-/// Black wash over the acrylic, so white text stays readable over a bright wallpaper.
-const WASH: f32 = 0.28;
+/// Black wash over the acrylic and the opacity of dimmed text. Together they keep dimmed text at a contrast of 4.5 or more
+/// over a white window: 5.5 on the panel, 4.6 on the field and the right block.
+const WASH: f32 = 0.40;
+const DIM: f32 = 0.82;
 /// Content padding inside any container, and the right rows' inset in their block (layout.rs grid).
 const PAD: f32 = 12.0;
 const RIGHT_INSET: f32 = 4.0;
@@ -321,7 +323,7 @@ impl Panel {
         unsafe {
             t.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
             let white = t.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 1.0), None)?;
-            let dim = t.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 0.6), None)?;
+            let dim = t.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, DIM), None)?;
             let veil = t.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 0.10), None)?;
             let line = t.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 0.12), None)?;
             let accent = t.CreateSolidColorBrush(&self.accent, None)?;
@@ -435,6 +437,7 @@ impl Panel {
                         text(&format!("{} {}", self.model.folder_info[f].0, s::NOT_FOUND.get()), &self.fonts.text, label, &dim);
                     }
                     k => {
+                        let arrow = matches!(k, RowKind::AllPrograms | RowKind::PinnedFolder(_));
                         match self.sub_label(k) {
                             // Two lines: the name, and what it is dimmed beneath it.
                             Some(sub) => {
@@ -442,9 +445,9 @@ impl Panel {
                                 text(self.label(k), &self.fonts.text, rect(label.left, mid - 18.0 * sc, w, 19.0 * sc), &white);
                                 text(sub, &self.fonts.small, rect(label.left, mid + sc, w, 16.0 * sc), &dim);
                             }
-                            None => text(self.label(k), &self.fonts.text, label, &white),
+                            None => text(self.label(k), &self.fonts.text, D2D_RECT_F { right: label.right - if arrow { 16.0 * sc } else { 0.0 }, ..label }, &white),
                         }
-                        if matches!(k, RowKind::AllPrograms | RowKind::PinnedFolder(_)) {
+                        if arrow {
                             text("▸", &self.fonts.end, label, &white);
                         }
                     }

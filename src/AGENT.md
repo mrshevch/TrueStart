@@ -36,6 +36,8 @@ windows from ordinary programs. Keep the helper this small, and never elevate th
 - Never hold a `STATE` borrow across a menu or a message box.
 - The release build aborts on panic, so an index out of range closes the menu. Rebuild `rows` whenever the model or the
   results change.
+- Rows must not move under a resting pointer: a background change sets `MODEL_DIRTY` and waits until the panel hides; what
+  the user changed sets `MODEL_NOW`.
 
 **Threads**
 - Nothing slow on the UI thread: no scans, icon extraction or network paths. A dead network share answers after 20 s.
@@ -48,7 +50,8 @@ windows from ordinary programs. Keep the helper this small, and never elevate th
 
 **Windows specifics**
 - What the user opens from the menu starts through Explorer (`actions::start`, `open_path`, `open_uri`), not with
-  `Command` or `ShellExecuteExW`. "Run as administrator" is the one exception.
+  `Command` or `ShellExecuteExW`. "Run as administrator" is the one exception. Call them through `Panel::explorer`: over a
+  broken shortcut the call lasts until the user closes Explorer's box.
 - Drop the `PANEL` target before the process exits; otherwise Direct2D crashes.
 - No UI Automation property-changed handler: in `windows` 0.101 it corrupts the heap (see `taskbar/mod.rs`).
 - Timer ids 1–6 share the panel window: 1 in `taskbar/mod.rs`, 3 and 4 in `ui/menus.rs`, 2, 5 and 6 in

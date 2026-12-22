@@ -7,6 +7,7 @@ mod input;
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
+use std::path::PathBuf;
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::{D2D_SIZE_U, D2D1_COLOR_F};
@@ -89,6 +90,8 @@ pub struct Panel {
     dpi: u32,
     at: Option<TaskbarInfo>,
     hot: Option<usize>,
+    /// The row under the last left press; a click counts only if it is released there.
+    pressed: Option<usize>,
     accent: D2D1_COLOR_F,
     visible: bool,
     tracking_leave: bool,
@@ -230,6 +233,7 @@ impl Panel {
             dpi,
             at: None,
             hot: None,
+            pressed: None,
             accent: accent(),
             visible: false,
             tracking_leave: false,
@@ -247,6 +251,12 @@ impl Panel {
 
     pub fn visible(&self) -> bool {
         self.visible
+    }
+
+    /// Open as far as the logic goes, with nothing on the screen.
+    #[cfg(test)]
+    pub fn pretend_visible(&mut self) {
+        self.visible = true;
     }
 
     pub fn toggle(&mut self, at: Option<TaskbarInfo>) {
@@ -275,6 +285,18 @@ impl Panel {
             self.paint();
         } else {
             self.relayout();
+        }
+    }
+
+    /// New names and existence of the pinned folders. No row moves, so it is safe under a resting pointer.
+    pub fn set_folder_info(&mut self, found: &HashMap<PathBuf, (String, bool)>) {
+        for (f, info) in self.model.folders.iter().zip(&mut self.model.folder_info) {
+            if let Some(i) = found.get(&f.path) {
+                info.clone_from(i);
+            }
+        }
+        if self.visible {
+            self.paint();
         }
     }
 
@@ -338,6 +360,7 @@ impl Panel {
     /// Rows and size for the current model, DPI and height cap. Rows that overflow their band are
     /// dropped. shortcut: no scrolling of the middle band; only a very long pin list overflows (frequent rows go first).
     fn relayout(&mut self) {
+        self.pressed = None;
         let c = Counts { pinned_programs: self.model.pinned.len(), frequent: self.model.frequent.len(), pinned_folders: self.model.folders.len(), browser: self.model.browser.is_some(), editor: self.model.editor.is_some(), screenshot: self.model.launches.contains_key(SNIPPING_ID) };
         let (w, h, mut rows) = layout::layout(&c, self.scale(), self.menu_h);
         if self.searching() {
@@ -402,6 +425,7 @@ impl Panel {
 
     // No disk, UIA or catalog work here: this is the measured open path.
     fn show(&mut self, at: Option<TaskbarInfo>) {
+        hooks::dismiss_host();
         icons::shown();
         self.at = at.or_else(cursor_info);
         self.accent = accent();

@@ -109,6 +109,8 @@ thread_local! {
 /// Timer ids on the owner (panel) window; see panel.rs CASCADE_TIMER for the others.
 const REPAINT_TIMER: usize = 3;
 const LEAVE_TIMER: usize = 4;
+/// Time to cross other rows on the way into the cascade, also where the user set the menu delay to 0. Windows' default.
+const LEAVE_MIN_MS: u32 = 400;
 
 /// The pointer is on the panel but off the row that opened the cascade.
 fn strayed(owner: HWND, pt: POINT) -> bool {
@@ -214,6 +216,8 @@ struct Look {
     dpi: i32,
     /// Items per column: a longer menu wraps into a new column instead of scrolling.
     per_col: i32,
+    /// Widest item, px: a longer name ends with an ellipsis.
+    max_w: i32,
 }
 
 const BG: COLORREF = COLORREF(0x002C2C2C);
@@ -228,9 +232,11 @@ impl Look {
             let dpi = GetDpiForWindow(owner).max(96);
             let mut ncm = NONCLIENTMETRICSW { cbSize: size_of::<NONCLIENTMETRICSW>() as u32, ..Default::default() };
             let _ = SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS.0, ncm.cbSize, Some(&mut ncm as *mut _ as *mut c_void), 0, dpi);
-            let item_h = 28 * dpi as i32 / 96;
             let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-            let work = if GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool() { mi.rcWork.bottom - mi.rcWork.top } else { 1080 * dpi as i32 / 96 };
+            let u = |n: i32| n * dpi as i32 / 96;
+            let found = GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool();
+            let (work_w, work_h) = if found { (mi.rcWork.right - mi.rcWork.left, mi.rcWork.bottom - mi.rcWork.top) } else { (u(1920), u(1080)) };
+            let item_h = u(28);
             Look {
                 font: CreateFontIndirectW(&ncm.lfMenuFont),
                 bg: CreateSolidBrush(BG),
@@ -238,7 +244,8 @@ impl Look {
                 item_h,
                 dpi: dpi as i32,
                 // Room for the menu border.
-                per_col: ((work - 8 * dpi as i32 / 96) / item_h).max(8),
+                per_col: ((work_h - u(8)) / item_h).max(8),
+                max_w: u(480).min(work_w - u(32)),
             }
         }
     }
@@ -394,7 +401,7 @@ impl Model {
             ReleaseDC(None, dc);
         }
         // pad | icon | gap | text | gap | arrow | pad
-        mis.itemWidth = (u(8) + self.px as i32 + u(10) + sz.cx + u(16) + u(12)) as u32;
+        mis.itemWidth = (u(8) + self.px as i32 + u(10) + sz.cx + u(16) + u(12)).min(self.look.max_w) as u32;
         mis.itemHeight = self.look.item_h as u32;
     }
 
@@ -701,7 +708,7 @@ unsafe extern "system" fn filter(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 // SAFETY: a timer on our own window.
                 unsafe {
                     if away {
-                        SetTimer(Some(owner), LEAVE_TIMER, menu_delay(), None);
+                        SetTimer(Some(owner), LEAVE_TIMER, menu_delay().max(LEAVE_MIN_MS), None);
                     } else {
                         let _ = KillTimer(Some(owner), LEAVE_TIMER);
                     }

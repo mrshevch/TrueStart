@@ -1,10 +1,10 @@
 //! Launch and system actions. Everything that starts a program goes through Explorer's
 //! `IShellDispatch2::ShellExecute`, so children never inherit a future UIAccess token.
-//! All functions run on the UI thread (STA, COM initialised by `app.rs`).
+//! What calls Explorer (`start`, `open_*`, `explorer_search`, `run_dialog`) can wait for a box of its own: call it through
+//! `Panel::explorer`, never on the UI thread.
 
 use crate::catalog::Launch;
 use crate::catalog::scan::read_link;
-use crate::system::running;
 use crate::win::wide;
 use std::fmt::Write as _;
 use std::path::Path;
@@ -27,7 +27,8 @@ use windows::core::*;
 
 /// The menu holds the foreground now; pass that right on, or the program Explorer starts (or its
 /// instance already running) opens behind the current window. ANY: that process is not known here.
-fn hand_on_foreground() {
+/// Call it before the menu hides: hiding keeps the grant, but we could not give it any more.
+pub fn hand_on_foreground() {
     // SAFETY: plain call; it fails harmlessly when we are not in the foreground.
     unsafe {
         let _ = AllowSetForegroundWindow(ASFW_ANY);
@@ -36,9 +37,8 @@ fn hand_on_foreground() {
 
 /// Explorer's own `Shell.Application` object: calls made on it run in Explorer's process.
 fn shell_app() -> Result<IShellDispatch2> {
-    // SAFETY: COM calls on the UI thread after CoInitializeEx.
+    // SAFETY: COM calls on a thread that initialised it.
     unsafe {
-        hand_on_foreground();
         let sw: IShellWindows = CoCreateInstance(&ShellWindows, None, CLSCTX_LOCAL_SERVER)?;
         let mut hwnd = 0i32;
         let disp = sw.FindWindowSW(&VARIANT::from(CSIDL_DESKTOP as i32), &VARIANT::default(), SWC_DESKTOP, &mut hwnd, SWFO_NEEDDISPATCH)?;
@@ -56,14 +56,6 @@ fn shell_execute(file: &str) -> Result<()> {
     unsafe {
         shell_app()?.ShellExecute(&BSTR::from(file), &VARIANT::default(), &VARIANT::default(), &VARIANT::default(), &VARIANT::from(1i32))
     }
-}
-
-/// Shows the program's open window, or starts the program if it has none.
-pub fn launch(l: &Launch) -> Result<()> {
-    if running::show_window(l) {
-        return Ok(());
-    }
-    start(l)
 }
 
 /// Starts the program even if it already has a window.
@@ -102,7 +94,6 @@ pub fn run_as_admin(l: &Launch) -> Result<()> {
 }
 
 fn select_in_explorer(p: &Path) -> Result<()> {
-    hand_on_foreground();
     // SAFETY: the pidl is freed after use.
     unsafe {
         let mut pidl: *mut ITEMIDLIST = std::ptr::null_mut();

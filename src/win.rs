@@ -4,8 +4,11 @@ use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
 use std::path::PathBuf;
 
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HGLOBAL, HWND, LPARAM, WPARAM};
 use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
+use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
+use windows::Win32::System::Ole::CF_UNICODETEXT;
 use windows::Win32::UI::Shell::{KF_FLAG_DEFAULT, SHGetKnownFolderPath};
 use windows::Win32::UI::WindowsAndMessaging::{
     IDYES, MB_DEFBUTTON2, MB_ICONINFORMATION, MB_ICONWARNING, MB_OK, MB_SETFOREGROUND, MB_YESNO, MESSAGEBOX_RESULT, MESSAGEBOX_STYLE, MessageBoxW, PostMessageW,
@@ -29,6 +32,26 @@ pub(crate) fn pwstr_to_string(p: PWSTR) -> String {
 /// UTF-16 up to the first NUL, or the whole buffer.
 pub(crate) fn from_utf16z(buf: &[u16]) -> String {
     String::from_utf16_lossy(buf.split(|&c| c == 0).next().unwrap_or_default())
+}
+
+/// The clipboard's text; None if it has none or another program holds it.
+pub fn clipboard_text(owner: HWND) -> Option<String> {
+    // SAFETY: the clipboard and the lock are released on every path; the slice stays inside the block.
+    unsafe {
+        OpenClipboard(Some(owner)).ok()?;
+        let text = GetClipboardData(CF_UNICODETEXT.0 as u32).ok().and_then(|h| {
+            let h = HGLOBAL(h.0);
+            let p = GlobalLock(h) as *const u16;
+            if p.is_null() {
+                return None;
+            }
+            let t = from_utf16z(std::slice::from_raw_parts(p, GlobalSize(h) / 2));
+            let _ = GlobalUnlock(h);
+            Some(t)
+        });
+        let _ = CloseClipboard();
+        text
+    }
 }
 
 /// The program has no console: anything the user must know goes through this box.

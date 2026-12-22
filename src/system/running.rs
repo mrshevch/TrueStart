@@ -45,6 +45,22 @@ fn of_launch(l: &Launch) -> Identity {
     }
 }
 
+/// The full path of the program that owns `h`.
+pub fn exe_of(h: HWND) -> Option<String> {
+    let mut buf = [0u16; 1024];
+    let mut n = buf.len() as u32;
+    // SAFETY: plain queries; the buffer outlives its call and the process handle is closed.
+    unsafe {
+        let mut pid = 0;
+        GetWindowThreadProcessId(h, Some(&mut pid));
+        let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;
+        let r = QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut n);
+        let _ = CloseHandle(p);
+        r.ok()?;
+    }
+    Some(String::from_utf16_lossy(&buf[..n as usize]))
+}
+
 fn of_window(h: HWND) -> Identity {
     let mut id = Identity::default();
     // SAFETY: plain queries; buffers outlive their calls and the process handle is closed.
@@ -63,11 +79,8 @@ fn of_window(h: HWND) -> Identity {
             // The length counts the terminating zero.
             id.aumid = Some(String::from_utf16_lossy(&buf[..(n as usize).saturating_sub(1)]));
         }
-        n = buf.len() as u32;
-        if QueryFullProcessImageNameW(p, PROCESS_NAME_WIN32, PWSTR(buf.as_mut_ptr()), &mut n).is_ok() {
-            id.exe = Some(String::from_utf16_lossy(&buf[..n as usize]));
-        }
         let _ = CloseHandle(p);
+        id.exe = exe_of(h);
     }
     id
 }

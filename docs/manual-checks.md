@@ -9,6 +9,8 @@ Run on the installed copy. Its hooks ignore injected input, so an agent can chec
 - Lone Win toggles the window and the system Start never appears.
 - Win+R, Win+E, Win+X and Win+Shift+S work.
 - After Win+L and unlock, the first lone Win toggles.
+- Ctrl+Esc toggles once, also when held; typing works at once. Ctrl+Shift+Esc opens Task Manager, and after it a plain Esc in another program still works.
+- With the menu open: Win+Ctrl+Right, Left, D and F4 close it; Win+V, Win+. and Win+Space do not.
 
 ## Start-button tracking
 
@@ -16,6 +18,9 @@ Run on the installed copy. Its hooks ignore injected input, so an agent can chec
 - After pinning or unpinning a taskbar icon, a Start click still toggles.
 - After `Stop-Process -Name explorer`, Start clicks toggle again, without a Win press in between.
 - Move the pointer on and off the taskbar for a minute while the PC is busy (a build, an install), then click Start: TrueStart opens. The same on a second monitor's taskbar.
+- Tap Start with a finger: TrueStart opens at that taskbar; tap again: it closes and stays closed, and Windows Search is not left open. Tap ten times, slowly and quickly: open and closed take turns, Search never stays. Typing right after the first tap goes to TrueStart. The same with the system Start blocked and not blocked. Win+S and a mouse click on the taskbar's search box do not open it (a tap there does: known limit).
+- Open Windows Search with Win+S, with and without text in it, then press Win; the same with Ctrl+Esc and with a click on Start: Search closes, TrueStart is in front, typing goes to it and Esc closes it.
+- With a self-hiding taskbar, on each edge Windows allows, open by a click and by Win: the menu stands at the edge of the screen both times.
 
 ## Catalog scan and UserAssist seed
 
@@ -40,6 +45,8 @@ Run on the installed copy. Its hooks ignore injected input, so an agent can chec
 - Right-click on Корзина: "Очистить корзину" asks for confirmation, and is disabled when the bin is empty; the icon follows on the next open.
 - With a centred taskbar the menu opens in the middle of the monitor.
 - A program started from the menu comes to the front, also when it already runs behind another window. Its open window is shown (restored if minimised), and no second one opens: Notepad, Calculator, the browser and the editor rows. Right-click > "Открыть новое окно" does open a second one, on programs and on the browser, editor and terminal rows.
+- A pinned shortcut whose program is gone: the menu closes at once, Windows' box comes to the front, and Win opens and closes the menu while the box is open.
+- Started by click, by Enter, from a cascade and from the search, a new program, a folder and a settings page come to the front, also after another window was in use for a while.
 - Open by clicking Start while another app is focused, then press Esc; reopen and click outside — both close the panel.
 
 ## Panel regression checks
@@ -62,12 +69,13 @@ renderer" means: footer, right click, "Отрисовка", "Процессор 
 
 | # | Do | Expect |
 |---|---|---|
-| P7 | Look at the header and the left column | Round account picture (an accent-coloured disc without one) and name; "Закреплённые" above the pins (absent with no pins), "Недавние" above the frequent programs, "Все программы ▸" at the bottom; a dimmed description under a program's name when it has one |
+| P7 | Look at the header and the left column | Round account picture (an accent-coloured disc without one) and name; "Закреплённые" above the pins (absent with no pins), "Недавние" above the frequent programs, "Все программы ▸" at the bottom; a dimmed description under a program's name when it has one. Over a white window all dimmed text is readable, and dimmer than the names |
 | P8 | Look at the right column | Pinned folders with ▸, Проводник, Корзина; a line; Браузер, Редактор with the program's name beneath; a line; Параметры, Терминал, Скриншот, Выполнить…. The block ends level with "Все программы" |
 | P9 | Look at the footer | Lock and Sleep glyph buttons, then "Выключение ▾" |
 | P10 | Look at the icons | Every program, folder and right-column row has one, sharp at the current scaling; Корзина shows empty or full as it is |
 | P11 | Repeat P7–P10 with the CPU renderer | The same picture; switch back to the GPU afterwards |
-| P12 | Change the scaling (Settings > Display) and open | Text and icons are sharp and nothing is cut off |
+| P12 | Change the scaling, then the resolution, with the menu open; open it again | It closes at the change; then text and icons are sharp and nothing is cut off |
+| P12a | Pin a folder with a very long name | Its name ends with an ellipsis before the ▸ |
 
 ### Mouse
 
@@ -78,6 +86,12 @@ renderer" means: footer, right click, "Отрисовка", "Процессор 
 | P15 | Pass quickly over "Все программы" to another row | No cascade opens (with the system menu delay at 0, `MenuShowDelay`, it may) |
 | P16 | Click the search field | A blinking caret appears; before the click there is none |
 | P17 | Click an empty place of the panel | Nothing happens, the panel stays |
+| P17a | Press on one row, release on another; press outside, release on a row | Nothing starts |
+| P17b | Double-click a program, in the panel and in a cascade | It starts once; the window beneath gets no click. A click there half a second later works |
+| P17c | With a cascade or a context menu open, click another row | The popup closes and the row starts with that click |
+| P17c2 | With `MenuShowDelay` 0, click a pinned folder and "Все программы" whose cascade is open, ten times each, moving a little | Every click on the folder opens it in Explorer; none is lost |
+| P17d | With `MenuShowDelay` 0, go diagonally from a pinned folder into its cascade | The cascade stays open |
+| P17e | Leave the pointer on a frequent program, install or remove another one | No row moves until the menu is closed; the next opening shows the change |
 
 ### Keyboard
 
@@ -96,6 +110,7 @@ renderer" means: footer, right click, "Отрисовка", "Процессор 
 | P23 | Open and type "пар" | The first letter is not lost; up to 10 results, the first one selected, "Искать «пар» в Проводнике" last; Settings pages are marked "Параметр" on the right |
 | P24 | Press Down past the end, then Up past the start | The selection stops at the last row and at the first result; it never reaches the field |
 | P25 | Backspace, Ctrl+Backspace, Ctrl+A then a letter | Deletes a letter, a word; Ctrl+A paints the text selected and the letter replaces it |
+| P25a | Copy several lines of text, press Ctrl+V, then Shift+Insert | The first line is pasted each time; with a picture in the clipboard nothing happens |
 | P26 | Type only spaces | The ordinary panel stays, no results |
 | P27 | With text typed press Esc, then Esc again | The first clears the text and brings the ordinary panel back, the second closes it |
 | P28 | Type something that matches nothing | Only the Explorer row is left, and it is selected |
@@ -126,6 +141,7 @@ renderer" means: footer, right click, "Отрисовка", "Процессор 
 
 - The All programs cascade matches the system list, folders come first, and the menus are dark (the power popup too).
 - Every folder in the All programs cascade, at every level, has the yellow folder icon.
+- A file with a 250-letter name: the cascade fits the screen and the name ends with an ellipsis; "&" in a name is shown.
 - A folder with more than 30 entries shows "Открыть папку…".
 - Each context-menu item works, and pins survive a restart.
 - Resting the pointer on "All programs" or a pinned folder opens its cascade; Right arrow opens it at once; clicking a subfolder in a folder cascade opens it in Explorer.
@@ -138,7 +154,7 @@ renderer" means: footer, right click, "Отрисовка", "Процессор 
 - Typing focuses the search box at once (the first character after opening appears in it). No caret is drawn until the field is clicked; then it blinks.
 - Change the taskbar alignment (left/centre) while TrueStart runs, then click Start: TrueStart opens, not the system menu. The same with a centred taskbar after opening and closing a few programs, and on a second monitor's taskbar.
 - Click the empty taskbar (then the desktop), then the Start button: the background is blurred, not solid grey, and typing works, both with and without a click on the search field.
-- "vd" finds Virtual Desktop and "сеть" finds the network settings page. On the Russian layout, pressing P, A finds Paint.
+- "vd" finds Virtual Desktop and "сеть" finds the network settings page, "учетные" the "Учётные записи" pages. On the Russian layout, pressing P, A finds Paint.
 - The Explorer row opens Explorer search.
 
 ## Footer menu, rendering switch

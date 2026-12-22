@@ -1,0 +1,50 @@
+# Changelog
+
+What changed for the people who use TrueStart. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## Unreleased
+
+### Added
+
+- Paste into the search with Ctrl+V or Shift+Insert.
+- Ctrl+Esc opens and closes TrueStart, like the Win key. While an administrator window is in front it stays with Windows.
+- A finger tap on the Start button opens and closes TrueStart. Known limits: a tap on the taskbar's search box opens it too,
+  and a tap within a second of a key press or a click is not recognised.
+
+### Changed
+
+- Dimmed text and captions are brighter and the panel is a little darker, so they stay readable over a white window.
+- While the menu is open, a newly installed or removed program does not move the rows. The change shows at the next opening.
+- The menu closes when you switch the virtual desktop with the keyboard, or when the resolution or the scaling changes.
+- With a self-hiding taskbar the menu stands at the edge of the screen, not above an empty gap.
+
+### Fixed
+
+- A shortcut whose program is gone no longer freezes the menu while the Windows error box is open.
+- Pressing on one row and releasing on another no longer starts the second one.
+- The second click of a double-click no longer lands in the window under the menu.
+- A click no longer starts the wrong program when the list changed under the pointer.
+- With Windows Search open, the Win key opens the menu in front of it, and typing goes to the menu.
+- A folder's list stays open while the pointer moves to it diagonally, also with the Windows menu delay set to 0.
+- Search finds words with "ё" when you type "е", and the other way round.
+- A very long file name no longer makes a folder's list wider than the screen.
+- A long folder name no longer touches its arrow.
+- Shut down and Restart ask first when other people are signed in to the PC.
+
+## [0.1.1] - 2026-12-21
+
+### Changed
+
+- Opening and closing the menu takes about a tenth of the processor time it did (28 ms, was 327 ms). It opens as fast as
+  before.
+
+### Added
+
+- README and site: a measured comparison with the Windows Start menu.
+
+## [0.1.0] - 2026-12-21
+
+The first public release.
+
+[0.1.1]: https://github.com/MrShevch/TrueStart/compare/v0.1.0...v0.1.1
+[0.1.0]: https://github.com/MrShevch/TrueStart/releases/tag/v0.1.0

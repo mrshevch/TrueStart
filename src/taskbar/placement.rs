@@ -16,17 +16,14 @@ pub enum Edge {
     Right,
 }
 
+/// By the side that faces the screen: a self-hiding taskbar slides past the monitor's edge.
 pub fn taskbar_edge(taskbar: Rect, monitor: Rect) -> Edge {
-    let full_w = taskbar.left == monitor.left && taskbar.right == monitor.right;
-    let full_h = taskbar.top == monitor.top && taskbar.bottom == monitor.bottom;
-    if full_w && taskbar.bottom == monitor.bottom {
-        Edge::Bottom
-    } else if full_w && taskbar.top == monitor.top {
-        Edge::Top
-    } else if full_h && taskbar.left == monitor.left {
-        Edge::Left
-    } else {
+    if taskbar.left == monitor.left && taskbar.right == monitor.right {
+        if taskbar.top > monitor.top { Edge::Bottom } else { Edge::Top }
+    } else if taskbar.left > monitor.left {
         Edge::Right
+    } else {
+        Edge::Left
     }
 }
 
@@ -35,6 +32,8 @@ fn clamp(v: i32, size: i32, lo: i32, hi: i32) -> i32 {
     v.min(hi - size).max(lo)
 }
 
+/// Against the work area, not the taskbar: it ends at a fixed taskbar, but at the monitor's edge under a self-hiding one,
+/// which slides away after the click.
 /// `centered`: the taskbar icons are centred, so the menu is centred on the monitor like the system Start.
 pub fn place_menu(
     centered: bool,
@@ -47,10 +46,10 @@ pub fn place_menu(
 ) -> (i32, i32) {
     let along = if centered { (monitor.left + monitor.right - w) / 2 } else { start_btn.left };
     let (x, y) = match taskbar_edge(taskbar, monitor) {
-        Edge::Bottom => (along, taskbar.top - h),
-        Edge::Top => (along, taskbar.bottom),
-        Edge::Left => (taskbar.right, start_btn.top),
-        Edge::Right => (taskbar.left - w, start_btn.top),
+        Edge::Bottom => (along, work.bottom - h),
+        Edge::Top => (along, work.top),
+        Edge::Left => (work.left, start_btn.top),
+        Edge::Right => (work.right - w, start_btn.top),
     };
     (
         clamp(x, w, work.left, work.right),
@@ -128,6 +127,21 @@ mod tests {
             ),
             (1220, 480)
         );
+    }
+
+    #[test]
+    fn self_hiding_taskbar_opens_at_the_screen_edge() {
+        let btn = r(0, 0, 0, 0);
+        // Each bar on the screen, then slid away: the work area is the whole monitor both times.
+        for (shown, hidden, at) in [
+            (BAR, r(0, 1078, 1920, 1118), (0, 480)),
+            (r(0, 0, 1920, 40), r(0, -38, 1920, 2), (0, 0)),
+            (r(0, 0, 60, 1080), r(-58, 0, 2, 1080), (0, 0)),
+            (r(1860, 0, 1920, 1080), r(1918, 0, 1978, 1080), (1280, 0)),
+        ] {
+            assert_eq!(place_menu(false, 640, 600, btn, shown, MON, MON), at);
+            assert_eq!(place_menu(false, 640, 600, btn, hidden, MON, MON), at);
+        }
     }
 
     #[test]
