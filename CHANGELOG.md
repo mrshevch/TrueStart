@@ -6,6 +6,9 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 
 ### Added
 
+- An icon near the clock. Its menu switches to the Windows Start menu for a while and back, or exits TrueStart until you sign
+  in again. Where the Windows Start menu is turned off, Windows asks for permission each time. Windows may put the icon
+  under the ^ arrow.
 - Paste into the search with Ctrl+V or Shift+Insert.
 - Ctrl+Esc opens and closes TrueStart, like the Win key. While an administrator window is in front it stays with Windows.
 - A finger tap on the Start button opens and closes TrueStart. Known limits: a tap on the taskbar's search box opens it too,
@@ -13,6 +16,7 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 
 ### Changed
 
+- "Restore the Windows Start menu" is gone from the Power menu: use the icon near the clock.
 - Moving from one folder to the next in the right column shows its list in about 0.07 s. Before, it took the Windows menu
   delay twice, 0.8 s with the default setting.
 - Icons in a folder's list appear about twice as fast the first time, and at once when the folder is opened again. This takes

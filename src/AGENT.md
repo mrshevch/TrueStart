@@ -15,8 +15,8 @@ tests: [architecture.md](../docs/architecture.md). This file holds what is easy 
 | `search/` | Search index, matching, the table of Windows settings pages |
 | `input/` | Keyboard and mouse hooks (`hooks.rs`) around a pure state machine (`winkey.rs`) |
 | `taskbar/` | Where the Start buttons are, where the menu opens |
-| `system/` | Launching, power, install and uninstall, Explorer verbs, blocking the system Start |
-| `ui/` | The panel (`panel/`), its geometry (`layout.rs`), popup menus, icons, texts |
+| `system/` | Launching, power, install and uninstall, Explorer verbs, blocking the system Start, stepping aside for it |
+| `ui/` | The panel (`panel/`), its geometry (`layout.rs`), popup menus, the tray icon, icons, texts |
 
 `system/stage2.rs` blocks the system Start through its package status (ADR 0003). Never call its `block` or `restore` from
 a test: they change the PC. The `stage2` branch of `winkey.rs` is not used yet. It belongs to blocking Search, which is

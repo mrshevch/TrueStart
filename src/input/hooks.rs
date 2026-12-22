@@ -10,15 +10,17 @@ use windows::Win32::Security::{GetSidSubAuthority, GetTokenInformation, TOKEN_MA
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::SystemServices::SECURITY_MANDATORY_MEDIUM_RID;
 use windows::Win32::System::Threading::{
-    CreateMutexW, GetCurrentThread, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+    CreateMutexW, GetCurrentThread, INFINITE, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, SetThreadPriority,
+    THREAD_PRIORITY_HIGHEST, WaitForSingleObject,
 };
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{Result, w};
+use windows::core::{PCWSTR, Result, w};
 
 use crate::messages::{WM_APP_CLOSE, WM_APP_REFRESH, WM_APP_TOGGLE};
 use crate::taskbar::placement::Rect;
+use crate::system::away::{self, Mode};
 use crate::system::running::exe_of;
 use crate::taskbar::live_start_rect;
 use crate::input::winkey::{Action, MASK_VK, Verdict, WinKey};
@@ -51,6 +53,9 @@ static SECOND_DOWN: AtomicBool = AtomicBool::new(false);
 static INPUT_AT: AtomicU32 = AtomicU32::new(0);
 static TRAY: AtomicIsize = AtomicIsize::new(0);
 static HIDDEN_AT: AtomicU32 = AtomicU32::new(0);
+// The system Start is in use (ADR 0006): Win, Ctrl+Esc and the Start button pass. The window property tells the helper.
+static AWAY: AtomicBool = AtomicBool::new(false);
+const AWAY_PROP: PCWSTR = w!("TrueStart.Away");
 // Locked by the hook thread per key event and by the UI thread only for reset(); never held across SendInput.
 static WK: Mutex<Option<WinKey>> = Mutex::new(None);
 
@@ -111,6 +116,21 @@ pub fn reset_winkey() {
     {
         w.reset();
     }
+}
+
+pub fn away() -> bool {
+    AWAY.load(Relaxed)
+}
+
+/// Only after `start`, which knows the window.
+pub fn set_away(on: bool) {
+    let h = HWND(UI_HWND.load(Relaxed) as *mut _);
+    // SAFETY: a property of our own window; the value is a mere flag.
+    unsafe {
+        let _ = if on { SetPropW(h, AWAY_PROP, Some(HANDLE(1 as _))) } else { RemovePropW(h, AWAY_PROP).map(drop) };
+    }
+    AWAY.store(on, Relaxed);
+    reset_winkey();
 }
 
 fn send_key(vk: VIRTUAL_KEY, flags: &[KEYBD_EVENT_FLAGS]) {
@@ -190,6 +210,9 @@ fn helper_toggle() {
     // SAFETY: plain window calls; without a running menu the system Start opens as usual.
     unsafe {
         let Ok(panel) = FindWindowW(w!("TrueStart.Panel"), None) else { return };
+        if !GetPropW(panel, AWAY_PROP).is_invalid() {
+            return;
+        }
         send_mask();
         // Our injected key gave us the foreground right: hand it on, or the menu would open behind.
         let mut pid = 0;
@@ -207,6 +230,10 @@ unsafe extern "system" fn kb_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
             let injected = k.flags.0 & LLKHF_INJECTED.0 != 0;
             if !injected {
                 INPUT_AT.store(k.time, Relaxed);
+            }
+            if away() {
+                // SAFETY: forwarding the hook chain.
+                return unsafe { CallNextHookEx(None, code, wp, lp) };
             }
             // Windows hides key-ups while an administrator window is in front: a modifier long up must not make this Ctrl+Esc.
             if down && !injected && k.vkCode == VK_ESCAPE.0 as u32 {
@@ -301,7 +328,7 @@ unsafe extern "system" fn ms_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
                 post(WM_APP_CLOSE, 0, 0);
             }
         }
-        if msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP {
+        if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) && !away() {
             // SAFETY: for WH_MOUSE_LL with HC_ACTION, lp points at an MSLLHOOKSTRUCT.
             let m = unsafe { &*(lp.0 as *const MSLLHOOKSTRUCT) };
             // Injected buttons are never swallowed and never touch the swallow flag.
@@ -385,6 +412,9 @@ fn tapped_start(from_tray: bool, input: u32, hidden: u32) -> Option<bool> {
 /// is not there yet, and on to a window of the system Start or, where that is blocked, of Search. Runs on the UI thread.
 /// shortcut: a tap on the taskbar's search box looks the same and opens TrueStart too; tell them apart if somebody minds.
 pub unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, h: HWND, _: i32, _: i32, _: u32, time: u32) {
+    if away() {
+        return;
+    }
     let mut buf = [0u16; 64];
     // SAFETY: plain queries, a bounded buffer.
     let (root, n, now) = unsafe {
@@ -419,7 +449,28 @@ pub unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, h: HWND, _
     }
 }
 
-/// The helper's whole life: the keyboard hook and a message loop until the installer closes its window.
+/// Ends the helper together with the menu, which an administrator's process cannot be told to do by the menu. The task's minute
+/// trigger brings both back, unless the user chose "Exit".
+fn end_with_menu() {
+    for _ in 0..60 {
+        // SAFETY: plain calls; the handle lives until this process ends.
+        unsafe {
+            if let Ok(panel) = FindWindowW(w!("TrueStart.Panel"), None) {
+                let mut pid = 0;
+                GetWindowThreadProcessId(panel, Some(&mut pid));
+                if let Ok(menu) = OpenProcess(PROCESS_SYNCHRONIZE, false, pid) {
+                    WaitForSingleObject(menu, INFINITE);
+                    break;
+                }
+            }
+        }
+        // At sign-in the helper can be the first.
+        std::thread::sleep(std::time::Duration::from_secs(1));
+    }
+    std::process::exit(0);
+}
+
+/// The helper's whole life: the keyboard hook and a message loop until the menu ends or the installer closes its window.
 pub fn run_keys() -> Result<()> {
     // SAFETY: standard registrations on this thread; the OS removes the hook at process exit.
     unsafe {
@@ -427,6 +478,10 @@ pub fn run_keys() -> Result<()> {
         if GetLastError() == ERROR_ALREADY_EXISTS {
             return Ok(());
         }
+        if away::load() == Mode::Exited {
+            return Ok(());
+        }
+        std::thread::spawn(end_with_menu);
         HELPER.store(true, Relaxed);
         *WK.lock().expect("WK not poisoned") = Some(WinKey::new(false));
         let hinst = HINSTANCE(GetModuleHandleW(None)?.0);

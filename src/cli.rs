@@ -7,6 +7,8 @@ use crate::ui::strings;
 #[derive(Debug, PartialEq)]
 pub enum Command {
     Run,
+    /// `Run` from the scheduled task: stays away after "Exit" (ADR 0006).
+    Auto,
     /// The elevated helper that only watches the Win key (ADR 0002).
     Keys,
     Show,
@@ -49,6 +51,7 @@ pub fn parse(args: &[OsString]) -> Result<Command, CliError> {
                 None
             }
             "--show" => Some(Command::Show),
+            "--auto" => Some(Command::Auto),
             "--keys" => Some(Command::Keys),
             "--status" => Some(Command::Status),
             "--block-system-start" => Some(Command::BlockSystemStart { elevated: false }),
@@ -97,6 +100,10 @@ mod tests {
     #[test]
     fn no_args_is_run() {
         assert_eq!(p(&[]), Ok(Command::Run));
+    }
+    #[test]
+    fn the_task_is_told_from_a_start_by_hand() {
+        assert_eq!(p(&["--auto"]), Ok(Command::Auto));
     }
     #[test]
     fn pin_takes_path() {

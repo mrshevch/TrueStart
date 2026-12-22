@@ -50,8 +50,8 @@ ru.FinishedLabelNoIcons=TrueStart установлен для всех поль�
 [CustomMessages]
 en.Option=Optional:
 ru.Option=Дополнительно:
-en.BlockStart=Turn off the Windows Start menu so that it uses no memory. This affects all users of this PC, and the Win key then works only while TrueStart runs. To undo it, choose Power > Restore the Windows Start menu in TrueStart, or uninstall TrueStart.
-ru.BlockStart=Отключить стандартный Пуск, чтобы он не занимал память. Это действует для всех пользователей компьютера, и клавиша Win тогда работает, только пока запущен TrueStart. Вернуть его: «Выключение» > «Вернуть стандартный Пуск» в TrueStart или удаление TrueStart.
+en.BlockStart=Turn off the Windows Start menu so that it uses no memory. This affects all users of this PC, and the Win key then works only while TrueStart runs. To use it again, click the TrueStart icon near the clock, or uninstall TrueStart.
+ru.BlockStart=Отключить стандартный Пуск, чтобы он не занимал память. Это действует для всех пользователей компьютера, и клавиша Win тогда работает, только пока запущен TrueStart. Вернуть его: значок TrueStart возле часов или удаление TrueStart.
 en.Installing=Installing and starting TrueStart. This can take up to a minute.
 ru.Installing=Установка и запуск TrueStart. Это может занять до минуты.
 en.Blocking=Turning off the Windows Start menu...

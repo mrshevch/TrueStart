@@ -29,8 +29,9 @@ use crate::ui::icons;
 use crate::ipc;
 use crate::messages::*;
 use crate::config::pins;
-use crate::system::{install, stage2};
-use crate::ui::strings;
+use crate::system::away::Mode;
+use crate::system::{away, install, stage2};
+use crate::ui::{strings, tray};
 use crate::win::known_folder;
 pub use crate::win::message;
 use crate::taskbar::{self, Tracker};
@@ -213,6 +214,9 @@ unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) 
             // SAFETY: posting to our own window.
             unsafe { let _ = PostMessageW(Some(hwnd), WM_APP_CLOSE, WPARAM(0), LPARAM(0)); }
         }
+        if msg == WM_DISPLAYCHANGE || msg == taskbar::TASKBAR_CREATED.load(Relaxed) {
+            tray::update(hwnd);
+        }
         return LRESULT(0);
     }
     // SAFETY: all calls below run on the UI thread that owns hwnd.
@@ -235,7 +239,6 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     Some(Some(true)) => {
                         scan::spawn_recheck(hwnd);
                         with_state(|s| panel::check_folders(hwnd, s.cfg.pinned_folders.clone()));
-                        std::thread::spawn(stage2::refresh);
                     }
                     Some(_) => {}
                     None => DEFERRED.set(Some((msg, wp, lp))),
@@ -342,6 +345,15 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                     s.save();
                 });
                 MODEL_NOW.set(true);
+                tray::update(hwnd);
+                return LRESULT(0);
+            }
+            WM_APP_TRAY => {
+                tray::on_message(hwnd, wp, lp);
+                return LRESULT(0);
+            }
+            WM_APP_MODE => {
+                take_mode(hwnd);
                 return LRESULT(0);
             }
             WM_APP_ICON => {
@@ -388,6 +400,7 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 return LRESULT(0);
             }
             WM_DESTROY => {
+                tray::remove(hwnd);
                 PostQuitMessage(0);
                 return LRESULT(0);
             }
@@ -410,6 +423,18 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             }
         }
     }
+}
+
+/// Takes over the saved mode: at the start and after each change.
+fn take_mode(hwnd: HWND) {
+    let mode = away::load();
+    if mode == Mode::Exited {
+        // SAFETY: posting to our own window; the same end as when the installer closes the menu.
+        let _ = unsafe { PostMessageW(Some(hwnd), WM_CLOSE, WPARAM(0), LPARAM(0)) };
+        return;
+    }
+    hooks::set_away(mode != Mode::Active);
+    tray::update(hwnd);
 }
 
 fn create_window() -> Result<HWND> {
@@ -488,14 +513,28 @@ fn load_state() -> State {
     State { cfg, saver: path.map(spawn_saver), catalog: None, seed_pending, defaults: (None, None), folders: HashMap::new() }
 }
 
-fn run_app() -> Result<i32> {
+/// Takes the mutex, which is held until the process ends. An elevated copy refuses it to us: it runs, too.
+fn may_run(auto: bool, mode: Mode, mutex: windows::core::PCWSTR) -> bool {
+    // First: a start by hand at this moment must find the mutex free.
+    if auto && mode == Mode::Exited {
+        return false;
+    }
+    // SAFETY: plain calls; the name is a constant.
+    unsafe { CreateMutexW(None, false, mutex).is_ok() && GetLastError() != ERROR_ALREADY_EXISTS }
+}
+
+/// `auto`: started by the scheduled task, not by the user.
+fn run_app(auto: bool) -> Result<i32> {
     // SAFETY: COM init, mutex and registrations on the UI thread; the mutex handle lives until exit.
     unsafe {
         // Before anything that can fail, and quiet: the scheduler starts a copy each minute (ADR 0004), and only the one
-        // that holds the mutex may keep an error box open. An elevated copy refuses it to us: it runs, too.
-        let Ok(_single) = CreateMutexW(None, false, w!("Local\\TrueStart")) else { return Ok(0) };
-        if GetLastError() == ERROR_ALREADY_EXISTS {
+        // that holds the mutex may keep an error box open.
+        let mode = away::load();
+        if !may_run(auto, mode, w!("Local\\TrueStart")) {
             return Ok(0); // A plain second launch does nothing; commands go through `client`.
+        }
+        if mode == Mode::Exited {
+            away::save(Mode::Active)?;
         }
         CoInitializeEx(None, COINIT_APARTMENTTHREADED).ok()?;
         let state = load_state();
@@ -514,6 +553,7 @@ fn run_app() -> Result<i32> {
         SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, None, Some(hooks::on_foreground), 0, 0, WINEVENT_OUTOFCONTEXT);
         TRACKER.with(|t| Tracker::new(hwnd).map(|tr| *t.borrow_mut() = Some(tr)))?;
         hooks::start(hwnd)?;
+        take_mode(hwnd);
         scan::spawn_scan(hwnd);
         scan::spawn_watchers(hwnd);
         let mut msg = MSG::default();
@@ -617,7 +657,7 @@ fn setup(r: std::io::Result<bool>, elevated: bool, done: &str) -> i32 {
 
 pub fn run(cmd: Command) -> i32 {
     match cmd {
-        Command::Run => run_app().unwrap_or_else(|e| {
+        Command::Run | Command::Auto => run_app(cmd == Command::Auto).unwrap_or_else(|e| {
             message(&strings::failed(&e));
             1
         }),
@@ -631,7 +671,20 @@ pub fn run(cmd: Command) -> i32 {
         Command::Show | Command::Pin(_) | Command::Unpin(_) => client(cmd),
         Command::Install { elevated } => setup(install::install(elevated), elevated, strings::INSTALLED.get()),
         Command::Uninstall { elevated } => setup(install::uninstall(elevated), elevated, strings::UNINSTALLED.get()),
-        Command::BlockSystemStart { elevated } => setup(stage2::block(elevated), elevated, strings::START_BLOCKED.get()),
+        Command::BlockSystemStart { elevated } => {
+            let r = stage2::block(elevated);
+            if !elevated && matches!(r, Ok(true)) {
+                // The system Start is gone: a menu that had stepped aside takes over again.
+                let _ = away::save(Mode::Active);
+                // SAFETY: plain window calls; without a running menu nothing is posted.
+                unsafe {
+                    if let Ok(menu) = FindWindowW(w!("TrueStart.Panel"), None) {
+                        let _ = PostMessageW(Some(menu), WM_APP_MODE, WPARAM(0), LPARAM(0));
+                    }
+                }
+            }
+            setup(r, elevated, strings::START_BLOCKED.get())
+        }
         Command::RestoreSystemStart { elevated } => setup(stage2::restore(elevated), elevated, strings::START_RESTORED.get()),
         Command::Status => setup(stage2::status().map(|s| {
             message(match s {
@@ -647,6 +700,14 @@ pub fn run(cmd: Command) -> i32 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_scheduled_start_after_exit_leaves_the_mutex_free() {
+        let name = w!("Local\\TrueStart.Test");
+        assert!(!may_run(true, Mode::Exited, name));
+        assert!(may_run(false, Mode::Exited, name));
+        assert!(!may_run(true, Mode::Active, name));
+    }
 
     #[test]
     fn a_pin_follows_its_renamed_shortcut() {

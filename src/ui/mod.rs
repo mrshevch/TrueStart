@@ -6,3 +6,4 @@ pub mod menus;
 pub mod panel;
 pub mod searchbox;
 pub mod strings;
+pub mod tray;

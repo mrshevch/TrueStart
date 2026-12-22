@@ -218,15 +218,32 @@ Build: `cargo build --release`, then `ISCC.exe installer\truestart.iss`. Run the
 - **Silent**, from an administrator prompt: `TrueStart-Setup.exe /VERYSILENT` and `unins000.exe /VERYSILENT` show nothing and return 0; `/TASKS=blockstart` also blocks Start.
 - Task Manager still shows `truestart.exe` and `truestart-helper.exe` under these names.
 
+## Tray icon (ADR 0006)
+
+"Switched" means: the icon is grey, its menu begins with "Вернуть TrueStart". Do the first three with the system Start blocked and not blocked.
+
+- "Переключиться на стандартный Пуск", then Win, Ctrl+Esc, a click and a finger tap on Start, ten times each: the system Start opens every time, TrueStart never. "Вернуть TrueStart": the other way round. UAC asks only where Start is or was blocked, also right after signing in.
+- Decline UAC at the switch, at "Выход" and at the return: nothing changes, no box.
+- Open the icon's menu, press Esc, then Down, Down, Enter; the same after "Переключиться на стандартный Пуск": no program starts.
+- Switched from a blocked Start: choose "Вернуть TrueStart", let UAC wait, end Explorer and start it again, then decline: the icon is grey again and Win does not open TrueStart.
+- "Выход": the icon and both processes are gone within 5 s and stay away for three minutes; Win opens the system Start. After signing out and in, after a restart, and after shutting down and starting: TrueStart is back, nothing asks.
+- "Выход", then start `truestart.exe` by hand: Win opens TrueStart at once, `truestart-helper.exe` follows within a minute.
+- Switched, with Task Manager opened from Ctrl+Alt+Del in front: Win opens the system Start.
+- Switched, end `truestart.exe`: the grey icon is back within a minute, and the return blocks Start again if it was blocked.
+- End Explorer and start it again, in both states: one icon within 5 s, with the right colour and menu.
+- "Выход" or switched, then run Setup again: no error, green icon, Win opens TrueStart.
+- Two people signed in, Start was blocked, one returns: no UAC, and the other one's system Start still opens.
+- The icon at 100%, 150% and 200% scaling is sharp.
+
 ## Blocking the system Start
 
-Install the build first (`--install`): an older installed copy has no item to restore Start and its `--uninstall` does not lift the block.
+Install the build first (`--install`): an older installed copy's `--uninstall` does not lift the block.
 
 - `--block-system-start`, UAC declined: no box, `--status` says the same as before.
 - `--block-system-start`, UAC accepted: the box says it worked. `StartMenuExperienceHost.exe` is gone from Task Manager and stays away after a restart; Win opens TrueStart; `C:\Program Files\TrueStart\start-blocked` exists. The same on a PC that is already blocked without the file.
 - `--block-system-start` with TrueStart not installed, or with one of its tasks disabled: it refuses and Start is not blocked.
 - `--status` without administrator rights: blocked; off; and with the file present but Start not blocked, "undone by a Windows update".
-- The "Выключение" dropdown ends with "Вернуть стандартный Пуск" only while Start is blocked. It closes the menu, the UAC prompt and the result box come to the front, and the item is gone the next time the menu is opened.
+- The "Выключение" dropdown has three items, whether Start is blocked or not.
 - After restoring, Win still opens TrueStart. After `--uninstall` on a blocked PC, Win opens the system Start and `C:\Program Files\TrueStart` is gone (after a restart if it was started from there).
 - Both commands with UAC answered by another administrator's account.
 - The command in each result box that has one, copied into Win+R, works.

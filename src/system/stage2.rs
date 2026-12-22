@@ -4,7 +4,6 @@ use std::fs;
 use std::io::{Error, ErrorKind, Result};
 use std::path::PathBuf;
 use std::sync::Once;
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 
 use windows::ApplicationModel::Package;
 use windows::Management::Deployment::{PackageManager, PackageStatus};
@@ -12,9 +11,6 @@ use windows::core::{HSTRING, h, w};
 
 use crate::system::install;
 use crate::ui::strings;
-
-/// Whether the menu offers to restore Start. Asked again by `refresh` each time the menu opens.
-pub static BLOCKED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Debug, PartialEq)]
 pub enum Status {
@@ -120,10 +116,12 @@ pub fn status() -> Result<Status> {
     Ok(classify(marker()?.exists(), &disabled))
 }
 
-/// Updates `BLOCKED`; an unanswered question keeps the last answer. For a worker thread.
-pub fn refresh() {
-    if let Ok(s) = status() {
-        BLOCKED.store(s == Status::Blocked, Relaxed);
+/// Must the block be lifted before the system Start can open? Where the packages cannot be read, the marker tells: without it
+/// TrueStart never blocked anything. For a worker thread.
+pub fn is_blocked() -> Result<bool> {
+    match status() {
+        Err(e) if marker()?.try_exists()? => Err(e),
+        s => Ok(matches!(s, Ok(Status::Blocked))),
     }
 }
 

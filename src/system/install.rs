@@ -25,7 +25,7 @@ const HELPER: &str = "truestart-helper.exe";
 /// Task name, program, arguments, privileges. The menu never runs elevated; the helper needs it to see the Win key while an
 /// elevated window is in front, and does nothing else (ADR 0002).
 const TASKS: [(&str, &str, &str, &str); 2] =
-    [("TrueStart Keys", HELPER, "--keys", "HighestAvailable"), ("TrueStart", "truestart.exe", "", "LeastPrivilege")];
+    [("TrueStart Keys", HELPER, "--keys", "HighestAvailable"), ("TrueStart", "truestart.exe", "--auto", "LeastPrivilege")];
 
 /// Known folders, not %ProgramFiles% / PATH: the user's environment must not steer the elevated process.
 fn folder(id: &windows::core::GUID) -> Result<PathBuf> {

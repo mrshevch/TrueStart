@@ -28,6 +28,8 @@ English or Russian.
 - **Type to search** installed programs and Windows settings. Files are handed to File Explorer.
 - **Light.** About 3 MB of memory once hidden for a minute.
 - **The Windows Start menu can be turned off** and kept out of memory, if you want that. You can bring it back at any time.
+- **One click back.** The icon near the clock switches to the Windows Start menu and back, or exits TrueStart until you sign in
+  again.
 - **Nothing is sent anywhere.** No ads, no web results, no telemetry.
 
 <table>

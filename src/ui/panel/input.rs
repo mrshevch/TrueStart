@@ -119,7 +119,8 @@ impl Panel {
                 self.on_char(wp.0 as u16);
                 return Some(LRESULT(0));
             }
-            WM_KEYDOWN => {
+            // The tray menu leaves the keyboard with the hidden window.
+            WM_KEYDOWN if self.visible => {
                 let nav = match VIRTUAL_KEY(wp.0 as u16) {
                     VK_ESCAPE => {
                         if self.search.text().is_empty() {
@@ -273,6 +274,18 @@ mod tests {
     }
 
     #[test]
+    fn a_hidden_panel_takes_no_keys() {
+        // SAFETY: as above.
+        let h = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap();
+        let mut p = Panel::new(h, Render::Software).unwrap();
+        p.wndproc(WM_KEYDOWN, WPARAM(VK_DOWN.0 as usize), LPARAM(0));
+        assert_eq!(p.hot, None);
+        p.visible = true;
+        p.wndproc(WM_KEYDOWN, WPARAM(VK_DOWN.0 as usize), LPARAM(0));
+        assert!(p.hot.is_some());
+    }
+
+    #[test]
     fn another_dpi_closes_the_open_menu() {
         // SAFETY: as above.
         let h = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap();
@@ -300,17 +313,22 @@ mod tests {
             browser: None,
             editor: None,
         };
-        let down = |p: &mut Panel| p.wndproc(WM_KEYDOWN, WPARAM(VK_DOWN.0 as usize), LPARAM(0));
+        // Visible only for the key: without a place on the screen a visible panel does not lay out.
+        let press = |p: &mut Panel, k: VIRTUAL_KEY| {
+            p.visible = true;
+            p.wndproc(WM_KEYDOWN, WPARAM(k.0 as usize), LPARAM(0));
+            p.visible = false;
+        };
         p.set_model(model(&["ab", "ad"]));
         p.on_char(u16::from(b'a'));
-        down(&mut p);
+        press(&mut p, VK_DOWN);
         assert_eq!(p.results[1].id, "ad");
         p.set_model(model(&["aa", "ab", "ac", "ad"]));
         assert_eq!((p.hot, &*p.results[3].id), (Some(4), "ad"));
-        down(&mut p);
+        press(&mut p, VK_DOWN);
         p.set_model(model(&["ab", "ad"]));
         assert_eq!(p.hot, Some(3)); // the Explorer row
-        p.wndproc(WM_KEYDOWN, WPARAM(VK_UP.0 as usize), LPARAM(0));
+        press(&mut p, VK_UP);
         p.set_model(model(&["ab", "ac"]));
         assert_eq!(p.hot, Some(1)); // "ad" is gone
     }
