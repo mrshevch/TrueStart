@@ -4,14 +4,14 @@
 //! Skipped items are only reported in debug builds.
 
 use crate::messages::{WM_APP_CATALOG, WM_APP_DEFAULTS};
-use crate::win::{from_utf16z, known_folder, post_box, pwstr_to_string, wide};
+use crate::win::{com_thread, from_utf16z, known_folder, post_box, pwstr_to_string, wide};
 use crate::catalog::{self, Folder, RawLink, RawPackaged, Root};
 use crate::config::Usage;
 use crate::config::frequent;
 use std::collections::{BTreeMap, HashMap};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, AtomicI64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::UNIX_EPOCH;
 use windows::Win32::Foundation::*;
 use windows::Win32::Storage::EnhancedStorage::PKEY_AppUserModel_ID;
@@ -27,11 +27,9 @@ use windows::core::{HSTRING, Interface, PCWSTR, w};
 static SCAN_RUNNING: AtomicBool = AtomicBool::new(false);
 static SCAN_DIRTY: AtomicBool = AtomicBool::new(false);
 static RECHECK_RUNNING: AtomicBool = AtomicBool::new(false);
-/// AppsFolder item count seen by the last scan; usize::MAX until the first one.
-static APPS_COUNT: AtomicUsize = AtomicUsize::new(usize::MAX);
-/// Start (Unix seconds) of the last count that matched `APPS_COUNT`; 0 until the first one.
+/// Start (Unix seconds) of the last scan that could read AppsFolder; 0 if the last one could not.
 static CHECKED: AtomicI64 = AtomicI64::new(0);
-/// The registry changes before AppsFolder shows the app: a count this soon after a change is not the last one.
+/// The registry changes before AppsFolder shows the app: a scan this soon after a change is not the last one.
 const APPS_SETTLE_S: i64 = 60;
 const WATCH_DEBOUNCE_MS: u64 = 500;
 fn skip(what: &str, e: impl std::fmt::Display) {
@@ -170,7 +168,7 @@ fn scan_root(root: Root, programs: &Path, links: &mut Vec<RawLink>, names: &mut 
 /// Packaged apps: AppsFolder items whose AUMID contains `!`.
 fn scan_appsfolder() -> Vec<RawPackaged> {
     let mut out = Vec::new();
-    let mut total = 0;
+    let start = now();
     // SAFETY: COM is initialised on this thread.
     let r: windows::core::Result<()> = unsafe {
         (|| {
@@ -183,7 +181,6 @@ fn scan_appsfolder() -> Vec<RawPackaged> {
                     break;
                 }
                 let Some(item) = item[0].take() else { break };
-                total += 1;
                 let one = || -> windows::core::Result<Option<RawPackaged>> {
                     let aumid = pwstr_to_string(item.cast::<IShellItem2>()?.GetString(&PKEY_AppUserModel_ID)?);
                     if !aumid.contains('!') {
@@ -202,34 +199,20 @@ fn scan_appsfolder() -> Vec<RawPackaged> {
             Ok(())
         })()
     };
-    match r {
-        Ok(()) => APPS_COUNT.store(total, Ordering::SeqCst),
-        Err(e) => skip("AppsFolder", e),
+    CHECKED.store(if r.is_ok() { start } else { 0 }, Ordering::SeqCst);
+    if let Err(e) = r {
+        skip("AppsFolder", e);
     }
     out
 }
 
-/// AppsFolder item count, without reading any item property.
-fn count_appsfolder() -> windows::core::Result<usize> {
-    // SAFETY: COM is initialised on this thread.
-    unsafe {
-        let folder: IShellItem = SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None)?;
-        let items: IEnumShellItems = folder.BindToHandler(None, &BHID_EnumItems)?;
-        let mut n = 0;
-        loop {
-            let mut item = [None];
-            let mut got = 0;
-            if items.Next(&mut item, Some(&mut got)).is_err() || got == 0 {
-                return Ok(n);
-            }
-            n += 1;
-        }
-    }
+fn now() -> i64 {
+    UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs() as i64)
 }
 
 /// When a packaged app was last installed, updated or removed, in Unix seconds.
 fn packages_changed() -> Option<i64> {
-    // Undocumented path, but reading it is far cheaper than AppsFolder; if it goes away, every show counts again.
+    // Undocumented path, but reading it is far cheaper than AppsFolder; if it goes away, every show scans again.
     let path = w!(r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages");
     let (mut key, mut t) = (HKEY::default(), FILETIME::default());
     // SAFETY: valid out pointers; the key is closed.
@@ -243,36 +226,23 @@ fn packages_changed() -> Option<i64> {
     Some(((t.dwHighDateTime as i64) << 32 | t.dwLowDateTime as i64) / 10_000_000 - 11_644_473_600)
 }
 
-/// No packaged app came or went since the count at `checked`. A `checked` in the future means the clock was set back.
+/// No packaged app came or went since the scan at `checked`. A `checked` in the future means the clock was set back.
 fn still_valid(changed: Option<i64>, checked: i64, now: i64) -> bool {
     checked <= now && changed.is_some_and(|c| c + APPS_SETTLE_S <= checked)
 }
 
-/// Menu open: packaged-app installs fire no file watcher, so rescan when the
-/// AppsFolder count changed; it is counted only after a change in the registry. Runs on a worker; at most one check at a time.
+/// Menu open: packaged-app installs fire no file watcher, so rescan after
+/// a change in the registry. Runs on a worker; at most one check at a time.
 pub fn spawn_recheck(ui: HWND) {
     if SCAN_RUNNING.load(Ordering::SeqCst) || RECHECK_RUNNING.swap(true, Ordering::SeqCst) {
         return;
     }
     let ui = ui.0 as isize;
-    std::thread::spawn(move || {
-        // SAFETY: balanced with CoUninitialize below.
-        let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+    com_thread(move || {
         // The defaults change in Settings without touching any watched folder: re-read them on every show.
         post_defaults(ui);
-        let now = UNIX_EPOCH.elapsed().map_or(0, |d| d.as_secs() as i64);
-        if !still_valid(packages_changed(), CHECKED.load(Ordering::SeqCst), now)
-            && let Ok(n) = count_appsfolder()
-        {
-            if n == APPS_COUNT.load(Ordering::SeqCst) {
-                CHECKED.store(now, Ordering::SeqCst);
-            } else {
-                spawn_scan(HWND(ui as _));
-            }
-        }
-        if com {
-            // SAFETY: this thread initialised COM.
-            unsafe { CoUninitialize() };
+        if !still_valid(packages_changed(), CHECKED.load(Ordering::SeqCst), now()) {
+            spawn_scan(HWND(ui as _));
         }
         RECHECK_RUNNING.store(false, Ordering::SeqCst);
     });
@@ -313,9 +283,7 @@ pub fn spawn_scan(ui: HWND) {
         return;
     }
     let ui = ui.0 as isize;
-    std::thread::spawn(move || {
-        // SAFETY: balanced with CoUninitialize below.
-        let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+    com_thread(move || {
         loop {
             SCAN_DIRTY.store(false, Ordering::SeqCst);
             post_catalog(ui, scan());
@@ -325,10 +293,6 @@ pub fn spawn_scan(ui: HWND) {
             if !SCAN_DIRTY.load(Ordering::SeqCst) || SCAN_RUNNING.swap(true, Ordering::SeqCst) {
                 break;
             }
-        }
-        if com {
-            // SAFETY: this thread initialised COM.
-            unsafe { CoUninitialize() };
         }
     });
 }
@@ -412,12 +376,12 @@ mod tests {
     }
 
     #[test]
-    fn apps_are_counted_again_after_a_change() {
+    fn apps_are_scanned_again_after_a_change() {
         assert!(still_valid(Some(1000), 1060, 1060));
-        assert!(!still_valid(Some(1000), 1059, 2000), "counted too soon after the change");
+        assert!(!still_valid(Some(1000), 1059, 2000), "scanned too soon after the change");
         assert!(!still_valid(Some(1000), 1060, 1059), "clock set back");
         assert!(!still_valid(None, 1060, 2000), "key not readable");
-        assert!(!still_valid(Some(1000), 0, 2000), "never counted");
+        assert!(!still_valid(Some(1000), 0, 2000), "never scanned");
     }
 
     #[test]

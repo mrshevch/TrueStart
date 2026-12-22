@@ -16,7 +16,6 @@ use windows::Win32::Graphics::DirectWrite::{DWRITE_FACTORY_TYPE_SHARED, DWriteCr
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, ValidateRect};
 use windows::Win32::Graphics::Imaging::{IWICBitmap, IWICImagingFactory};
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Accessibility::NotifyWinEvent;
 use windows::Win32::UI::Controls::MARGINS;
@@ -42,8 +41,9 @@ use crate::search::{EntryKind, Index};
 use crate::taskbar::placement::{self, Rect};
 use crate::taskbar::{self, TaskbarInfo};
 use crate::messages::WM_APP_FOLDERS;
-use crate::win::{known_folder, post_box, pwstr_to_string, wide};
+use crate::win::{com_thread, is_network, known_folder, post_box, pwstr_to_string, wide};
 
+#[derive(Default)]
 pub struct PanelModel {
     pub pinned: Vec<config::PinnedProgram>,
     pub frequent: Vec<catalog::App>,
@@ -179,21 +179,19 @@ fn standard_label(f: &config::PinnedFolder) -> Option<String> {
 /// Shell names and existence of the pinned folders, posted as `WM_APP_FOLDERS`. On a worker: a dead share takes 20 s to answer.
 pub fn check_folders(ui: HWND, folders: Vec<config::PinnedFolder>) {
     let ui = ui.0 as isize;
-    std::thread::spawn(move || {
-        // SAFETY: COM for this short-lived thread, balanced below.
-        let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
-        let shell_name = |f: &config::PinnedFolder| {
-            // SAFETY: the path outlives the call.
-            let item = unsafe { SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(&f.path).as_ptr()), None).and_then(|i| i.GetDisplayName(SIGDN_NORMALDISPLAY)) };
-            item.map_or_else(|_| folder_label(f), pwstr_to_string)
-        };
-        let found: Vec<_> = folders.iter().map(|f| (f.path.clone(), (standard_label(f).unwrap_or_else(|| shell_name(f)), f.path.is_dir()))).collect();
-        let _ = post_box(HWND(ui as _), WM_APP_FOLDERS, found);
-        if com {
-            // SAFETY: balances the CoInitializeEx above.
-            unsafe { CoUninitialize() };
-        }
-    });
+    let (network, local): (Vec<_>, Vec<_>) = folders.into_iter().partition(|f| is_network(&f.path));
+    // Each share on its own: a dead one must not hold up the others.
+    for folders in network.into_iter().map(|f| vec![f]).chain([local]) {
+        com_thread(move || {
+            let shell_name = |f: &config::PinnedFolder| {
+                // SAFETY: the path outlives the call.
+                let item = unsafe { SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(&f.path).as_ptr()), None).and_then(|i| i.GetDisplayName(SIGDN_NORMALDISPLAY)) };
+                item.map_or_else(|_| folder_label(f), pwstr_to_string)
+            };
+            let found: Vec<_> = folders.iter().map(|f| (f.path.clone(), (standard_label(f).unwrap_or_else(|| shell_name(f)), f.path.is_dir()))).collect();
+            let _ = post_box(HWND(ui as _), WM_APP_FOLDERS, found);
+        });
+    }
 }
 
 /// No tracked taskbar: anchor at the bottom-left of the work area of the monitor under the cursor.
@@ -242,7 +240,7 @@ impl Panel {
             avatar: load_avatar(),
             avatar_bmp: None,
             name: display_name(),
-            model: PanelModel { pinned: Vec::new(), frequent: Vec::new(), folders: Vec::new(), folder_info: Vec::new(), index: Index::new(Vec::new()), launches: HashMap::new(), descs: HashMap::new(), browser: None, editor: None },
+            model: PanelModel::default(),
             rows: Vec::new(),
             size: (0, 0),
             menu_h: screen_h as f32 * MENU_SHARE,
@@ -317,6 +315,13 @@ impl Panel {
         }
         if self.visible {
             self.paint();
+        }
+    }
+
+    /// Network folders count as missing until the worker has reached them again: one that died would freeze the menu.
+    pub fn doubt_network(&mut self) {
+        for (f, info) in self.model.folders.iter().zip(&mut self.model.folder_info) {
+            info.1 &= !is_network(&f.path);
         }
     }
 

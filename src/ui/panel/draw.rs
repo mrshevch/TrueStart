@@ -249,7 +249,9 @@ impl Panel {
 
     /// Makes D2D bitmaps for cached row icons and asks the worker for missing ones; never extracts here.
     pub(super) fn sync_icons(&mut self) {
-        for k in self.rows.iter().filter_map(|r| self.icon_key(r.kind)).collect::<Vec<_>>() {
+        // A missing folder keeps its cached icon but asks for none: a dead share would hold up the worker for 20 s.
+        let missing = |k| matches!(k, RowKind::PinnedFolder(f) if !self.model.folder_info[f].1);
+        for (k, missing) in self.rows.iter().filter_map(|r| Some((self.icon_key(r.kind)?, missing(r.kind)))).collect::<Vec<_>>() {
             if self.bitmaps.contains_key(&k) {
                 continue;
             }
@@ -259,6 +261,7 @@ impl Panel {
                         self.bitmaps.insert(k, b);
                     }
                 }
+                None if missing => {}
                 None => icons::request(self.hwnd, k, false),
             }
         }

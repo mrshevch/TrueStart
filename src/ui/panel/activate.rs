@@ -2,7 +2,6 @@
 
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::ClientToScreen;
-use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, Result};
 
@@ -18,7 +17,7 @@ use crate::system::running;
 use crate::ui::layout::{Place, RowKind};
 use crate::ui::menus::{self, CascadeRoot, ContextAction, ContextTarget, Picked};
 use crate::ui::strings as s;
-use crate::win::{confirm, message, post_box, wide};
+use crate::win::{com_thread, confirm, message, post_box, wide};
 
 impl Panel {
     pub(super) fn activate(&mut self, i: usize) {
@@ -137,14 +136,8 @@ impl Panel {
         actions::hand_on_foreground();
         self.leave();
         let ui = self.hwnd.0 as isize;
-        std::thread::spawn(move || {
-            // SAFETY: COM for this short-lived thread, balanced below.
-            let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+        com_thread(move || {
             let r = call();
-            if com {
-                // SAFETY: balances the CoInitializeEx above; `call` has released its interfaces.
-                unsafe { CoUninitialize() };
-            }
             match (&r, id) {
                 (Ok(()), Some(id)) => drop(post_box(HWND(ui as _), WM_APP_LAUNCHED, id)),
                 (Err(e), _) => message(&s::failed(e)),

@@ -8,7 +8,7 @@ screen are in [manual-checks.md](manual-checks.md). Keep this file true when the
 - **Fast and light.** The first frame comes within 50 ms of the key press, the hidden menu uses no CPU and at most 20 MB
   of private memory. No polling timers, no WebView, no XAML.
 - **Windows shortcuts keep working.** Only a lone Win press belongs to TrueStart.
-- **The menu never runs as administrator.** Only the small Win-key helper does.
+- **The menu never runs as administrator.** Only the small helper for the Win key and the Start button does.
 - **No code in other processes**, nothing written under `C:\Windows`.
 - **Nobody is left without a Start menu.** The system Start can be blocked only where TrueStart is installed, and
   uninstalling lifts the block first.
@@ -17,13 +17,14 @@ screen are in [manual-checks.md](manual-checks.md). Keep this file true when the
 ## Processes and threads
 
 `truestart.exe` is the menu. `truestart-helper.exe` is a copy of it, started with `--keys` and administrator rights; it only
-watches the Win key while an administrator window is in front ([ADR 0002](adr/0002-win-key-over-elevated-windows.md)). It
+watches the Win key and clicks on Start while an administrator window is in front ([ADR 0002](adr/0002-win-key-over-elevated-windows.md)). It
 ends when the menu ends.
 
 The menu has three threads:
 
 - **Hook thread:** the low-level keyboard and mouse hooks. Callbacks read cached state and post messages, nothing else:
-  Windows silently removes a slow hook.
+  Windows silently removes a slow hook. If the pointer has moved without the mouse hook when the menu opens, the hook is
+  installed again and `%APPDATA%\TrueStart\mouse-hook.log` gets a line.
 - **UI thread:** the panel, popup menus, UI Automation. Nothing slow runs here.
 - **Workers:** reading the program list, icons, folder names, saving the config, calls into Explorer that start something. They
   post their results as a boxed value.
@@ -55,14 +56,16 @@ follows: it was a shortcut. Win comes up alone: the hook injects an unassigned k
 shortcut and does not open the system Start, and then toggles the menu. Injected keys are ignored.
 
 Ctrl+Esc is swallowed and toggles the menu too; Ctrl+Shift+Esc passes. While an administrator window is in front Ctrl+Esc
-stays with Windows, as the helper swallows nothing. Win+Ctrl+Left, Right, D and F4 pass and close an open menu: it would
+stays with Windows, as the helper swallows no keys. Win+Ctrl+Left, Right, D and F4 pass and close an open menu: it would
 otherwise stay on the next virtual desktop.
 
 ## Start button
 
 Explorer keeps a hidden window named `Start` on the button; the mouse hook reads its place at the moment of the click
 ([ADR 0001](adr/0001-start-button-detection.md)). Where a Windows has no such window, UI Automation is asked, and its last
-good answer is kept. A click on the button is swallowed and toggles the menu. No property-changed handler is registered:
+good answer is kept. A click on the button is swallowed and toggles the menu. While an
+administrator window is in front the menu's hook gets no mouse event at all; the helper then swallows the click and tells the
+menu. No property-changed handler is registered:
 in `windows` 0.101 it corrupts the heap.
 
 A finger tap on the button reaches no hook. It shows in the foreground window: the taskbar, then directly a window of the
@@ -109,6 +112,9 @@ the return puts it back, unless somebody else is signed in. UAC asks each time; 
 
 ## Cascades and icons
 
+A pinned folder on a share or a mapped drive counts as missing at each opening until a worker has reached it: a dead one
+answers after 20 s. Its list is still read on the UI thread, so one that dies while the menu is open can freeze it once.
+
 Popup menus are native and owner-drawn, filled when they open. A pinned folder shows at most 30 entries, the most recent
 ones. A name wider than 480 px (at 100%) ends with an ellipsis. A cascade opens after the system menu delay. Over other
 rows it stays open only while the pointer moves towards it, and closes 60 ms after that; the row the pointer went to then
@@ -124,8 +130,9 @@ are light.
 ## Program list
 
 - The two Start Menu folders, merged, plus packaged apps. File watchers trigger a new scan. Packaged apps have no watcher:
-  when the menu opens they are counted, but only if an undocumented registry key says that one was installed, updated or
-  removed since the last count (or less than 60 s before it). If the key cannot be read, they are counted on every open.
+  when the menu opens the list is read again, but only if an undocumented registry key says that one was installed, updated or
+  removed since the last scan (or less than 60 s before it). If the key cannot be read, it is read again on every open.
+- Recent programs are ranked by launches that lose half their weight every 30 days. A launch ages the old weight, then adds 1.
 - A program is identified by its AppUserModelID, else its target and arguments, else its path. Pins, usage and duplicates
   use that id. A pin starts what the list has under its id, because an update may rename the shortcut.
 - Programs start through Explorer, so they are its children, as with the system Start. If a program already has a window,

@@ -25,8 +25,8 @@ postponed, not dropped: do not delete it and do not wire it up.
 ## One program, two processes
 
 `truestart.exe` is the menu and runs with the user's rights. `truestart-helper.exe` is a copy of it, started with
-`--keys` and administrator rights; it only watches the Win key, because Windows hides the input of administrator
-windows from ordinary programs. Keep the helper this small, and never elevate the menu.
+`--keys` and administrator rights; it only watches the Win key and clicks on Start, because Windows hides
+keys and mouse from ordinary programs while an administrator window is in front. Keep the helper this small, and never elevate the menu.
 
 ## Rules
 
@@ -46,7 +46,7 @@ windows from ordinary programs. Keep the helper this small, and never elevate th
 - Hook callbacks only read cached state and post messages. Windows silently removes a slow hook.
 - Workers send results as a `Box` pointer in `lParam`, through `win::post_box`. The receiver frees it exactly once; if
   posting fails, the value comes back to the sender, who must release what `Drop` does not (an `HBITMAP`).
-- Every thread that uses COM initialises it itself.
+- Every thread that uses COM initialises it itself: `win::com_thread` does.
 
 **Windows specifics**
 - What the user opens from the menu starts through Explorer (`actions::start`, `open_path`, `open_uri`), not with

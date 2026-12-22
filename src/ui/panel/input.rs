@@ -372,7 +372,6 @@ mod tests {
     use crate::config::Render;
     use crate::search::{Entry, EntryKind, Index};
     use crate::ui::panel::PanelModel;
-    use std::collections::HashMap;
     use windows::core::w;
 
     /// The program and place that a release posted.
@@ -421,14 +420,7 @@ mod tests {
         let pin = |id: &str| crate::config::PinnedProgram { id: id.into(), name: id.into(), target: id.into() };
         let model = |ids: &[&str]| PanelModel {
             pinned: ids.iter().map(|i| pin(i)).collect(),
-            frequent: Vec::new(),
-            folders: Vec::new(),
-            folder_info: Vec::new(),
-            index: Index::new(Vec::new()),
-            launches: HashMap::new(),
-            descs: HashMap::new(),
-            browser: None,
-            editor: None,
+            ..Default::default()
         };
         p.set_model(model(&["a", "b", "c"]));
         let (x, y, rh, s) = (p.rows[1].x as isize + 5, p.rows[1].y as isize + 5, p.rows[1].h as isize, p.scale());
@@ -484,13 +476,7 @@ mod tests {
         let model = |pins: &str| PanelModel {
             pinned: pins.chars().map(|c| PinnedProgram { id: c.into(), name: c.into(), target: c.into() }).collect(),
             frequent: ('A'..='N').map(|c| App { id: c.into(), name: c.into(), desc: None, launch: launch_of(&c.to_string()) }).collect(),
-            folders: Vec::new(),
-            folder_info: Vec::new(),
-            index: Index::new(Vec::new()),
-            launches: HashMap::new(),
-            descs: HashMap::new(),
-            browser: None,
-            editor: None,
+            ..Default::default()
         };
         // The program of row `k` is pressed and moved by `dy` px at 96 DPI.
         let drag = |p: &mut Panel, k: RowKind, moves: &[f32]| {
@@ -589,20 +575,28 @@ mod tests {
     }
 
     #[test]
+    fn a_share_is_missing_until_it_answers_again() {
+        // SAFETY: as above.
+        let h = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap();
+        let mut p = Panel::new(h, Render::Software).unwrap();
+        let folder = |path: &str| crate::config::PinnedFolder { path: path.into(), name: None };
+        let info = ("n".to_string(), true);
+        p.set_model(PanelModel { folders: vec![folder(r"\\server\share"), folder(r"C:\Windows")], folder_info: vec![info.clone(), info.clone()], ..Default::default() });
+        let found = |p: &Panel| p.model.folder_info.iter().map(|i| i.1).collect::<Vec<_>>();
+        p.doubt_network();
+        assert_eq!(found(&p), [false, true]);
+        p.set_folder_info(&[(r"\\server\share".into(), info)].into());
+        assert_eq!(found(&p), [true, true]);
+    }
+
+    #[test]
     fn a_new_model_keeps_the_selected_result() {
         // SAFETY: as above.
         let h = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap();
         let mut p = Panel::new(h, Render::Software).unwrap();
         let model = |names: &[&str]| PanelModel {
-            pinned: Vec::new(),
-            frequent: Vec::new(),
-            folders: Vec::new(),
-            folder_info: Vec::new(),
             index: Index::new(names.iter().map(|n| Entry { name: n.to_string(), keywords: Vec::new(), kind: EntryKind::App, id: n.to_string(), freq: 0.0 }).collect()),
-            launches: HashMap::new(),
-            descs: HashMap::new(),
-            browser: None,
-            editor: None,
+            ..Default::default()
         };
         // Visible only for the key: without a place on the screen a visible panel does not lay out.
         let press = |p: &mut Panel, k: VIRTUAL_KEY| {

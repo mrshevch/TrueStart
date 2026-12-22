@@ -10,7 +10,7 @@ use windows::Win32::Security::{GetSidSubAuthority, GetTokenInformation, TOKEN_MA
 use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::SystemServices::SECURITY_MANDATORY_MEDIUM_RID;
 use windows::Win32::System::Threading::{
-    CreateMutexW, GetCurrentThread, INFINITE, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, SetThreadPriority,
+    CreateMutexW, GetCurrentThread, GetCurrentThreadId, INFINITE, OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE, SetThreadPriority,
     THREAD_PRIORITY_HIGHEST, WaitForSingleObject,
 };
 use windows::Win32::UI::Accessibility::{HWINEVENTHOOK, SetWinEventHook};
@@ -30,7 +30,11 @@ const MAX_RECTS: usize = 8;
 static UI_HWND: AtomicIsize = AtomicIsize::new(0);
 /// This process is the elevated helper (`--keys`), not the menu.
 static HELPER: AtomicBool = AtomicBool::new(false);
-static BTN_DOWN_SWALLOWED: AtomicBool = AtomicBool::new(false);
+/// The left press that was swallowed, whose release must be too: on a Start button (true) or the second half of a double-click.
+static PRESS: Mutex<Option<bool>> = Mutex::new(None);
+/// The hook thread, and where its mouse hook last saw the pointer.
+static HOOK_THREAD: AtomicU32 = AtomicU32::new(0);
+static SEEN: [AtomicI32; 2] = [const { AtomicI32::new(0) }; 2];
 // Tray HWND that owns each rect: the hook swallows only when the click really lands on that window.
 static RECT_HWND: [AtomicIsize; MAX_RECTS] = [const { AtomicIsize::new(0) }; MAX_RECTS];
 static RECT_N: AtomicUsize = AtomicUsize::new(0);
@@ -44,10 +48,9 @@ static PANEL_RECT: [AtomicI32; 4] = [const { AtomicI32::new(0) }; 4];
 // One of our popup menus is open: its clicks lie outside the panel rect but must not close it.
 static POPUP_OPEN: AtomicBool = AtomicBool::new(false);
 // The last real left press (ms, x, y). SECOND_CLICK: it chose something and closed the menu, so a second press right after it
-// is the rest of a double-click. SECOND_DOWN: that press was swallowed, its release must be too.
+// is the rest of a double-click.
 static LAST_DOWN: (AtomicU32, AtomicI32, AtomicI32) = (AtomicU32::new(0), AtomicI32::new(0), AtomicI32::new(0));
 static SECOND_CLICK: AtomicBool = AtomicBool::new(false);
-static SECOND_DOWN: AtomicBool = AtomicBool::new(false);
 // For `on_foreground`: when the hooks last saw a real key or mouse button (ms of GetTickCount; our own injected keys follow
 // every tap), the taskbar that is in front or 0, when the panel was last hidden.
 static INPUT_AT: AtomicU32 = AtomicU32::new(0);
@@ -108,9 +111,43 @@ fn is_second_click(first: (u32, i32, i32), second: (u32, i32, i32), limit_ms: u3
     second.0.wrapping_sub(first.0) <= limit_ms && (second.1 - first.1).abs() <= 16 && (second.2 - first.2).abs() <= 16
 }
 
+/// A real left press (`down`) or release: swallow it, and toggle the menu? `start`: it is on a Start button of ours.
+fn on_left(press: &mut Option<bool>, down: bool, second: bool, start: bool) -> (bool, bool) {
+    if down {
+        *press = (second || start).then_some(!second);
+        return (press.is_some(), false);
+    }
+    // Swallowed exactly if its press was.
+    press.take().map_or((false, false), |on_start| (true, on_start && start))
+}
+
+fn pointer() -> (i32, i32) {
+    let mut p = POINT::default();
+    // SAFETY: valid out pointer.
+    let _ = unsafe { GetCursorPos(&mut p) };
+    (p.x, p.y)
+}
+
+/// Has the pointer moved without the mouse hook? Then: is an administrator window in front, which hides the mouse from it?
+pub fn mouse_lost() -> Option<bool> {
+    missed((SEEN[0].load(Relaxed), SEEN[1].load(Relaxed)), pointer()).then(elevated_in_front)
+}
+
+/// The hook sees each place one event late, hence the distance.
+fn missed(seen: (i32, i32), now: (i32, i32)) -> bool {
+    (now.0 - seen.0).abs().max((now.1 - seen.1).abs()) > 50
+}
+
+/// Installs the mouse hook again: Windows removes a slow one without a word.
+pub fn renew_mouse() {
+    // SAFETY: posting to our own thread.
+    let _ = unsafe { PostThreadMessageW(HOOK_THREAD.load(Relaxed), WM_APP, WPARAM(0), LPARAM(0)) };
+}
+
 pub fn reset_winkey() {
-    BTN_DOWN_SWALLOWED.store(false, Relaxed);
-    SECOND_DOWN.store(false, Relaxed);
+    if let Ok(mut p) = PRESS.lock() {
+        *p = None;
+    }
     if let Ok(mut g) = WK.lock()
         && let Some(w) = g.as_mut()
     {
@@ -206,13 +243,17 @@ fn elevated_in_front() -> bool {
     }
 }
 
+/// The running menu's window, unless the system Start is in use.
+fn active_menu() -> Option<HWND> {
+    // SAFETY: plain window queries.
+    unsafe { FindWindowW(w!("TrueStart.Panel"), None).ok().filter(|&h| GetPropW(h, AWAY_PROP).is_invalid()) }
+}
+
 fn helper_toggle() {
-    // SAFETY: plain window calls; without a running menu the system Start opens as usual.
+    // Without a running menu the system Start opens as usual.
+    let Some(panel) = active_menu() else { return };
+    // SAFETY: plain window calls.
     unsafe {
-        let Ok(panel) = FindWindowW(w!("TrueStart.Panel"), None) else { return };
-        if !GetPropW(panel, AWAY_PROP).is_invalid() {
-            return;
-        }
         send_mask();
         // Our injected key gave us the foreground right: hand it on, or the menu would open behind.
         let mut pid = 0;
@@ -281,13 +322,36 @@ fn hits_start(x: i32, y: i32) -> Option<usize> {
         let tray = HWND(RECT_HWND[i].load(Relaxed) as *mut _);
         let [left, top, right, bottom] = RECTS[i].each_ref().map(|v| v.load(Relaxed));
         let r = live_start_rect(tray).unwrap_or(Rect { left, top, right, bottom });
-        // `<=` on the right: Explorer's window ends 1 px before the button (seen at 200%).
-        if !(x >= r.left && x <= r.right && y >= r.top && y < r.bottom) {
-            return false;
-        }
-        // SAFETY: plain hit-test calls, no blocking.
-        unsafe { IsWindow(Some(tray)).as_bool() && GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) == tray }
+        // SAFETY: plain query.
+        on_button(r, x, y) && unsafe { IsWindow(Some(tray)) }.as_bool() && root_at(x, y) == tray
     })
+}
+
+fn on_button(r: Rect, x: i32, y: i32) -> bool {
+    // `<=` on the right: Explorer's window ends 1 px before the button (seen at 200%).
+    x >= r.left && x <= r.right && y >= r.top && y < r.bottom
+}
+
+fn root_at(x: i32, y: i32) -> HWND {
+    // SAFETY: plain hit-test calls, no blocking.
+    unsafe { GetAncestor(WindowFromPoint(POINT { x, y }), GA_ROOT) }
+}
+
+fn class_of(h: HWND) -> String {
+    let mut buf = [0u16; 64];
+    // SAFETY: a bounded buffer.
+    let n = unsafe { GetClassNameW(h, &mut buf) } as usize;
+    String::from_utf16_lossy(&buf[..n])
+}
+
+fn is_tray(h: HWND) -> bool {
+    matches!(class_of(h).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd")
+}
+
+/// The helper's `hits_start`: it tracks no taskbars. A press counts only where the menu's own hook is blind.
+fn helper_hits_start(x: i32, y: i32, down: bool) -> bool {
+    let tray = root_at(x, y);
+    is_tray(tray) && live_start_rect(tray).is_some_and(|r| on_button(r, x, y)) && (!down || active_menu().is_some() && elevated_in_front())
 }
 
 /// Is (x, y) inside a taskbar we track?
@@ -302,6 +366,10 @@ fn over_tray(x: i32, y: i32) -> bool {
 unsafe extern "system" fn ms_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code == HC_ACTION as i32 {
         let msg = wp.0 as u32;
+        // The place before this event: a move's own point can lie outside the screen.
+        let (x, y) = pointer();
+        SEEN[0].store(x, Relaxed);
+        SEEN[1].store(y, Relaxed);
         if msg == WM_MOUSEMOVE {
             // SAFETY: for WH_MOUSE_LL with HC_ACTION, lp points at an MSLLHOOKSTRUCT.
             let m = unsafe { &*(lp.0 as *const MSLLHOOKSTRUCT) };
@@ -331,30 +399,26 @@ unsafe extern "system" fn ms_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
         if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) && !away() {
             // SAFETY: for WH_MOUSE_LL with HC_ACTION, lp points at an MSLLHOOKSTRUCT.
             let m = unsafe { &*(lp.0 as *const MSLLHOOKSTRUCT) };
-            // Injected buttons are never swallowed and never touch the swallow flag.
-            let injected = m.flags & LLMHF_INJECTED != 0;
-            if !injected {
-                if msg == WM_LBUTTONDOWN {
+            // Injected buttons are never swallowed and never touch the press.
+            if m.flags & LLMHF_INJECTED == 0 {
+                let (down, helper) = (msg == WM_LBUTTONDOWN, HELPER.load(Relaxed));
+                let second = down && {
                     let first = (LAST_DOWN.0.swap(m.time, Relaxed), LAST_DOWN.1.swap(m.pt.x, Relaxed), LAST_DOWN.2.swap(m.pt.y, Relaxed));
                     // SAFETY: plain query.
-                    let second = SECOND_CLICK.swap(false, Relaxed) && is_second_click(first, (m.time, m.pt.x, m.pt.y), unsafe { GetDoubleClickTime() });
-                    SECOND_DOWN.store(second, Relaxed);
-                    if second {
-                        return LRESULT(1);
-                    }
-                    if hits_start(m.pt.x, m.pt.y).is_some() {
-                        BTN_DOWN_SWALLOWED.store(true, Relaxed);
-                        return LRESULT(1);
-                    }
-                } else if SECOND_DOWN.swap(false, Relaxed) {
-                    return LRESULT(1);
-                } else if BTN_DOWN_SWALLOWED.swap(false, Relaxed) {
-                    // We swallowed the real down, so the real up goes too.
-                    if let Some(i) = hits_start(m.pt.x, m.pt.y) {
-                        // As for the Win key: the swallowed click gives no foreground right, our own input does.
-                        send_mask();
-                        post(WM_APP_TOGGLE, 1, i);
-                    }
+                    SECOND_CLICK.swap(false, Relaxed) && is_second_click(first, (m.time, m.pt.x, m.pt.y), unsafe { GetDoubleClickTime() })
+                };
+                let hit = if helper { None } else { hits_start(m.pt.x, m.pt.y) };
+                let start = hit.is_some() || helper && helper_hits_start(m.pt.x, m.pt.y, down);
+                // The guard is a temporary: it is dropped before SendInput can re-enter this hook.
+                let (swallow, toggle) = PRESS.lock().map_or((false, false), |mut p| on_left(&mut p, down, second, start));
+                if toggle && helper {
+                    helper_toggle();
+                } else if toggle {
+                    // As for the Win key: the swallowed click gives no foreground right, our own input does.
+                    send_mask();
+                    post(WM_APP_TOGGLE, 1, hit.unwrap_or(0));
+                }
+                if swallow {
                     return LRESULT(1);
                 }
             }
@@ -368,9 +432,11 @@ fn hook_thread(ready: std::sync::mpsc::Sender<Result<()>>) {
     // SAFETY: standard hook install and message loop on this thread; the loop never ends, the OS removes the hooks at process exit.
     unsafe {
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
-        let hooks = GetModuleHandleW(None).map(|h| HINSTANCE(h.0)).and_then(|hi| {
-            let kb = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_proc), Some(hi), 0)?;
-            match SetWindowsHookExW(WH_MOUSE_LL, Some(ms_proc), Some(hi), 0) {
+        HOOK_THREAD.store(GetCurrentThreadId(), Relaxed);
+        let set_mouse = || SetWindowsHookExW(WH_MOUSE_LL, Some(ms_proc), Some(GetModuleHandleW(None)?.into()), 0);
+        let hooks = GetModuleHandleW(None).and_then(|hi| {
+            let kb = SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_proc), Some(hi.into()), 0)?;
+            match set_mouse() {
                 Ok(ms) => Ok((kb, ms)),
                 Err(e) => {
                     let _ = UnhookWindowsHookEx(kb);
@@ -378,7 +444,7 @@ fn hook_thread(ready: std::sync::mpsc::Sender<Result<()>>) {
                 }
             }
         });
-        let (kb, ms) = match hooks {
+        let (kb, mut ms) = match hooks {
             Ok(h) => h,
             Err(e) => {
                 let _ = ready.send(Err(e));
@@ -389,6 +455,9 @@ fn hook_thread(ready: std::sync::mpsc::Sender<Result<()>>) {
         // Hooks are removed by the OS when the process exits; GetMessageW only ends on WM_QUIT.
         let mut msg = MSG::default();
         while GetMessageW(&mut msg, None, 0, 0).0 > 0 {
+            if msg.hwnd.is_invalid() && msg.message == WM_APP && let Ok(new) = set_mouse() {
+                let _ = UnhookWindowsHookEx(std::mem::replace(&mut ms, new));
+            }
             let _ = TranslateMessage(&msg);
             DispatchMessageW(&msg);
         }
@@ -415,14 +484,9 @@ pub unsafe extern "system" fn on_foreground(_: HWINEVENTHOOK, _: u32, h: HWND, _
     if away() {
         return;
     }
-    let mut buf = [0u16; 64];
-    // SAFETY: plain queries, a bounded buffer.
-    let (root, n, now) = unsafe {
-        let root = GetAncestor(h, GA_ROOT);
-        (root, GetClassNameW(root, &mut buf) as usize, GetTickCount())
-    };
-    let class = String::from_utf16_lossy(&buf[..n]);
-    if class == "Shell_TrayWnd" || class == "Shell_SecondaryTrayWnd" {
+    // SAFETY: plain queries.
+    let (root, now) = unsafe { (GetAncestor(h, GA_ROOT), GetTickCount()) };
+    if is_tray(root) {
         TRAY.store(root.0 as isize, Relaxed);
         return;
     }
@@ -470,9 +534,9 @@ fn end_with_menu() {
     std::process::exit(0);
 }
 
-/// The helper's whole life: the keyboard hook and a message loop until the menu ends or the installer closes its window.
+/// The helper's whole life: the keyboard and mouse hooks and a message loop until the menu ends or the installer closes its window.
 pub fn run_keys() -> Result<()> {
-    // SAFETY: standard registrations on this thread; the OS removes the hook at process exit.
+    // SAFETY: standard registrations on this thread; the OS removes the hooks at process exit.
     unsafe {
         let _single = CreateMutexW(None, false, w!("Local\\TrueStart.Keys"))?;
         if GetLastError() == ERROR_ALREADY_EXISTS {
@@ -492,6 +556,7 @@ pub fn run_keys() -> Result<()> {
         CreateWindowExW(WINDOW_EX_STYLE(0), w!("TrueStart.Keys"), None, WS_POPUP, 0, 0, 0, 0, None, None, Some(hinst), None)?;
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
         SetWindowsHookExW(WH_KEYBOARD_LL, Some(kb_proc), Some(hinst), 0)?;
+        SetWindowsHookExW(WH_MOUSE_LL, Some(ms_proc), Some(hinst), 0)?;
         // Locking the PC or Ctrl+Alt+Del can hide a key-up from us.
         SetWinEventHook(EVENT_SYSTEM_DESKTOPSWITCH, EVENT_SYSTEM_DESKTOPSWITCH, None, Some(on_desktop_switch), 0, 0, WINEVENT_OUTOFCONTEXT);
         let mut msg = MSG::default();
@@ -517,6 +582,9 @@ pub fn start(ui: HWND) -> Result<()> {
     UI_HWND.store(ui.0 as isize, Relaxed);
     // stage2 = false: Win+S/Q interception is off.
     *WK.lock().expect("WK not poisoned") = Some(WinKey::new(false));
+    let (x, y) = pointer();
+    SEEN[0].store(x, Relaxed);
+    SEEN[1].store(y, Relaxed);
     let (tx, rx) = std::sync::mpsc::channel();
     std::thread::spawn(move || hook_thread(tx));
     rx.recv().expect("hook thread reports")
@@ -541,6 +609,30 @@ mod tests {
         assert!(is_second_click(first, (99, 55, 45), 500)); // the tick count wrapped
         assert!(!is_second_click(first, (600, 50, 50), 500));
         assert!(!is_second_click(first, (99, 50, 90), 500));
+    }
+
+    #[test]
+    fn a_deaf_mouse_hook_is_noticed() {
+        assert!(!missed((10, 2150), (0, 2159)));
+        assert!(missed((900, 500), (10, 2150)));
+        assert!(missed((0, 0), (0, -51)));
+    }
+
+    #[test]
+    fn a_swallowed_press_takes_its_release_along() {
+        // (down, second half of a double-click, on Start) -> (swallow, toggle)
+        for (first, then, want) in [
+            ((true, false, true), (false, false, true), (true, true)),
+            ((true, false, true), (false, false, false), (true, false)), // released elsewhere
+            ((true, false, false), (false, false, true), (false, false)), // pressed elsewhere
+            ((true, true, true), (false, false, true), (true, false)),
+        ] {
+            let mut press = None;
+            let step = |p: &mut _, (d, second, start)| on_left(p, d, second, start);
+            assert_eq!(step(&mut press, first).0, want.0, "{first:?}");
+            assert_eq!(step(&mut press, then), want, "{first:?}");
+            assert_eq!(step(&mut press, then), (false, false), "one release for one press");
+        }
     }
 
     #[test]

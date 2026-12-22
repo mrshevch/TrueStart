@@ -2,10 +2,11 @@
 
 use std::ffi::OsStr;
 use std::os::windows::ffi::OsStrExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use windows::Win32::Foundation::{HGLOBAL, HWND, LPARAM, WPARAM};
-use windows::Win32::System::Com::CoTaskMemFree;
+use windows::Win32::Storage::FileSystem::GetDriveTypeW;
+use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree, CoUninitialize};
 use windows::Win32::System::DataExchange::{CloseClipboard, GetClipboardData, OpenClipboard};
 use windows::Win32::System::Memory::{GlobalLock, GlobalSize, GlobalUnlock};
 use windows::Win32::System::Ole::CF_UNICODETEXT;
@@ -79,6 +80,27 @@ pub fn post_box<T>(to: HWND, msg: u32, v: T) -> Result<(), T> {
 pub fn known_folder(id: &GUID) -> Option<PathBuf> {
     // SAFETY: plain shell call; result freed in pwstr_to_string.
     unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok() }.map(|p| PathBuf::from(pwstr_to_string(p)))
+}
+
+/// Runs `f` on a new thread with COM.
+pub fn com_thread(f: impl FnOnce() + Send + 'static) {
+    std::thread::spawn(|| {
+        // SAFETY: balanced below; `f` has released its interfaces by then.
+        let com = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+        f();
+        if com {
+            // SAFETY: this thread initialised COM.
+            unsafe { CoUninitialize() };
+        }
+    });
+}
+
+/// A share or a mapped drive: it can take 20 s to say that it is gone.
+pub fn is_network(path: &Path) -> bool {
+    const DRIVE_REMOTE: u32 = 4;
+    let p = path.to_string_lossy();
+    // SAFETY: the string outlives the call, which asks Windows and not the drive.
+    p.starts_with(r"\\") || p.get(..3).is_some_and(|root| unsafe { GetDriveTypeW(PCWSTR(wide(root).as_ptr())) } == DRIVE_REMOTE)
 }
 
 #[cfg(test)]

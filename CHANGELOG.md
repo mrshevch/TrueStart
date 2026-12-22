@@ -33,6 +33,12 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 
 ### Fixed
 
+- A click on the Start button opens TrueStart also while an administrator window, such as Task Manager, is in front.
+- If Windows drops the mouse hook, it is installed again when the menu opens, and `mouse-hook.log` beside the settings notes it.
+- A folder on a network that is gone no longer freezes the menu. Network folders say "(not found)" for a moment at each opening.
+- A Store app that was installed right after another was removed appears in the list.
+- One launch no longer lifts a program that you stopped using long ago to the top of the recent ones. Version 0.1.1 cannot read
+  settings saved by this version: it puts them aside and starts afresh.
 - A shortcut whose program is gone no longer freezes the menu while the Windows error box is open.
 - Pressing on one row and releasing on another no longer starts the second one.
 - The second click of a double-click no longer lands in the window under the menu.
