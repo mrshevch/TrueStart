@@ -1,6 +1,8 @@
 // Compiled by build.rs, which passes the version from Cargo.toml. No FileDescription on purpose: Task Manager would show
 // it for the menu and for its copy truestart-helper.exe alike; without it, it shows their file names.
 1 ICON "assets/truestart.ico"
+2 ICON "assets/tray.ico"
+3 ICON "assets/tray-away.ico"
 
 1 VERSIONINFO
 FILEVERSION MAJOR,MINOR,PATCH,0

@@ -11,6 +11,7 @@ Keys and mouse of the whole desktop.
   whole keyboard has lagged first.
 - Only a lone Win press and Ctrl+Esc are ours. Every other shortcut must pass; add a test in `winkey.rs` for each change.
 - A swallowed press needs its release swallowed too, and the other way round, or a key or button stays stuck.
+- While the system Start is in use (`away`) everything passes; the helper reads that from a property of the menu's window.
 - Injected input is ignored, our own included. So no script can test this folder: use
   [manual-checks.md](../../docs/manual-checks.md).
 - The `stage2` branch of `winkey.rs` waits for the blocking of Search. Do not delete it and do not wire it up.

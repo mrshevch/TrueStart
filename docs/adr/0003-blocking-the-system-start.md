@@ -30,7 +30,8 @@ clipboard history, so it cannot be disabled as a whole.
   config.toml: the block is per PC, the config is per user, and a running menu would overwrite the change.
 - `--uninstall` lifts the block first. If that fails and the marker is there, it stops, so that nobody is left without any
   Start menu. Without the marker TrueStart never blocked anything, and a PC whose package query fails can still uninstall.
-- While Start is blocked, the power menu offers "Вернуть стандартный Пуск".
+- While Start is blocked, the power menu offers "Вернуть стандартный Пуск". (Replaced by the tray icon,
+  [ADR 0006](0006-stepping-aside.md).)
 - Win+S and Win+Q stay with Windows as long as Search runs.
 
 ## Checked (Windows 11 26100.4652, Atlas build)

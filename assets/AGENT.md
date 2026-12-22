@@ -3,6 +3,7 @@
 | File | Used by |
 |---|---|
 | `truestart.ico` | `truestart.rc` (the program), `installer/truestart.iss` |
+| `tray.ico`, `tray-away.ico` | `truestart.rc`: the tray icon, green and grey. The same mark simplified for 16 to 48 px |
 | `logo.svg` | Both READMEs, the site |
 | `screenshots/` | Both READMEs, the site |
 

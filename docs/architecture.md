@@ -17,7 +17,8 @@ screen are in [manual-checks.md](manual-checks.md). Keep this file true when the
 ## Processes and threads
 
 `truestart.exe` is the menu. `truestart-helper.exe` is a copy of it, started with `--keys` and administrator rights; it only
-watches the Win key while an administrator window is in front ([ADR 0002](adr/0002-win-key-over-elevated-windows.md)).
+watches the Win key while an administrator window is in front ([ADR 0002](adr/0002-win-key-over-elevated-windows.md)). It
+ends when the menu ends.
 
 The menu has three threads:
 
@@ -42,8 +43,8 @@ One menu runs per session, held by a mutex. A second start with `--show`, `--pin
 | `search/` | Index and matching, the table of Windows settings pages |
 | `input/` | The hooks around a pure Win-key state machine |
 | `taskbar/` | Where the Start buttons are, where the menu opens |
-| `system/` | Launching, power, install, Explorer entries, blocking the system Start |
-| `ui/` | The panel, its layout, popup menus, icons, texts |
+| `system/` | Launching, power, install, Explorer entries, blocking the system Start, stepping aside for it |
+| `ui/` | The panel, its layout, popup menus, the tray icon, icons, texts |
 
 Dependencies: `windows`, `windows-core`, `serde`, `toml`.
 
@@ -68,6 +69,16 @@ A finger tap on the button reaches no hook. It shows in the foreground window: t
 system Start or of Search, with no real key or mouse button in the last second. The menu then opens; if the same tap has just
 closed it, only that system window is closed. Known limit: a tap on the taskbar's search box looks the same and opens
 TrueStart too.
+
+## Tray icon
+
+Both mouse buttons open the same two items: "Switch to the Windows Start menu" or, while that is in use, "Return to
+TrueStart"; and "Exit". The icon is grey while the system Start is in use. It is added again when a new taskbar appears.
+
+Switching keeps the menu running, but its hooks let everything pass. Both choices hold until the next sign-in, also after a
+crash; a start by hand ends an exit, an install or a new block ends both
+([ADR 0006](adr/0006-stepping-aside.md)). Where the system Start is blocked, a switch or an exit lifts the block first and
+the return puts it back, unless somebody else is signed in. UAC asks each time; without a yes nothing changes.
 
 ## Panel
 
@@ -146,7 +157,7 @@ elevated half and the Explorer entry follow that administrator's language.
 
 - The program lives in `Program Files\TrueStart`, where only administrators can replace it. Two scheduled tasks for the
   group Users start the menu and the helper at sign-in, for everybody ([ADR 0004](adr/0004-install-for-all-users.md)).
-- A trigger every minute brings a crashed menu back. While one runs, the new copy finds the mutex and exits at once, silently.
+- A trigger every minute brings a crashed menu back, but not after "Exit": it starts the menu with `--auto`. While one runs, the new copy finds the mutex and exits at once, silently.
 - A file still in use is renamed to `*.old` and deleted at the next start of Windows.
 - `installer/truestart.iss` only wraps `--install`, `--block-system-start` and `--uninstall` and adds the entry in Windows
   Settings ([ADR 0005](adr/0005-public-release.md)). If the program reports an error, the setup or the uninstaller stops.

@@ -5,6 +5,7 @@
 | `panel/` | The panel's window ([guide](panel/AGENT.md)) |
 | `layout.rs` | Pure: the rows, their places, keyboard navigation |
 | `menus.rs` | Native popup menus and cascades |
+| `tray.rs` | The tray icon and its menu; the switch runs on its own thread, because UAC waits |
 | `icons.rs` | Icons: a cache on the UI thread, one worker that extracts |
 | `searchbox.rs` | Pure: the text of the search field |
 | `strings.rs` | Every text, Russian and English |

@@ -29,6 +29,12 @@ pub const WM_APP_RENDER: u32 = WM_APP + 8;
 /// wParam = `Language` discriminant chosen in the footer menu; the app saves it and applies it.
 pub const WM_APP_LANGUAGE: u32 = WM_APP + 11;
 
+/// From the tray icon (`tray::on_message`).
+pub const WM_APP_TRAY: u32 = WM_APP + 12;
+
+/// The saved `away::Mode` changed: the app takes it over.
+pub const WM_APP_MODE: u32 = WM_APP + 13;
+
 /// lParam = `Box<(Option<Handler>, Option<Handler>)>`: the default browser and editor, from a worker.
 pub const WM_APP_DEFAULTS: u32 = WM_APP + 9;
 

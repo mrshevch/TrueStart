@@ -1,7 +1,5 @@
 //! What a row does: launching, cascades, context menus and the power menu.
 
-use std::sync::atomic::Ordering::Relaxed;
-
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoUninitialize};
@@ -16,7 +14,7 @@ use crate::input::hooks;
 use crate::messages::{WM_APP_LANGUAGE, WM_APP_LAUNCHED, WM_APP_PIN, WM_APP_RENDER};
 use crate::search::EntryKind;
 use crate::system::actions::{self, Power};
-use crate::system::{running, stage2};
+use crate::system::running;
 use crate::ui::layout::{Place, RowKind};
 use crate::ui::menus::{self, CascadeRoot, ContextAction, ContextTarget, Picked};
 use crate::ui::strings as s;
@@ -280,23 +278,12 @@ impl Panel {
 
     fn power_menu(&mut self, row: usize) {
         let powers = [(Power::Shutdown, s::SHUT_DOWN.get()), (Power::Restart, s::RESTART.get()), (Power::SignOut, s::SIGN_OUT.get())];
-        let mut items = powers.map(|(_, label)| (label, true)).to_vec();
-        if stage2::BLOCKED.load(Relaxed) {
-            items.push((s::RESTORE_START.get(), true));
-        }
         let r = self.rows[row];
         let mut pt = POINT { x: (r.x + r.w) as i32, y: r.y as i32 };
         // SAFETY: valid point, our own window.
         let _ = unsafe { ClientToScreen(self.hwnd, &mut pt) };
-        let Some(n) = self.popup(&items, TPM_RIGHTALIGN | TPM_BOTTOMALIGN, pt) else { return };
-        match powers.get(n) {
-            Some((p, _)) => self.power(*p),
-            // Its own process: it waits for UAC and shows the result itself.
-            None => {
-                let r = std::env::current_exe().and_then(|exe| std::process::Command::new(exe).arg("--restore-system-start").spawn());
-                self.done("restore Start", r.map(drop).map_err(Into::into));
-            }
-        }
+        let Some(n) = self.popup(&powers.map(|(_, label)| (label, true)), TPM_RIGHTALIGN | TPM_BOTTOMALIGN, pt) else { return };
+        self.power(powers[n].0);
     }
 
     fn bin_menu(&mut self, at: POINT) {
