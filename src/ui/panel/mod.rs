@@ -67,6 +67,16 @@ struct Hit {
     id: String,
 }
 
+/// A pinned program under the pressed left button. While it moves, the model already holds the new order.
+#[derive(Clone, Copy)]
+struct Drag {
+    from: usize,
+    to: usize,
+    press_y: f32,
+    /// Where its row is drawn; None until the pointer has gone far enough.
+    top: Option<f32>,
+}
+
 pub struct Panel {
     hwnd: HWND,
     render: Render,
@@ -92,6 +102,9 @@ pub struct Panel {
     hot: Option<usize>,
     /// The row under the last left press; a click counts only if it is released there.
     pressed: Option<usize>,
+    drag: Option<Drag>,
+    /// This press of Esc ended a drag: its repeats must not close the menu.
+    esc_spent: bool,
     accent: D2D1_COLOR_F,
     visible: bool,
     tracking_leave: bool,
@@ -234,6 +247,8 @@ impl Panel {
             at: None,
             hot: None,
             pressed: None,
+            drag: None,
+            esc_spent: false,
             accent: accent(),
             visible: false,
             tracking_leave: false,
@@ -268,6 +283,7 @@ impl Panel {
     }
 
     pub fn set_model(&mut self, m: PanelModel) {
+        self.end_drag(false);
         // The selected result by its id: the new model may put it on another row.
         let (explorer, id) = match self.hot.map(|i| self.rows[i].kind) {
             Some(RowKind::Explorer) => (true, None),
@@ -360,6 +376,7 @@ impl Panel {
     /// Rows and size for the current model, DPI and height cap. Rows that overflow their band are
     /// dropped. shortcut: no scrolling of the middle band; only a very long pin list overflows (frequent rows go first).
     fn relayout(&mut self) {
+        self.end_drag(false);
         self.pressed = None;
         let c = Counts { pinned_programs: self.model.pinned.len(), frequent: self.model.frequent.len(), pinned_folders: self.model.folders.len(), browser: self.model.browser.is_some(), editor: self.model.editor.is_some(), screenshot: self.model.launches.contains_key(SNIPPING_ID) };
         let (w, h, mut rows) = layout::layout(&c, self.scale(), self.menu_h);

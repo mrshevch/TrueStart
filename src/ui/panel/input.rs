@@ -8,17 +8,25 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::draw::accent;
-use super::{CARET_TIMER, CASCADE_TIMER, Panel, TRIM_TIMER};
-use crate::ui::layout::{self, Nav};
+use super::{CARET_TIMER, CASCADE_TIMER, Drag, Panel, TRIM_TIMER};
+use crate::messages::WM_APP_PLACE;
+use crate::ui::layout::{self, Nav, RowKind};
 use crate::ui::menus::menu_delay;
-use crate::win::clipboard_text;
+use crate::win::{clipboard_text, post_box};
 
 /// What Ctrl+V sends as WM_CHAR, on any keyboard layout.
 const CTRL_V: u16 = 0x16;
+/// The left button is down (wParam of the mouse messages); its constant would need another feature of `windows`.
+const MK_LBUTTON: usize = 1;
+/// A drag starts after this way up or down (px at 96 DPI): twice Windows' own 4 px, or a trembling click would start nothing.
+const DRAG_START: f32 = 8.0;
 
 impl Panel {
     pub fn wndproc(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         let xy = || ((lp.0 & 0xFFFF) as i16 as f32, ((lp.0 >> 16) & 0xFFFF) as i16 as f32);
+        if self.moving() && (matches!(msg, WM_CHAR | WM_CONTEXTMENU) || msg == WM_KEYDOWN && wp.0 != VK_ESCAPE.0 as usize) {
+            return Some(LRESULT(0));
+        }
         match msg {
             WM_ERASEBKGND => return Some(LRESULT(1)),
             WM_PAINT => {
@@ -41,6 +49,15 @@ impl Panel {
                 // SAFETY: valid point, our own window.
                 let _ = unsafe { ClientToScreen(self.hwnd, &mut sp) };
                 if self.last_mouse.replace((sp.x, sp.y)) == Some((sp.x, sp.y)) {
+                    return Some(LRESULT(0));
+                }
+                if wp.0 & MK_LBUTTON == 0 {
+                    // The release went elsewhere, for example to the UAC desktop.
+                    if self.end_drag(false) {
+                        self.paint();
+                    }
+                } else if self.drag_to(y) {
+                    self.paint();
                     return Some(LRESULT(0));
                 }
                 let hit = layout::hit(&self.rows, x, y);
@@ -106,13 +123,31 @@ impl Panel {
             }
             WM_LBUTTONDOWN => {
                 let (x, y) = xy();
+                self.end_drag(false);
                 self.pressed = layout::hit(&self.rows, x, y);
+                if let Some(RowKind::PinnedProgram(p)) = self.pressed.map(|i| self.rows[i].kind)
+                    && self.pin_tops().len() > 1
+                {
+                    self.drag = Some(Drag { from: p, to: p, press_y: y, top: None });
+                    // SAFETY: our own window; `end_drag` releases it.
+                    unsafe { SetCapture(self.hwnd) };
+                }
             }
             WM_LBUTTONUP => {
                 let (x, y) = xy();
+                self.drag_to(y);
+                if self.end_drag(true) {
+                    self.paint();
+                    return Some(LRESULT(0));
+                }
                 let pressed = self.pressed.take();
                 if let Some(i) = layout::hit(&self.rows, x, y).filter(|&i| pressed == Some(i)) {
                     self.activate(i);
+                }
+            }
+            WM_CAPTURECHANGED => {
+                if self.end_drag(false) {
+                    self.paint();
                 }
             }
             WM_CHAR if self.visible => {
@@ -123,7 +158,13 @@ impl Panel {
             WM_KEYDOWN if self.visible => {
                 let nav = match VIRTUAL_KEY(wp.0 as u16) {
                     VK_ESCAPE => {
-                        if self.search.text().is_empty() {
+                        let repeat = lp.0 & (1 << 30) != 0;
+                        self.esc_spent &= repeat;
+                        if self.end_drag(false) {
+                            self.esc_spent = true;
+                            self.paint();
+                        } else if self.esc_spent {
+                        } else if self.search.text().is_empty() {
                             self.hide();
                         } else {
                             self.search.clear();
@@ -186,6 +227,55 @@ impl Panel {
             _ => return None,
         }
         Some(LRESULT(0))
+    }
+
+    fn moving(&self) -> bool {
+        self.drag.is_some_and(|d| d.top.is_some())
+    }
+
+    /// Tops of the pinned programs' rows.
+    fn pin_tops(&self) -> Vec<f32> {
+        self.rows.iter().filter(|r| matches!(r.kind, RowKind::PinnedProgram(_))).map(|r| r.y).collect()
+    }
+
+    /// Takes the grabbed program along to the pointer's height; false while the press may still be a click.
+    fn drag_to(&mut self, y: f32) -> bool {
+        let Some(mut d) = self.drag else { return false };
+        // SAFETY: plain query.
+        let start = (DRAG_START * self.scale()).max(unsafe { GetSystemMetrics(SM_CYDRAG) } as f32);
+        if d.top.is_none() && (y - d.press_y).abs() < start {
+            return false;
+        }
+        let tops = self.pin_tops();
+        let top = (tops[d.from] + y - d.press_y).clamp(tops[0], tops[tops.len() - 1]);
+        // The place its middle is over.
+        let to = tops.iter().rposition(|t| top + (tops[1] - tops[0]) / 2.0 >= *t).unwrap_or(0);
+        let p = self.model.pinned.remove(d.to);
+        self.model.pinned.insert(to, p);
+        (d.to, d.top) = (to, Some(top));
+        self.drag = Some(d);
+        self.hot = self.rows.iter().position(|r| r.kind == RowKind::PinnedProgram(to));
+        true
+    }
+
+    /// Lets go of the grabbed program: `keep` saves its new place, else the old order comes back. True if it was moving.
+    pub(super) fn end_drag(&mut self, keep: bool) -> bool {
+        let Some(d) = self.drag.take() else { return false };
+        // SAFETY: plain call; the capture is ours since the press.
+        let _ = unsafe { ReleaseCapture() };
+        if d.top.is_none() {
+            return false;
+        }
+        self.pressed = None;
+        // The next move marks the row under the pointer, and starts its cascade timer.
+        self.hot = None;
+        if keep && d.to != d.from {
+            let _ = post_box(self.hwnd, WM_APP_PLACE, (self.model.pinned[d.to].id.clone(), d.to));
+        } else {
+            let p = self.model.pinned.remove(d.to);
+            self.model.pinned.insert(d.from, p);
+        }
+        true
     }
 
     fn on_char(&mut self, u: u16) {
@@ -271,6 +361,73 @@ mod tests {
         assert!(!at(WM_LBUTTONUP, 0));
         at(WM_LBUTTONDOWN, 0);
         assert!(at(WM_LBUTTONUP, 0));
+    }
+
+    #[test]
+    fn a_dragged_pin_takes_the_place_it_is_released_on() {
+        // SAFETY: as above.
+        let h = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap();
+        let mut p = Panel::new(h, Render::Software).unwrap();
+        let pin = |id: &str| crate::config::PinnedProgram { id: id.into(), name: id.into(), target: id.into() };
+        let model = |ids: &[&str]| PanelModel {
+            pinned: ids.iter().map(|i| pin(i)).collect(),
+            frequent: Vec::new(),
+            folders: Vec::new(),
+            folder_info: Vec::new(),
+            index: Index::new(Vec::new()),
+            launches: HashMap::new(),
+            descs: HashMap::new(),
+            browser: None,
+            editor: None,
+        };
+        p.set_model(model(&["a", "b", "c"]));
+        let (x, y, rh, s) = (p.rows[1].x as isize + 5, p.rows[1].y as isize + 5, p.rows[1].h as isize, p.scale());
+        // Row 0 is the first pin; `dy` in px at 96 DPI.
+        let at = |p: &mut Panel, msg, held: usize, row: isize, dy: f32| {
+            p.wndproc(msg, WPARAM(held), LPARAM((((y + row * rh + (dy * s) as isize) & 0xFFFF) << 16) | x));
+        };
+        let ids = |p: &Panel| p.model.pinned.iter().map(|q| q.id.as_str()).collect::<String>();
+        let placed = || {
+            let mut m = MSG::default();
+            // SAFETY: a message of our own window; its lParam is the box from `end_drag`, taken once.
+            unsafe { PeekMessageW(&mut m, Some(h), WM_APP_PLACE, WM_APP_PLACE, PM_REMOVE).as_bool().then(|| *Box::from_raw(m.lParam.0 as *mut (String, usize))) }
+        };
+
+        at(&mut p, WM_LBUTTONDOWN, 1, 0, 0.0);
+        at(&mut p, WM_MOUSEMOVE, 1, 0, 7.0);
+        assert!(!p.moving(), "a trembling click is no drag");
+        at(&mut p, WM_MOUSEMOVE, 1, 1, 0.0);
+        assert_eq!(ids(&p), "bac");
+        at(&mut p, WM_LBUTTONUP, 0, 40, 0.0); // far below the list
+        assert_eq!((ids(&p).as_str(), placed(), p.hot), ("bca", Some(("a".into(), 2)), None));
+
+        // Esc brings the old order back, and holding it does not close the menu.
+        p.visible = true;
+        at(&mut p, WM_LBUTTONDOWN, 1, 2, 0.0);
+        at(&mut p, WM_MOUSEMOVE, 1, -40, 0.0);
+        assert_eq!(ids(&p), "abc");
+        p.wndproc(WM_KEYDOWN, WPARAM(VK_ESCAPE.0 as usize), LPARAM(0));
+        assert_eq!(p.hot, None, "another program stands there now");
+        p.wndproc(WM_KEYDOWN, WPARAM(VK_ESCAPE.0 as usize), LPARAM(1 << 30));
+        at(&mut p, WM_MOUSEMOVE, 1, 1, 0.0);
+        at(&mut p, WM_LBUTTONUP, 0, 2, 0.0);
+        assert_eq!((ids(&p).as_str(), placed(), p.visible), ("bca", None, true));
+        p.wndproc(WM_KEYDOWN, WPARAM(VK_ESCAPE.0 as usize), LPARAM(0));
+        assert!(!p.visible);
+
+        // The release was lost: the next move without the button ends the drag.
+        at(&mut p, WM_LBUTTONDOWN, 1, 0, 0.0);
+        at(&mut p, WM_MOUSEMOVE, 1, 2, 0.0);
+        at(&mut p, WM_MOUSEMOVE, 0, 1, 0.0);
+        assert_eq!((ids(&p).as_str(), p.moving()), ("bca", false));
+
+        // A new model under the drag: fewer pins, no old index left.
+        at(&mut p, WM_LBUTTONDOWN, 1, 0, 0.0);
+        at(&mut p, WM_MOUSEMOVE, 1, 2, 0.0);
+        p.set_model(model(&["c"]));
+        at(&mut p, WM_MOUSEMOVE, 1, 0, 0.0);
+        at(&mut p, WM_LBUTTONUP, 0, 0, 0.0);
+        assert_eq!((ids(&p).as_str(), placed()), ("c", None));
     }
 
     #[test]

@@ -86,6 +86,15 @@ pub fn move_pin(cfg: &mut Config, key: &str, dir: Dir) -> bool {
     }
 }
 
+/// Moves a pinned program to the place `to`; the others keep their order.
+pub fn place_program(cfg: &mut Config, id: &str, to: usize) -> bool {
+    let v = &mut cfg.pinned_programs;
+    let Some(i) = v.iter().position(|p| p.id == id) else { return false };
+    let p = v.remove(i);
+    v.insert(to.min(v.len()), p);
+    true
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -154,5 +163,12 @@ mod tests {
         assert_eq!(ids(&c), ["a", "c", "b"]);
         assert!(move_pin(&mut c, "a", Dir::Down));
         assert_eq!(ids(&c), ["c", "a", "b"]);
+        assert!(place_program(&mut c, "c", 2));
+        assert_eq!(ids(&c), ["a", "b", "c"]);
+        assert!(place_program(&mut c, "c", 0));
+        assert_eq!(ids(&c), ["c", "a", "b"]);
+        assert!(place_program(&mut c, "c", 9)); // others were unpinned meanwhile
+        assert_eq!(ids(&c), ["a", "b", "c"]);
+        assert!(!place_program(&mut c, "zz", 0));
     }
 }

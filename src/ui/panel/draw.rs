@@ -23,7 +23,7 @@ use super::{Panel, RECYCLE_BIN, SETTINGS_APP, report};
 use crate::config::Render;
 use crate::search::EntryKind;
 use crate::ui::icons::{self, Key};
-use crate::ui::layout::{self, Place, RowKind};
+use crate::ui::layout::{self, Place, Row, RowKind};
 use crate::ui::menus;
 use crate::ui::strings as s;
 use crate::win::wide;
@@ -327,6 +327,9 @@ impl Panel {
             let veil = t.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 0.10), None)?;
             let line = t.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 0.12), None)?;
             let accent = t.CreateSolidColorBrush(&self.accent, None)?;
+            // A dragged row: opaque, so that the rows beneath do not show through, over a soft shadow.
+            let lifted = t.CreateSolidColorBrush(&rgba(0.24, 0.24, 0.255, 1.0), None)?;
+            let shade = t.CreateSolidColorBrush(&rgba(0.0, 0.0, 0.0, 0.08), None)?;
             let text = |s: &str, fmt: &IDWriteTextFormat, r: D2D_RECT_F, b: &ID2D1SolidColorBrush| {
                 let u: Vec<u16> = s.encode_utf16().collect();
                 t.DrawText(&u, fmt, &r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
@@ -372,7 +375,10 @@ impl Panel {
             let name_x = cx + rad + PAD * sc;
             text(&self.name, &self.fonts.text, rect(name_x, cy - rad, self.size.0 as f32 - name_x - PAD * sc, 2.0 * rad), &white);
 
-            for (i, r) in self.rows.iter().enumerate() {
+            // The program being dragged comes last, over the others, at the pointer's height.
+            let held = self.drag.and_then(|d| Some((self.hot?, d.top?)));
+            let order = self.rows.iter().copied().enumerate().filter(|&(i, _)| held.is_none_or(|(h, _)| h != i));
+            for (i, r) in order.chain(held.map(|(i, y)| (i, Row { y, ..self.rows[i] }))) {
                 let hot = self.hot == Some(i);
                 let whole = rect(r.x, r.y, r.w, r.h);
                 let p = pad(r.kind);
@@ -388,6 +394,15 @@ impl Panel {
                 match r.kind {
                     RowKind::Search => control(whole, false, &edge_focus),
                     RowKind::AllPrograms | RowKind::Lock | RowKind::Sleep | RowKind::Power => button(whole, hot),
+                    _ if hot && held.is_some() => {
+                        for n in 1..=6 {
+                            let e = n as f32 * sc;
+                            let shadow = D2D_RECT_F { left: whole.left - e, top: whole.top - e, right: whole.right + e, bottom: whole.bottom + 2.0 * e };
+                            fill(shadow, &shade);
+                        }
+                        fill(whole, &lifted);
+                        t.DrawRoundedRectangle(&shape(whole), &edge_hot, 1.0, None);
+                    }
                     _ if hot => fill(whole, &veil),
                     _ => {}
                 }
