@@ -183,11 +183,13 @@ renderer" means: footer, right click, "Отрисовка", "Процессор 
 
 - Run `truestart.exe --install` (asks for UAC once). Right-click a program (.exe or .lnk) and a folder, then "Show more options": "Закрепить в TrueStart" appears and pins it; the panel shows it at once.
 - After `--install`: TrueStart runs from `C:\Program Files\TrueStart`, not elevated; it runs again after sign-out and sign-in; ending it in Task Manager brings it back within about a minute.
-- Ctrl+Alt+Del, Task Manager, Win: only TrueStart opens. Then the same with a click on the Start button.
+- Ctrl+Alt+Del, Task Manager, Win: only TrueStart opens. Then the same with a click on the Start button: it opens at that button and takes typing, a second click closes it. Clicks elsewhere on the taskbar and in Task Manager work as usual.
 - `truestart.exe --uninstall` removes the entries, the tasks and the program, and keeps the config; running it twice is harmless.
 - Starting `truestart.exe` a second time does not create a second instance (one `truestart.exe` in Task Manager; `truestart-helper.exe` is the Win-key helper).
 - `truestart.exe --show` while the instance runs toggles the panel.
 - `truestart.exe --pin <path>` / `--unpin <path>` with the instance running updates the panel; with no instance running it edits config.toml directly.
+- Pin a folder on a share, open the menu, disconnect the network, open it again: no freeze, the folder says "(не найдена)", the other icons appear. Reconnect, open: its list opens.
+- Remove one Store app and install another, open the menu twice: the new one is there, the old one gone.
 - Pinning a .txt file (`--pin C:\x\a.txt`) shows a message box and changes nothing.
 - A bad flag (`--nope`) shows a readable message box in the menu's language, in the release build too.
 - `--show` with no instance running shows a message box.
@@ -233,7 +235,7 @@ Build: `cargo build --release`, then `ISCC.exe installer\truestart.iss`. Run the
 - Switched from a blocked Start: choose "Вернуть TrueStart", let UAC wait, end Explorer and start it again, then decline: the icon is grey again and Win does not open TrueStart.
 - "Выход": the icon and both processes are gone within 5 s and stay away for three minutes; Win opens the system Start. After signing out and in, after a restart, and after shutting down and starting: TrueStart is back, nothing asks.
 - "Выход", then start `truestart.exe` by hand: Win opens TrueStart at once, `truestart-helper.exe` follows within a minute.
-- Switched, with Task Manager opened from Ctrl+Alt+Del in front: Win opens the system Start.
+- Switched, with Task Manager opened from Ctrl+Alt+Del in front: Win and a click on Start open the system Start.
 - Switched, end `truestart.exe`: the grey icon is back within a minute, and the return blocks Start again if it was blocked.
 - End Explorer and start it again, in both states: one icon within 5 s, with the right colour and menu.
 - "Выход" or switched, then run Setup again: no error, green icon, Win opens TrueStart.

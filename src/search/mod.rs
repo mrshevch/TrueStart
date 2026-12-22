@@ -93,6 +93,7 @@ impl Folded {
 }
 
 /// Entries plus precomputed folded names, keywords and acronyms.
+#[derive(Default)]
 pub struct Index {
     entries: Vec<Entry>,
     /// Per entry: name first, then keywords.

@@ -58,11 +58,11 @@ pub struct PinnedFolder {
     pub name: Option<String>,
 }
 
-/// `last_launch` is unix seconds.
+/// `count`: the launches as they weighed at `last_launch` (unix seconds). Versions up to 0.1.1 wrote whole numbers.
 #[derive(Serialize, Deserialize, Debug, Clone, PartialEq, Default)]
 #[serde(default)]
 pub struct Usage {
-    pub count: u32,
+    pub count: f64,
     pub last_launch: i64,
 }
 
@@ -144,7 +144,16 @@ mod tests {
     use super::*;
     use std::sync::atomic::{AtomicU32, Ordering};
 
-    fn tmp() -> PathBuf {
+    /// A folder that is deleted when the test ends.
+    struct Tmp(PathBuf);
+
+    impl Drop for Tmp {
+        fn drop(&mut self) {
+            let _ = std::fs::remove_dir_all(&self.0);
+        }
+    }
+
+    fn tmp() -> Tmp {
         static N: AtomicU32 = AtomicU32::new(0);
         let d = std::env::temp_dir().join(format!(
             "truestart-test-{}-{}",
@@ -152,7 +161,7 @@ mod tests {
             N.fetch_add(1, Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&d).unwrap();
-        d
+        Tmp(d)
     }
 
     #[test]
@@ -174,7 +183,8 @@ mod tests {
 
     #[test]
     fn roundtrip() {
-        let p = tmp().join("config.toml");
+        let d = tmp();
+        let p = d.0.join("config.toml");
         let mut c = first_run(vec!["D".into(), "L".into()]);
         c.pinned_programs.push(PinnedProgram {
             id: "a".into(),
@@ -184,7 +194,7 @@ mod tests {
         c.usage.insert(
             "a".into(),
             Usage {
-                count: 3,
+                count: 3.0,
                 last_launch: 1700000000,
             },
         );
@@ -195,14 +205,15 @@ mod tests {
     #[test]
     fn missing_file() {
         assert_eq!(
-            load(&tmp().join("nope.toml"), 0).unwrap(),
+            load(&tmp().0.join("nope.toml"), 0).unwrap(),
             LoadOutcome::Missing
         );
     }
 
     #[test]
     fn corrupt_is_backed_up() {
-        let p = tmp().join("config.toml");
+        let d = tmp();
+        let p = d.0.join("config.toml");
         std::fs::write(&p, "not = [toml").unwrap();
         let expect = PathBuf::from(format!("{}.bad-1700000000", p.display()));
         assert_eq!(
@@ -218,7 +229,8 @@ mod tests {
     #[test]
     fn empty_file_is_corrupt() {
         for (i, body) in ["", "  \n"].into_iter().enumerate() {
-            let p = tmp().join("config.toml");
+            let d = tmp();
+            let p = d.0.join("config.toml");
             std::fs::write(&p, body).unwrap();
             let expect = PathBuf::from(format!("{}.bad-{i}", p.display()));
             assert_eq!(
@@ -234,7 +246,8 @@ mod tests {
 
     #[test]
     fn missing_fields_take_defaults() {
-        let p = tmp().join("config.toml");
+        let d = tmp();
+        let p = d.0.join("config.toml");
         std::fs::write(&p, "version = 1\n").unwrap();
         match load(&p, 0).unwrap() {
             LoadOutcome::Loaded(c) => assert_eq!(c.folder_cascade_cap, 30),
@@ -244,18 +257,20 @@ mod tests {
 
     #[test]
     fn unknown_fields_ignored() {
-        let p = tmp().join("config.toml");
+        let d = tmp();
+        let p = d.0.join("config.toml");
         // [stage2] was written by versions up to 2026-12-21.
         std::fs::write(&p, "version = 3\nfuture = 1\n[[pinned_programs]]\nid = \"a\"\n[usage.a]\ncount = 3\n[stage2]\nenabled = false\n").unwrap();
         match load(&p, 0).unwrap() {
-            LoadOutcome::Loaded(c) => assert_eq!((c.pinned_programs[0].id.as_str(), c.usage["a"].count), ("a", 3)),
+            LoadOutcome::Loaded(c) => assert_eq!((c.pinned_programs[0].id.as_str(), c.usage["a"].count), ("a", 3.0)),
             o => panic!("{o:?}"),
         }
     }
 
     #[test]
     fn render_choice() {
-        let p = tmp().join("config.toml");
+        let d = tmp();
+        let p = d.0.join("config.toml");
         for (text, want) in [
             ("version = 1\n", Render::Hardware),
             ("render = \"software\"\n", Render::Software),
@@ -272,7 +287,8 @@ mod tests {
 
     #[test]
     fn language_choice() {
-        let p = tmp().join("config.toml");
+        let d = tmp();
+        let p = d.0.join("config.toml");
         for (text, want) in [
             ("version = 3\n", Some(Language::Auto)), // written before the option existed
             ("language = \"ru\"\n", Some(Language::Ru)),
@@ -289,7 +305,8 @@ mod tests {
 
     #[test]
     fn save_leaves_no_tmp() {
-        let p = tmp().join("sub").join("config.toml");
+        let d = tmp();
+        let p = d.0.join("sub").join("config.toml");
         save(&p, &Config::default()).unwrap();
         assert!(p.exists());
         assert!(!PathBuf::from(format!("{}.tmp", p.display())).exists());

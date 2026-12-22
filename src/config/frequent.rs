@@ -20,18 +20,19 @@ pub fn starter(ids: &[&str], now_unix: i64) -> BTreeMap<String, Usage> {
                 ids.iter().find(|id| if c.starts_with('\\') { id.to_lowercase().ends_with(c) } else { *id == c })
             })
         })
-        .map(|id| (id.to_string(), Usage { count: 1, last_launch: now_unix }))
+        .map(|id| (id.to_string(), Usage { count: 1.0, last_launch: now_unix }))
         .collect()
 }
 
 pub fn score(u: &Usage, now_unix: i64) -> f64 {
     let days = (now_unix - u.last_launch).max(0) as f64 / 86400.0;
-    u.count as f64 * 0.5f64.powf(days / 30.0)
+    u.count * 0.5f64.powf(days / 30.0)
 }
 
 pub fn record_launch(usage: &mut BTreeMap<String, Usage>, id: &str, now_unix: i64) {
     let u = usage.entry(id.to_string()).or_default();
-    u.count = u.count.saturating_add(1);
+    // Aged first: the new date would make the old launches count as today's.
+    u.count = score(u, now_unix) + 1.0;
     u.last_launch = now_unix;
 }
 
@@ -80,7 +81,7 @@ mod tests {
     fn starter_prefers_terminal() {
         let m = starter(&[TERM, PS, PAINT], 1000);
         assert_eq!(m.keys().map(String::as_str).collect::<Vec<_>>(), [PAINT, TERM]);
-        assert!(m.values().all(|u| *u == Usage { count: 1, last_launch: 1000 }));
+        assert!(m.values().all(|u| *u == Usage { count: 1.0, last_launch: 1000 }));
     }
 
     #[test]
@@ -97,14 +98,14 @@ mod tests {
     fn score_halves_every_30_days() {
         let now = 1_800_000_000;
         let u = Usage {
-            count: 8,
+            count: 8.0,
             last_launch: now - 30 * 86400,
         };
         assert!((score(&u, now) - 4.0).abs() < 1e-9);
         assert!(
             (score(
                 &Usage {
-                    count: 8,
+                    count: 8.0,
                     last_launch: now + 5
                 },
                 now
@@ -115,18 +116,19 @@ mod tests {
     }
 
     #[test]
-    fn record_launch_increments_and_stamps() {
-        let mut m = BTreeMap::new();
-        record_launch(&mut m, "a", 100);
-        record_launch(&mut m, "a", 200);
-        assert_eq!(m["a"], Usage { count: 2, last_launch: 200 });
+    fn a_launch_does_not_revive_the_old_ones() {
+        let (day, mut m) = (86400, BTreeMap::new());
+        record_launch(&mut m, "a", 0);
+        record_launch(&mut m, "a", 0);
+        record_launch(&mut m, "a", 30 * day);
+        assert_eq!(m["a"], Usage { count: 2.0, last_launch: 30 * day });
     }
 
     #[test]
     fn top_excludes_pinned_and_limits() {
         let now = 1_800_000_000;
         let mut m = BTreeMap::new();
-        for (id, c) in [("a", 5), ("b", 9), ("c", 7), ("d", 7)] {
+        for (id, c) in [("a", 5.0), ("b", 9.0), ("c", 7.0), ("d", 7.0)] {
             m.insert(
                 id.to_string(),
                 Usage {

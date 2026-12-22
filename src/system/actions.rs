@@ -5,7 +5,7 @@
 
 use crate::catalog::Launch;
 use crate::catalog::scan::read_link;
-use crate::win::wide;
+use crate::win::{com_thread, wide};
 use std::fmt::Write as _;
 use std::path::Path;
 use windows::Win32::Foundation::{CloseHandle, E_NOTIMPL, HANDLE, LUID};
@@ -146,15 +146,9 @@ pub fn bin_is_empty() -> bool {
 /// Empties the bins of all drives after Windows' own confirmation. On its own thread: the dialog
 /// and the deletion must not block the menu.
 pub fn empty_bin() {
-    std::thread::spawn(|| {
-        // SAFETY: COM for this short-lived thread; no owner window and no path are documented as valid.
-        unsafe {
-            let com = CoInitializeEx(None, COINIT_APARTMENTTHREADED).is_ok();
-            let _ = SHEmptyRecycleBinW(None, None, 0);
-            if com {
-                CoUninitialize();
-            }
-        }
+    com_thread(|| {
+        // SAFETY: no owner window and no path are documented as valid.
+        let _ = unsafe { SHEmptyRecycleBinW(None, None, 0) };
     });
 }
 

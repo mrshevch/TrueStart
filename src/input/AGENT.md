@@ -11,6 +11,8 @@ Keys and mouse of the whole desktop.
   whole keyboard has lagged first.
 - Only a lone Win press and Ctrl+Esc are ours. Every other shortcut must pass; add a test in `winkey.rs` for each change.
 - A swallowed press needs its release swallowed too, and the other way round, or a key or button stays stuck.
+- The helper runs the same hooks and acts only while an administrator window is in front, where the menu's own are blind. The
+  click decision is `on_left`, pure and tested.
 - While the system Start is in use (`away`) everything passes; the helper reads that from a property of the menu's window.
 - Injected input is ignored, our own included. So no script can test this folder: use
   [manual-checks.md](../../docs/manual-checks.md).

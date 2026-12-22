@@ -95,8 +95,8 @@ setup or with `--block-system-start`; Search cannot yet. Without that, TrueStart
 - **A Windows update can bring the Start menu back.** `--status` tells you; turn it off again with the command below.
 - **If TrueStart is not running while Start is turned off, Win opens nothing.** Windows starts TrueStart again within a
   minute; Win+X, Win+R and Ctrl+Shift+Esc keep working.
-- **Two processes are normal.** `truestart.exe` is the menu; `truestart-helper.exe` catches the Win key while an administrator
-  window such as Task Manager is in front. For users without administrator rights it cannot do that.
+- **Two processes are normal.** `truestart.exe` is the menu; `truestart-helper.exe` catches the Win key and clicks on Start while an
+  administrator window such as Task Manager is in front. For users without administrator rights it cannot do that.
 - It puts no code into other programs and writes nothing under `C:\Windows`.
 
 ## Commands

@@ -39,6 +39,10 @@ program, which is exactly when the menu's own hook is blind, so no press is hand
 Checked on the user's PC with real keys: Ctrl+Alt+Del, Task Manager, Win opens TrueStart and not the system
 Start; closing it returns to Task Manager.
 
+**Extended on 2026-12-22 (user's choice): clicks on Start.** The mouse is hidden in the same way: with Task Manager in front an
+ordinary mouse hook was called for 0 of 1071 pointer moves, with an ordinary window for 62 of 62. The helper therefore also
+holds a mouse hook. It swallows a left click on a Start button, and only under the same condition; every other event passes.
+
 ## Consequences
 
 - One more process (about 9 MB working set) that runs with administrator rights. It opens no files, reads no
@@ -48,5 +52,5 @@ Start; closing it returns to Task Manager.
 
 ## Not verified
 
-An account without administrator rights: the task then runs without them and the helper has no effect. A click on
-the Start button while an elevated window is in front.
+An account without administrator rights: the task then runs without them and the helper has no effect. A real
+click on Start through the helper: see the manual checks.

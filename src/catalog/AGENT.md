@@ -12,5 +12,5 @@ The program list.
 - `identity` makes the id that pins, usage counts and duplicates rely on, and it is saved in the user's config. Changing it
   loses their pins.
 - One unreadable item is skipped; it never ends the scan.
-- Scans run on workers only. Each worker initialises COM itself.
+- Scans run on workers only. Each worker starts through `win::com_thread`.
 - New logic goes into the pure files, where a test can reach it.

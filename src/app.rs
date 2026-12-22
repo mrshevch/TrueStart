@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
+use std::io::Write;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::mpsc::{self, Sender};
@@ -10,6 +11,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification};
+use windows::Win32::System::SystemInformation::GetLocalTime;
 use windows::Win32::System::Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
 use windows::Win32::UI::Accessibility::SetWinEventHook;
 use windows::Win32::UI::Shell::{FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_RoamingAppData, FOLDERID_Videos};
@@ -32,7 +34,7 @@ use crate::config::pins;
 use crate::system::away::Mode;
 use crate::system::{away, install, stage2};
 use crate::ui::{strings, tray};
-use crate::win::known_folder;
+use crate::win::{is_network, known_folder};
 pub use crate::win::message;
 use crate::taskbar::{self, Tracker};
 use crate::ui::menus::{self, ContextAction, ContextTarget};
@@ -75,8 +77,8 @@ impl State {
         });
         let descs = self.catalog.iter().flat_map(|t| catalog::all_apps(t)).filter_map(|a| Some((a.id.clone(), a.desc.clone()?))).collect();
         let (browser, editor) = self.defaults.clone();
-        // A share counts as missing until the worker reaches it: opening a dead one would freeze the menu.
-        let unchecked = |f: &config::PinnedFolder| (panel::folder_label(f), !f.path.to_string_lossy().starts_with(r"\\"));
+        // A network folder counts as missing until the worker reaches it: opening a dead one would freeze the menu.
+        let unchecked = |f: &config::PinnedFolder| (panel::folder_label(f), !is_network(&f.path));
         let folder_info = self.cfg.pinned_folders.iter().map(|f| self.folders.get(&f.path).cloned().unwrap_or_else(|| unchecked(f))).collect();
         let mut pinned = self.cfg.pinned_programs.clone();
         for p in &mut pinned {
@@ -180,6 +182,16 @@ fn flush_model(hwnd: HWND) {
     });
 }
 
+/// The cause of a deaf mouse hook is not known for sure: this shows whether an administrator window was in front.
+fn log_lost_mouse(admin: bool) {
+    // SAFETY: plain query.
+    let t = unsafe { GetLocalTime() };
+    let line = format!("{}-{:02}-{:02} {:02}:{:02} the mouse hook missed moves; administrator window in front: {}\n", t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, if admin { "yes" } else { "no" });
+    if let Some(mut f) = known_folder(&FOLDERID_RoamingAppData).and_then(|d| std::fs::File::options().create(true).append(true).open(d.join("TrueStart").join("mouse-hook.log")).ok()) {
+        let _ = f.write_all(line.as_bytes());
+    }
+}
+
 /// The taskbar to open at: the clicked Start button, or the one on the cursor's monitor for the Win key.
 fn toggle_target(wp: WPARAM, lp: LPARAM) -> Option<taskbar::TaskbarInfo> {
     TRACKER.with(|t| {
@@ -231,13 +243,20 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         match msg {
             WM_APP_TOGGLE => {
                 let at = toggle_target(wp, lp);
+                let lost = hooks::mouse_lost();
+                with_state(|s| s.folders.retain(|path, _| !is_network(path)));
                 let shown = PANEL.with(|p| p.try_borrow_mut().ok().map(|mut p| p.as_mut().map(|p| {
+                    p.doubt_network();
                     p.toggle(at);
                     p.visible()
                 })));
                 match shown {
                     Some(Some(true)) => {
                         scan::spawn_recheck(hwnd);
+                        if let Some(admin) = lost {
+                            hooks::renew_mouse();
+                            std::thread::spawn(move || log_lost_mouse(admin));
+                        }
                         with_state(|s| panel::check_folders(hwnd, s.cfg.pinned_folders.clone()));
                     }
                     Some(_) => {}
