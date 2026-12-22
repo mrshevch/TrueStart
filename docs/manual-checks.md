@@ -82,7 +82,7 @@ renderer" means: footer, right click, "Отрисовка", "Процессор 
 | # | Do | Expect |
 |---|---|---|
 | P13 | Move over the rows, then out of the panel | One row at a time is highlighted under its icon; none after leaving |
-| P14 | Rest on "Все программы", then on a pinned folder | Its cascade opens by itself after the system menu delay |
+| P14 | Rest on "Все программы", then on a pinned folder | The first cascade opens by itself after the system menu delay; the second at once, also when the hand drifts sideways |
 | P15 | Pass quickly over "Все программы" to another row | No cascade opens (with the system menu delay at 0, `MenuShowDelay`, it may) |
 | P16 | Click the search field | A blinking caret appears; before the click there is none |
 | P17 | Click an empty place of the panel | Nothing happens, the panel stays |
@@ -90,7 +90,7 @@ renderer" means: footer, right click, "Отрисовка", "Процессор 
 | P17b | Double-click a program, in the panel and in a cascade | It starts once; the window beneath gets no click. A click there half a second later works |
 | P17c | With a cascade or a context menu open, click another row | The popup closes and the row starts with that click |
 | P17c2 | With `MenuShowDelay` 0, click a pinned folder and "Все программы" whose cascade is open, ten times each, moving a little | Every click on the folder opens it in Explorer; none is lost |
-| P17d | With `MenuShowDelay` 0, go diagonally from a pinned folder into its cascade | The cascade stays open |
+| P17d | Go diagonally from a pinned folder into its cascade over other rows, fast and slowly; also where the cascade stands to the left | The cascade stays open |
 | P17e | Leave the pointer on a frequent program, install or remove another one | No row moves until the menu is closed; the next opening shows the change |
 
 ### Keyboard

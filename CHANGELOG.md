@@ -13,6 +13,10 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 
 ### Changed
 
+- Moving from one folder to the next in the right column shows its list in about 0.07 s. Before, it took the Windows menu
+  delay twice, 0.8 s with the default setting.
+- Icons in a folder's list appear about twice as fast the first time, and at once when the folder is opened again. This takes
+  about 4 MB more memory.
 - Dimmed text and captions are brighter and the panel is a little darker, so they stay readable over a white window.
 - While the menu is open, a newly installed or removed program does not move the rows. The change shows at the next opening.
 - The menu closes when you switch the virtual desktop with the keyboard, or when the resolution or the scaling changes.
@@ -25,7 +29,8 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 - The second click of a double-click no longer lands in the window under the menu.
 - A click no longer starts the wrong program when the list changed under the pointer.
 - With Windows Search open, the Win key opens the menu in front of it, and typing goes to the menu.
-- A folder's list stays open while the pointer moves to it diagonally, also with the Windows menu delay set to 0.
+- A folder's list stays open while the pointer moves to it diagonally, slowly or fast, also with the Windows menu delay set
+  to 0.
 - Search finds words with "ё" when you type "е", and the other way round.
 - A very long file name no longer makes a folder's list wider than the screen.
 - A long folder name no longer touches its arrow.

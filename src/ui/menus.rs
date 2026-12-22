@@ -71,6 +71,7 @@ enum Node {
 /// One open cascade chain; exists only while `open_cascade` tracks.
 struct Model {
     owner: HWND,
+    root: HMENU,
     /// Snapshot: a rescan arriving mid-cascade must not shift the index paths.
     tree: Option<Rc<Folder>>,
     cap: usize,
@@ -96,10 +97,12 @@ thread_local! {
     static MENU: RefCell<Option<Model>> = const { RefCell::new(None) };
     /// A cascade is tracking: a context menu on top of it needs TPM_RECURSE.
     static TRACKING: Cell<bool> = const { Cell::new(false) };
-    /// The panel row (screen px) that opened the cascade, and whether the pointer has left it for
-    /// another part of the panel (the cascade then closes after the menu delay, as in XP).
+    /// The panel row (screen px) that opened the cascade.
     static ANCHOR: Cell<RECT> = const { Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) };
-    static LEAVING: Cell<bool> = const { Cell::new(false) };
+    /// The pointer is on another part of the panel: where it was when LEAVE_TIMER last started.
+    static LEAVING: Cell<Option<POINT>> = const { Cell::new(None) };
+    /// The last cascade closed because the pointer went to another row: that row need not wait again.
+    static SWITCHING: Cell<bool> = const { Cell::new(false) };
     /// A repaint of open menus is scheduled: icons arriving in a burst repaint once, not once each.
     static REPAINT: Cell<bool> = const { Cell::new(false) };
     /// Items whose icon changed since the last repaint: menu handle, position.
@@ -109,8 +112,8 @@ thread_local! {
 /// Timer ids on the owner (panel) window; see panel.rs CASCADE_TIMER for the others.
 const REPAINT_TIMER: usize = 3;
 const LEAVE_TIMER: usize = 4;
-/// Time to cross other rows on the way into the cascade, also where the user set the menu delay to 0. Windows' default.
-const LEAVE_MIN_MS: u32 = 400;
+/// A cascade closes this long after the pointer, on other rows, last moved towards it.
+const LEAVE_MS: u32 = 60;
 
 /// The pointer is on the panel but off the row that opened the cascade.
 fn strayed(owner: HWND, pt: POINT) -> bool {
@@ -120,7 +123,30 @@ fn strayed(owner: HWND, pt: POINT) -> bool {
     over && !(pt.x >= a.left && pt.x < a.right && pt.y >= a.top && pt.y < a.bottom)
 }
 
+/// The way from `from` to `to` leads into the cascade at `r`, on either side of the panel.
+fn towards(from: POINT, to: POINT, r: RECT) -> bool {
+    let (dx, dy) = (to.x - from.x, to.y - from.y);
+    let gap = if from.x < r.left { r.left - from.x } else { r.right - from.x };
+    // Steeper than 4:1 is a hand going down the rows with a drift, even if a tall cascade lies that way.
+    dx * gap > 0 && dy.abs() <= 4 * dx.abs() && (r.top..=r.bottom).contains(&(from.y + dy * gap / dx))
+}
+
+/// The window of an open menu, screen px.
+fn menu_rect(menu: HMENU) -> RECT {
+    let mut r = RECT::default();
+    // SAFETY: plain queries into a valid struct; without a window the first finds the menu's own.
+    unsafe {
+        let _ = GetMenuItemRect(None, menu, 0, &mut r);
+        let _ = GetWindowRect(WindowFromPoint(POINT { x: r.left, y: r.top }), &mut r);
+    }
+    r
+}
+
+/// How long the pointer rests on the row it has just entered before its cascade opens.
 pub fn menu_delay() -> u32 {
+    if SWITCHING.take() {
+        return 0;
+    }
     let mut ms = 400u32;
     // SAFETY: valid out pointer for SPI_GETMENUSHOWDELAY.
     let _ = unsafe { SystemParametersInfoW(SPI_GETMENUSHOWDELAY, 0, Some(&mut ms as *mut u32 as *mut c_void), Default::default()) };
@@ -331,7 +357,7 @@ impl Model {
     fn icon(&mut self, menu: HMENU, name: Option<String>) -> Option<Key> {
         let k = (name?, self.px);
         if icons::cached(&k).is_none() {
-            icons::request(self.owner, k.clone());
+            icons::request(self.owner, k.clone(), false);
             // SAFETY: a menu of ours.
             let pos = unsafe { GetMenuItemCount(Some(menu)) };
             self.slots.push((menu, pos as u32, k.clone()));
@@ -356,14 +382,17 @@ impl Model {
             }
             Node::Dir(dir) => {
                 let l = folders::arrange(list(dir), self.cap);
+                // A cached icon shows at once and is extracted again: nothing tells when a file's icon changes.
                 for d in &l.dirs {
                     let p = dir.join(&d.name);
                     let icon = p.to_string_lossy().into_owned();
+                    icons::reload(self.owner, (icon.clone(), self.px));
                     self.submenu(menu, &d.name, Node::Dir(p), Some(icon));
                 }
                 for f in &l.files {
                     let p = dir.join(&f.name);
                     let icon = p.to_string_lossy().into_owned();
+                    icons::reload(self.owner, (icon.clone(), self.px));
                     self.item(menu, &f.name, Picked::Open(p), Some(icon));
                 }
                 if l.truncated {
@@ -470,33 +499,27 @@ fn with_model<R>(f: impl FnOnce(&mut Model) -> Option<R>) -> Option<R> {
     MENU.with(|m| f(m.try_borrow_mut().ok()?.as_mut()?))
 }
 
-/// Icons of the All programs top level and the folder icon all its levels share: queued on show, kept while hidden.
-pub fn top_icons(owner: HWND) -> Vec<Key> {
+/// Queues the missing icons of the All programs top level and the folder icon all its levels share, so that it opens
+/// with them instead of repainting as they arrive.
+pub fn prefetch(owner: HWND) {
+    // Here and not when the scan arrives: no cascade is open now that would lose its icons.
+    if STALE.take() {
+        icons::forget();
+    }
     // SAFETY: plain query on our own window.
     let px = 16 * unsafe { GetDpiForWindow(owner) }.max(96) / 96;
     CATALOG.with(|c| {
         let c = c.borrow();
         let apps = c.iter().flat_map(|t| &t.apps).map(|a| launch_target(&a.launch));
-        folder_icon().into_iter().chain(apps).map(|n| (n, px)).collect()
+        for n in folder_icon().into_iter().chain(apps) {
+            icons::request(owner, (n, px), true);
+        }
     })
-}
-
-/// Queues the missing `top_icons`, so that All programs opens with them instead of repainting as they arrive.
-pub fn prefetch(owner: HWND) {
-    let keys = top_icons(owner);
-    // Here and not when the scan arrives: no cascade is open now that would lose its icons.
-    if STALE.take() {
-        icons::forget(&keys);
-    }
-    for k in keys {
-        icons::request(owner, k);
-    }
 }
 
 /// Shows the cascade at `at` (screen px) and returns what was chosen. Submenus fill as they open.
 pub fn open_cascade(owner: HWND, at: POINT, anchor: RECT, root: CascadeRoot) -> Option<Picked> {
     ANCHOR.set(anchor);
-    LEAVING.set(false);
     // SAFETY: menu, hook and tracking calls on the UI thread that owns `owner`; all are undone below.
     unsafe {
         let menu = CreatePopupMenu().ok()?;
@@ -506,6 +529,7 @@ pub fn open_cascade(owner: HWND, at: POINT, anchor: RECT, root: CascadeRoot) -> 
         };
         let mut m = Model {
             owner,
+            root: menu,
             tree: CATALOG.with(|c| c.borrow().clone()),
             cap: CAP.get(),
             px: 16 * GetDpiForWindow(owner).max(96) / 96,
@@ -527,7 +551,7 @@ pub fn open_cascade(owner: HWND, at: POINT, anchor: RECT, root: CascadeRoot) -> 
         let cmd = TrackPopupMenuEx(menu, (TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN).0, at.x, at.y, owner, None).0;
         hooks::set_popup_open(false);
         TRACKING.set(false);
-        LEAVING.set(false);
+        LEAVING.set(None);
         let _ = KillTimer(Some(owner), LEAVE_TIMER);
         if let Some(h) = hook {
             let _ = UnhookWindowsHookEx(h);
@@ -591,7 +615,8 @@ pub fn on_message(owner: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESU
             unsafe {
                 let _ = KillTimer(Some(owner), LEAVE_TIMER);
                 let _ = GetCursorPos(&mut pt);
-                if LEAVING.replace(false) && TRACKING.get() && strayed(owner, pt) {
+                if LEAVING.take().is_some() && TRACKING.get() && strayed(owner, pt) {
+                    SWITCHING.set(true);
                     let _ = EndMenu();
                 }
             }
@@ -664,7 +689,7 @@ pub fn icon_ready(k: &Key) {
     });
     if let Some(owner) = owner.filter(|_| any && !REPAINT.replace(true)) {
         // SAFETY: a timer on our own window.
-        unsafe { SetTimer(Some(owner), REPAINT_TIMER, 100, None) };
+        unsafe { SetTimer(Some(owner), REPAINT_TIMER, USER_TIMER_MINIMUM, None) };
     }
 }
 
@@ -701,18 +726,15 @@ unsafe extern "system" fn filter(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             return LRESULT(1);
         }
         if msg.message == WM_MOUSEMOVE
-            && let Some(owner) = with_model(|m| Some(m.owner))
+            && let Some((owner, root)) = with_model(|m| Some((m.owner, m.root)))
         {
-            let away = strayed(owner, msg.pt);
-            if away != LEAVING.replace(away) {
+            if !strayed(owner, msg.pt) {
+                LEAVING.set(None);
+            // Measured from the last start, not the last move: single steps of a slow hand point anywhere.
+            } else if LEAVING.get().is_none_or(|from| towards(from, msg.pt, menu_rect(root))) {
+                LEAVING.set(Some(msg.pt));
                 // SAFETY: a timer on our own window.
-                unsafe {
-                    if away {
-                        SetTimer(Some(owner), LEAVE_TIMER, menu_delay().max(LEAVE_MIN_MS), None);
-                    } else {
-                        let _ = KillTimer(Some(owner), LEAVE_TIMER);
-                    }
-                }
+                unsafe { SetTimer(Some(owner), LEAVE_TIMER, LEAVE_MS, None) };
             }
         }
     }
@@ -802,6 +824,21 @@ pub fn popup(owner: HWND, items: &[(&str, bool)], align: TRACK_POPUP_MENU_FLAGS,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_the_way_into_the_cascade_is_towards() {
+        let p = |x, y| POINT { x, y };
+        let right = RECT { left: 400, top: 100, right: 700, bottom: 900 };
+        let left = RECT { left: -300, ..RECT { right: 0, ..right } };
+        for (r, from, side) in [(right, 380, 1), (left, 20, -1)] {
+            assert!(towards(p(from, 150), p(from + 5 * side, 155), r));
+            assert!(towards(p(from, 150), p(from + side, 150), r));
+            assert!(!towards(p(from, 150), p(from, 180), r)); // down the rows
+            assert!(!towards(p(from, 150), p(from + 3 * side, 180), r)); // with a drift
+            assert!(!towards(p(from, 150), p(from - 5 * side, 155), r));
+            assert!(!towards(p(from, 880), p(from + 5 * side, 890), r)); // past the lower corner
+        }
+    }
 
     #[test]
     fn pin_packaged_round_trips_and_moves() {

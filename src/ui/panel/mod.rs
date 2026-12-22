@@ -426,7 +426,6 @@ impl Panel {
     // No disk, UIA or catalog work here: this is the measured open path.
     fn show(&mut self, at: Option<TaskbarInfo>) {
         hooks::dismiss_host();
-        icons::shown();
         self.at = at.or_else(cursor_info);
         self.accent = accent();
         self.hot = None;
@@ -458,11 +457,12 @@ impl Panel {
         }
         hooks::set_panel_rect(self.screen_rect());
         self.announce();
-        // After the first frame: warm the All programs icons so the cascade opens with them.
-        menus::prefetch(self.hwnd);
+        // The bin first: `prefetch` may empty the cache, and every icon that arrives remakes the bin's bitmap from it.
         if let Some(k) = self.icon_key(RowKind::Place(Place::RecycleBin)) {
             icons::reload(self.hwnd, k);
         }
+        // After the first frame: warm the All programs icons so the cascade opens with them.
+        menus::prefetch(self.hwnd);
     }
 
     fn screen_rect(&self) -> Option<Rect> {
@@ -494,10 +494,9 @@ impl Panel {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
             SetTimer(Some(self.hwnd), TRIM_TIMER, TRIM_AFTER_MS, None);
         }
-        // Only the panel's own icons and the top level of All programs stay cached while hidden.
-        let mut keep: HashSet<Key> = self.rows.iter().filter_map(|r| self.icon_key(r.kind)).collect();
+        // The render target keeps only the panel's own icons while hidden.
+        let keep: HashSet<Key> = self.rows.iter().filter_map(|r| self.icon_key(r.kind)).collect();
         self.bitmaps.retain(|k, _| keep.contains(k));
-        keep.extend(menus::top_icons(self.hwnd));
-        icons::hide_trim(keep);
+        icons::drop_queued();
     }
 }

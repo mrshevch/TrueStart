@@ -45,10 +45,6 @@ impl<K: Eq + Hash + Clone, V> Lru<K, V> {
         }
         self.map.insert(k, (self.tick, v));
     }
-
-    pub fn retain(&mut self, keep: impl Fn(&K) -> bool) {
-        self.map.retain(|k, _| keep(k));
-    }
 }
 
 /// Shell parsing name (path or `shell:` URI) and size in physical pixels.
@@ -70,6 +66,9 @@ impl Drop for Bitmap {
     }
 }
 
+/// Generation, whether it waits behind everything else, icon.
+type Job = (u64, bool, Key);
+
 /// Bumped on hide: queued extractions from an older generation are skipped by the worker.
 static GENERATION: AtomicU64 = AtomicU64::new(0);
 
@@ -77,12 +76,10 @@ thread_local! {
     static CACHE: RefCell<Lru<Key, Bitmap>> = RefCell::new(Lru::new(512));
     /// Requested and not yet arrived; failed extractions stay here, so they are not retried this session.
     static PENDING: RefCell<HashSet<Key>> = RefCell::new(HashSet::new());
-    static WORKER: RefCell<Option<Sender<(u64, Key)>>> = const { RefCell::new(None) };
+    static WORKER: RefCell<Option<Sender<Job>>> = const { RefCell::new(None) };
     /// A cascade is tracking: its menus share cached handles, so dropped bitmaps wait in GRAVE.
     static HOLD: Cell<bool> = const { Cell::new(false) };
     static GRAVE: RefCell<Vec<HBITMAP>> = const { RefCell::new(Vec::new()) };
-    /// Panel hidden: only these keys may enter the cache. None while shown.
-    static KEEP: RefCell<Option<HashSet<Key>>> = const { RefCell::new(None) };
 }
 
 /// While a cascade tracks, keep dropped bitmaps alive; on release delete them.
@@ -98,48 +95,43 @@ pub fn hold(on: bool) {
     }
 }
 
-/// Panel hidden: trim to `keep`, drop queued extractions, and admit only `keep` until `shown`.
-pub fn hide_trim(keep: HashSet<Key>) {
+/// Panel hidden: nobody waits for the queued extractions. What is cached stays; the cap bounds it.
+pub fn drop_queued() {
     GENERATION.fetch_add(1, Relaxed);
     PENDING.with(|p| p.borrow_mut().clear());
-    CACHE.with(|c| c.borrow_mut().retain(|k| keep.contains(k)));
-    KEEP.with(|k| *k.borrow_mut() = Some(keep));
 }
 
-/// Drops icons whose files may have changed, so that the next `request` extracts them again.
-pub fn forget(keys: &[Key]) {
-    CACHE.with(|c| c.borrow_mut().retain(|k| !keys.contains(k)));
+/// Programs changed, so any icon may have: the next `request` extracts it again.
+pub fn forget() {
+    CACHE.with(|c| c.borrow_mut().map.clear());
 }
 
-pub fn shown() {
-    KEEP.with(|k| *k.borrow_mut() = None);
-}
-
-/// The cached bitmap; valid until the next `retain` or `put` on this thread.
+/// The cached bitmap; valid until the next `forget` or `put` on this thread.
 pub fn cached(k: &Key) -> Option<HBITMAP> {
     CACHE.with(|c| c.borrow_mut().get(k).map(|b| b.0))
 }
 
 /// Queues an extraction unless the icon is cached or already requested; the result arrives as WM_APP_ICON.
-pub fn request(ui: HWND, k: Key) {
+/// `idle`: nobody looks at it yet, so it waits behind everything else.
+pub fn request(ui: HWND, k: Key, idle: bool) {
     if cached(&k).is_some() || !PENDING.with(|p| p.borrow_mut().insert(k.clone())) {
         return;
     }
-    send(ui, k);
+    send(ui, k, idle);
 }
 
-/// Extracts an icon that may have changed (the Recycle Bin's) again; the cached one stays until it arrives.
+/// Extracts an icon that may have changed again; the cached one stays until it arrives.
 pub fn reload(ui: HWND, k: Key) {
     if PENDING.with(|p| p.borrow_mut().insert(k.clone())) {
-        send(ui, k);
+        send(ui, k, false);
     }
 }
 
-fn send(ui: HWND, k: Key) {
+fn send(ui: HWND, k: Key, idle: bool) {
     WORKER.with(|w| {
         let mut w = w.borrow_mut();
         let tx = w.get_or_insert_with(|| spawn(ui.0 as isize));
-        let _ = tx.send((GENERATION.load(Relaxed), k));
+        let _ = tx.send((GENERATION.load(Relaxed), idle, k));
     });
 }
 
@@ -151,11 +143,7 @@ pub unsafe fn on_result(lp: LPARAM) -> Key {
     // SAFETY: per the contract above.
     let (k, h) = *unsafe { Box::from_raw(lp.0 as *mut (Key, isize)) };
     PENDING.with(|p| p.borrow_mut().remove(&k));
-    let b = Bitmap(HBITMAP(h as _));
-    // Hidden: a late result nobody shows is deleted here instead of cached.
-    if KEEP.with(|s| s.borrow().as_ref().is_none_or(|s| s.contains(&k))) {
-        CACHE.with(|c| c.borrow_mut().put(k.clone(), b));
-    }
+    CACHE.with(|c| c.borrow_mut().put(k.clone(), Bitmap(HBITMAP(h as _))));
     k
 }
 
@@ -169,12 +157,19 @@ fn extract(k: &Key) -> windows::core::Result<HBITMAP> {
     }
 }
 
-fn spawn(ui: isize) -> Sender<(u64, Key)> {
-    let (tx, rx) = mpsc::channel::<(u64, Key)>();
+fn spawn(ui: isize) -> Sender<Job> {
+    let (tx, rx) = mpsc::channel::<Job>();
     std::thread::spawn(move || {
         // SAFETY: the thread lives for the process; COM stays initialised for it.
         let _ = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) };
-        for (generation, k) in rx {
+        let mut queue = Vec::new();
+        loop {
+            // Asked for last, extracted first: what has just opened overtakes the rest.
+            for job in rx.try_iter() {
+                let at = if job.1 { 0 } else { queue.len() };
+                queue.insert(at, job);
+            }
+            let Some((generation, _, k)) = queue.pop().or_else(|| rx.recv().ok()) else { return };
             if generation != GENERATION.load(Relaxed) {
                 continue; // queued before a hide
             }

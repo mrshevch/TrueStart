@@ -257,7 +257,7 @@ impl Panel {
                         self.bitmaps.insert(k, b);
                     }
                 }
-                None => icons::request(self.hwnd, k),
+                None => icons::request(self.hwnd, k, false),
             }
         }
     }

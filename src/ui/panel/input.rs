@@ -45,11 +45,12 @@ impl Panel {
                 }
                 let hit = layout::hit(&self.rows, x, y);
                 if hit != self.hot {
-                    let delay = hit.filter(|&i| self.cascades(i)).map(|_| menu_delay());
+                    // Asked for on every row: only the first one after a cascade may skip the delay.
+                    let delay = hit.map(|i| (i, menu_delay())).filter(|&(i, _)| self.cascades(i));
                     // SAFETY: timers on our own window.
                     unsafe {
                         let _ = KillTimer(Some(self.hwnd), CASCADE_TIMER);
-                        if let Some(ms) = delay {
+                        if let Some((_, ms)) = delay {
                             SetTimer(Some(self.hwnd), CASCADE_TIMER, ms, None);
                         }
                     }

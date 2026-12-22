@@ -92,11 +92,15 @@ TrueStart too.
 ## Cascades and icons
 
 Popup menus are native and owner-drawn, filled when they open. A pinned folder shows at most 30 entries, the most recent
-ones. A name wider than 480 px (at 100%) ends with an ellipsis. A cascade closes when the pointer rests on another part of the
-panel for the system menu delay, at least 400 ms. None opens while the left button is down: it would swallow the click. Icons are extracted on a worker and appear when ready; the top level of "All apps" is requested as soon as the panel
-is shown. Folders there are merged from two places and have no path of their own, so they share the plain folder icon. While
-hidden, only the panel's own icons and that top level stay cached; the first open after a new scan extracts the top level
-again, because an update may have changed an icon. Dark menus use two undocumented `uxtheme` functions; without them menus
+ones. A name wider than 480 px (at 100%) ends with an ellipsis. A cascade opens after the system menu delay. Over other
+rows it stays open only while the pointer moves towards it, and closes 60 ms after that; the row the pointer went to then
+opens its own cascade at once. None opens while the left button is down: it would swallow the click.
+
+Icons are extracted on a worker, the last asked for first, and appear when ready. The top level of "All apps" is requested as
+soon as the panel is shown and waits behind everything else. Folders there are merged from two places and have no path of
+their own, so they share the plain folder icon. Icons stay cached while hidden, 512 at most. A folder cascade shows the
+cached ones and extracts them again for the next opening; the first open after a new scan empties the cache, because an
+update may have changed an icon. Dark menus use two undocumented `uxtheme` functions; without them menus
 are light.
 
 ## Program list
