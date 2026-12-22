@@ -93,6 +93,9 @@ the return puts it back, unless somebody else is signed in. UAC asks each time; 
   scaling closes an open menu.
 - A click counts only if the button goes down and up on the same row. After a click that closes the menu, the second half of a
   double-click is swallowed, or it would land in the window beneath.
+- A pinned program is dragged with the left button: from 8 px (at 100%) up or down on, the press is no click any more. The
+  panel's model holds the new order at once; the config gets it on release. Esc, a closing menu, a lost release or a new
+  model bring the old order back.
 - While the menu is open, a new program list or new usage counts wait until it closes: no row moves under the pointer. The
   first list and what the user changes in the menu show at once.
 - A dark wash (0.40) over the acrylic and an opacity of 0.82 keep dimmed text at a contrast of 4.5 or more over white.

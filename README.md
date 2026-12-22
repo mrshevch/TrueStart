@@ -76,7 +76,7 @@ setup or with `--block-system-start`; Search cannot yet. Without that, TrueStart
 | Search | installed programs and Windows settings; files go to Explorer | programs, settings, files and the web |
 | Ads and web results | none | possible |
 | Recycle Bin with "Empty", Terminal, Run | in the menu | not in the menu |
-| Recent files, jump lists, drag and drop, touch layout, account and phone panels | no | yes |
+| Recent files, jump lists, pinning by drag and drop, touch layout, account and phone panels | no | yes |
 | Works without the Windows Search index | yes | partly |
 
 ## Use
@@ -85,6 +85,7 @@ setup or with `--block-system-start`; Search cannot yet. Without that, TrueStart
 - Just type to search. Arrows and Enter work everywhere.
 - Rest the pointer on a folder or on "All apps" to open its cascade.
 - Right-click a program or folder to pin, unpin or move it, and the Recycle Bin to empty it.
+- Drag a pinned program up or down to change its place.
 - Right-click the buttons at the bottom to change the language, or to switch between GPU and CPU rendering.
 - In File Explorer, right-click a program or folder > "Show more options" > "Pin to TrueStart".
 

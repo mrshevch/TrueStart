@@ -20,6 +20,9 @@ pub const WM_APP_CLOSE: u32 = WM_APP + 5;
 /// lParam = `Box<(ContextTarget, ContextAction)>` pin edit from a context menu; the UI thread reclaims it.
 pub const WM_APP_PIN: u32 = WM_APP + 6;
 
+/// lParam = `Box<(String, usize)>`: a pinned program's id and its new place, after a drag; the UI thread reclaims it.
+pub const WM_APP_PLACE: u32 = WM_APP + 14;
+
 /// lParam = `Box<(icons::Key, isize)>` extracted icon posted by the icon worker; reclaimed by `icons::on_result`.
 pub const WM_APP_ICON: u32 = WM_APP + 7;
 

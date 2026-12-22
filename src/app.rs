@@ -311,6 +311,18 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 MODEL_NOW.set(true);
                 return LRESULT(0);
             }
+            WM_APP_PLACE => {
+                // SAFETY: lParam is the Box leaked by Panel::end_drag; reclaimed exactly once.
+                let (id, to) = *Box::from_raw(lp.0 as *mut (String, usize));
+                with_state(|s| {
+                    if pins::place_program(&mut s.cfg, &id, to) {
+                        s.save();
+                    }
+                });
+                // The panel shows the order already; a rebuild now would also move the recent rows under the pointer.
+                MODEL_DIRTY.set(true);
+                return LRESULT(0);
+            }
             WM_APP_DEFAULTS => {
                 // SAFETY: lParam is the box posted by scan::post_defaults; reclaimed exactly once.
                 let d = *Box::from_raw(lp.0 as *mut (Option<Handler>, Option<Handler>));

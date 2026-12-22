@@ -6,6 +6,8 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 
 ### Added
 
+- Drag a pinned program up or down in the left column to change its place; the new order is saved. Esc puts it back. A press
+  that moves more than 8 pixels up or down (at 100% scaling) is now a drag and no longer starts the program.
 - An icon near the clock. Its menu switches to the Windows Start menu for a while and back, or exits TrueStart until you sign
   in again. Where the Windows Start menu is turned off, Windows asks for permission each time. Windows may put the icon
   under the ^ arrow.
