@@ -125,7 +125,9 @@ renderer" means: footer, right click, "Отрисовка", "Процессор 
 | P32 | Right-click a pinned program | Open new window, file location and run as administrator (both absent for Store apps), unpin, move up/down (grey when impossible); each works, and moving keeps the panel open |
 | P32a | Drag a pinned program up or down, also past the ends of the list and out of the panel; release | Its row is lifted and follows the pointer, the neighbours make room; it stays in the nearest place, the panel stays open, nothing starts. The order survives a restart |
 | P32b | During such a drag press Esc and hold it; again, but press Win; again, but press Ctrl+Alt+Del and release there | The old order is back. Esc leaves the panel open, Win closes it; no row sticks to the pointer afterwards |
-| P32c | Click each pinned program with an unsteady hand | It starts |
+| P32c | Click each pinned and each recent program with an unsteady hand | It starts; nothing gets pinned |
+| P32d | Drag a recent program up between two pinned ones, release; again, but go back down before the release | Its row is lifted and covers the captions, the pinned ones make room, "Недавние" begins one row lower. It is pinned at that place and gone from the recent ones, the panel stays open; the second time nothing changes. The order survives a restart |
+| P32e | Unpin everything, then drag a recent program to the top of the column, also the first and the last one | "Закреплённые" and a dashed frame "Перетащите сюда, чтобы закрепить" appear, the recent rows move down; the frame gets brighter once a release pins. Esc, Win or a release below it bring the old picture back |
 | P33 | Right-click a frequent program and an application in the results | The same menu with "Закрепить", or "Открепить" if it is pinned |
 | P34 | Right-click Браузер, Редактор, Терминал, Скриншот | "Открыть новое окно" only |
 | P35 | Right-click Проводник, Параметры, Выполнить…, "Все программы", a Settings result | No menu |

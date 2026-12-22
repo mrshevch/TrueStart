@@ -67,12 +67,16 @@ struct Hit {
     id: String,
 }
 
-/// A pinned program under the pressed left button. While it moves, the model already holds the new order.
+/// A pinned or recent program under the pressed left button. While it moves, the model already holds it at its new place.
 #[derive(Clone, Copy)]
 struct Drag {
-    from: usize,
-    to: usize,
+    from: RowKind,
+    at: RowKind,
     press_y: f32,
+    /// Where its row was at the press: rows move during the drag.
+    start: f32,
+    /// A release now leaves it where it is.
+    keep: bool,
     /// Where its row is drawn; None until the pointer has gone far enough.
     top: Option<f32>,
 }
@@ -378,6 +382,10 @@ impl Panel {
     fn relayout(&mut self) {
         self.end_drag(false);
         self.pressed = None;
+        self.lay_out();
+    }
+
+    fn lay_out(&mut self) {
         let c = Counts { pinned_programs: self.model.pinned.len(), frequent: self.model.frequent.len(), pinned_folders: self.model.folders.len(), browser: self.model.browser.is_some(), editor: self.model.editor.is_some(), screenshot: self.model.launches.contains_key(SNIPPING_ID) };
         let (w, h, mut rows) = layout::layout(&c, self.scale(), self.menu_h);
         if self.searching() {

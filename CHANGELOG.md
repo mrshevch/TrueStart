@@ -6,6 +6,9 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 
 ### Added
 
+- Drag a recent program up to the pinned ones to pin it at that place. With nothing pinned, a frame "Drag here to pin" appears
+  near the top of the column. Esc puts the program back. A press on a recent program that moves more than 8 pixels up or down
+  (at 100% scaling) is now a drag and no longer starts it.
 - Drag a pinned program up or down in the left column to change its place; the new order is saved. Esc puts it back. A press
   that moves more than 8 pixels up or down (at 100% scaling) is now a drag and no longer starts the program.
 - An icon near the clock. Its menu switches to the Windows Start menu for a while and back, or exits TrueStart until you sign

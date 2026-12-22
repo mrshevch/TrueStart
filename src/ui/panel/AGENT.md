@@ -12,8 +12,9 @@ The panel's window, one `Panel` split by job.
 - `show` is the measured path to the first frame, 50 ms at most. No disk or catalog work before it is drawn.
 - The order in `show` matters: cloaked, shown, in front, drawn, uncloaked. Another order gives grey instead of acrylic, or a
   menu without the keyboard.
-- During a drag the model holds the new order and `Drag` the old place. Whatever replaces the model or the rows calls
-  `end_drag` first, or a stale index aborts the program.
+- During a drag the model holds the program at its new place and `Drag` the old one; a recent program changes from `frequent`
+  to `pinned` and back (`carry`). Whatever else replaces the model or the rows calls `end_drag` first, or a stale index
+  aborts the program: call `relayout`, not `lay_out`.
 - A click needs press and release on one row. No cascade opens while the left button is down: its menu would take the
   release.
 - After a choice call `leave`, not `hide`: it also stops the second half of a double-click.

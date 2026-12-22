@@ -96,6 +96,10 @@ the return puts it back, unless somebody else is signed in. UAC asks each time; 
 - A pinned program is dragged with the left button: from 8 px (at 100%) up or down on, the press is no click any more. The
   panel's model holds the new order at once; the config gets it on release. Esc, a closing menu, a lost release or a new
   model bring the old order back.
+- A recent program is dragged the same way. From 20 px up on, and nearer to the pinned ones than to the first recent row, it
+  moves over to them in the model and the rows are laid out anew; a release there pins it at that place. With nothing pinned
+  that place is the drop zone: it shows from one row below on, and a release pins once half the row is in it. Where a release
+  leads elsewhere, the program goes back.
 - While the menu is open, a new program list or new usage counts wait until it closes: no row moves under the pointer. The
   first list and what the user changes in the menu show at once.
 - A dark wash (0.40) over the acrylic and an opacity of 0.82 keep dimmed text at a contrast of 4.5 or more over white.
