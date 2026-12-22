@@ -6,3 +6,6 @@
 /spikes/
 /tools/
 /TODOS.md
+
+# Claude Code: local settings and working copies
+/.claude/

@@ -25,7 +25,11 @@ their PC. Published files must not link to them. Where `specs/start-menu/require
 
 ## How work goes here
 
-- `main` is the main branch and holds the latest state. Any other local branch is private history: never push it.
+- `main` holds the latest state and changes only through a pull request with green checks: a branch `feat/...`, `fix/...`,
+  `chore/...` or `release/...`, merged as one commit. A local branch without such a name is private history: never push it.
+- Every new bug gets a described manual test that shows it before it is repaired.
+- GitHub is used through `gh`.
+- A plan the user has approved is the permission to push the branch of that change and to merge it.
 - Specs come first: a change in behaviour updates `docs/architecture.md` in the same commit. No issue tracker.
 - A new dependency, or anything hard to reverse, needs the user's choice and an ADR.
 - Files, comments and commits are in English; the menu's own texts are in Russian and English.
@@ -38,7 +42,8 @@ their PC. Published files must not link to them. Where `specs/start-menu/require
 - Running `TrueStart-Setup.exe` or its uninstaller (`unins000.exe`): they do the same. Compiling the setup is fine.
 - `--block-system-start`, `--restore-system-start` and any script in `spikes/`: they change the whole PC.
 - Stopping `truestart.exe` or `truestart-helper.exe` that you did not start yourself.
-- Pushing to a remote.
+- Pushing to a remote or merging, except for a change whose plan the user has approved.
+- Creating a release or pushing a version tag.
 
 ## Never
 
