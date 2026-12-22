@@ -29,12 +29,18 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 - Dimmed text and captions are brighter and the panel is a little darker, so they stay readable over a white window.
 - While the menu is open, a newly installed or removed program does not move the rows. The change shows at the next opening.
 - The menu closes when you switch the virtual desktop with the keyboard, or when the resolution or the scaling changes.
+- The page of a release shows what changed and the checksum of the setup.
 - With a self-hiding taskbar the menu stands at the edge of the screen, not above an empty gap.
 
 ### Fixed
 
+- Win and Ctrl+Esc also work after a key was released while an administrator window was in front.
+- A pinned program on a network folder that is gone no longer keeps the other icons away.
+- A change made right before TrueStart ends is saved.
+- The menu no longer flashes after the PC wakes up from "Sleep".
 - A click on the Start button opens TrueStart also while an administrator window, such as Task Manager, is in front.
 - If Windows drops the mouse hook, it is installed again when the menu opens, and `mouse-hook.log` beside the settings notes it.
+  At 64 KB that file starts afresh.
 - A folder on a network that is gone no longer freezes the menu. Network folders say "(not found)" for a moment at each opening.
 - A Store app that was installed right after another was removed appears in the list.
 - One launch no longer lifts a program that you stopped using long ago to the top of the recent ones. Version 0.1.1 cannot read

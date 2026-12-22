@@ -24,10 +24,10 @@ The menu has three threads:
 
 - **Hook thread:** the low-level keyboard and mouse hooks. Callbacks read cached state and post messages, nothing else:
   Windows silently removes a slow hook. If the pointer has moved without the mouse hook when the menu opens, the hook is
-  installed again and `%APPDATA%\TrueStart\mouse-hook.log` gets a line.
+  installed again and `%APPDATA%\TrueStart\mouse-hook.log` gets a line; at 64 KB the file starts afresh.
 - **UI thread:** the panel, popup menus, UI Automation. Nothing slow runs here.
 - **Workers:** reading the program list, icons, folder names, saving the config, calls into Explorer that start something. They
-  post their results as a boxed value.
+  post their results as a boxed value. The end of the menu waits for the last save, 2 s at most.
 
 One menu runs per session, held by a mutex. A second start with `--show`, `--pin` or `--unpin` passes the command on with
 `WM_COPYDATA` and exits.
@@ -54,6 +54,9 @@ Dependencies: `windows`, `windows-core`, `serde`, `toml`.
 `input/winkey.rs` decides from key events alone. Win goes down: passed through, so every Win+key shortcut works. Another key
 follows: it was a shortcut. Win comes up alone: the hook injects an unassigned key (`0xE8`), so that Explorer sees a
 shortcut and does not open the system Start, and then toggles the menu. Injected keys are ignored.
+
+Windows hides the release of a key while an administrator window is in front. Before each real key press the hook therefore
+asks Windows which of Shift, Ctrl, Alt and Win are really down, left and right, and lets go of the others.
 
 Ctrl+Esc is swallowed and toggles the menu too; Ctrl+Shift+Esc passes. While an administrator window is in front Ctrl+Esc
 stays with Windows, as the helper swallows no keys. Win+Ctrl+Left, Right, D and F4 pass and close an open menu: it would
@@ -120,12 +123,13 @@ ones. A name wider than 480 px (at 100%) ends with an ellipsis. A cascade opens 
 rows it stays open only while the pointer moves towards it, and closes 60 ms after that; the row the pointer went to then
 opens its own cascade at once. None opens while the left button is down: it would swallow the click.
 
-Icons are extracted on a worker, the last asked for first, and appear when ready. The top level of "All apps" is requested as
-soon as the panel is shown and waits behind everything else. Folders there are merged from two places and have no path of
-their own, so they share the plain folder icon. Icons stay cached while hidden, 512 at most. A folder cascade shows the
-cached ones and extracts them again for the next opening; the first open after a new scan empties the cache, because an
-update may have changed an icon. Dark menus use two undocumented `uxtheme` functions; without them menus
-are light.
+Icons are extracted on a worker, the last asked for first, and appear when ready. If one takes over a second, as on a dead
+share, a new worker goes on with the rest; the late icon still shows when it comes, and is not asked for twice meanwhile.
+The top level of "All apps" is requested as soon as the panel is shown and waits behind everything else. Folders there are
+merged from two places and have no path of their own, so they share the plain folder icon. Icons stay cached while hidden,
+512 at most. A folder cascade shows the cached ones and extracts them again for the next opening; the first open after a
+new scan empties the cache, because an update may have changed an icon. Dark menus use two undocumented `uxtheme`
+functions; without them menus are light.
 
 ## Program list
 
@@ -164,7 +168,8 @@ Pins and usage counts follow in the same file.
 ## Languages
 
 Every text is `Text(russian, english)` in `ui/strings.rs`, so one without the other does not compile. A process sets its
-language once, before it reads its arguments. If another administrator confirms the UAC prompt, error boxes of that
+language once, after it has understood its arguments and before it shows a text. The helper started with `--keys` skips this:
+it reads no settings, only the file `away`. If another administrator confirms the UAC prompt, error boxes of that
 elevated half and the Explorer entry follow that administrator's language.
 
 ## Install and restart
@@ -180,6 +185,7 @@ elevated half and the Explorer entry follow that administrator's language.
 ## Release and site
 
 - Push a tag `v` + the version in Cargo.toml: `release.yml` checks, builds the setup and publishes it with its SHA-256.
+  The page shows that version's section of `CHANGELOG.md`; without the section or its link line nothing is published.
 - Publish only what GitHub built: a local build carries the path of your user folder, and so your account name, inside the exe.
 - `pages.yml` publishes `site/` together with `assets/`. The pages find the pictures only in that published folder.
 - `THIRD-PARTY-NOTICES.txt` is made by hand. After a change in Cargo.lock compare it with

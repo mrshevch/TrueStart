@@ -11,6 +11,7 @@ Run on the installed copy. Its hooks ignore injected input, so an agent can chec
 - After Win+L and unlock, the first lone Win toggles.
 - Ctrl+Esc toggles once, also when held; typing works at once. Ctrl+Shift+Esc opens Task Manager, and after it a plain Esc in another program still works.
 - With the menu open: Win+Ctrl+Right, Left, D and F4 close it; Win+V, Win+. and Win+Space do not.
+- Bring Task Manager to the front with Win and its number on the taskbar, let go of both keys there, click an ordinary window: Ctrl+Esc opens TrueStart at the first press. The same with the right Win key, then the left one alone.
 
 ## Start-button tracking
 
@@ -151,6 +152,7 @@ renderer" means: footer, right click, "Отрисовка", "Процессор 
 - Each context-menu item works, and pins survive a restart.
 - Resting the pointer on "All programs" or a pinned folder opens its cascade; Right arrow opens it at once; clicking a subfolder in a folder cascade opens it in Explorer.
 - Icons appear in the panel rows and in cascade items (possibly a moment after the menu opens).
+- Pin a program on a share, disconnect the network, start TrueStart and open it at once: all other rows have their icons within 1.5 s, and the menu answers all the time.
 - Right-click on an app inside All programs offers Pin, and the app appears in the pinned list.
 - Clicking a missing (dimmed) pinned folder offers Unpin.
 

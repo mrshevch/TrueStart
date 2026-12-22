@@ -16,8 +16,8 @@ hides the input of elevated windows from ordinary programs. TrueStart is meant f
   administrator rights. Breaks N4.
 - **A DLL in Explorer.** Open-Shell works that way. Tested on build 26100 (S4), see below.
 - **A small elevated helper.** A second process, started by Task Scheduler with highest privileges, that only
-  holds the keyboard hook and tells the menu to toggle. It reads no files and takes no input from other
-  programs. The menu itself stays unprivileged. No certificate and no code in Explorer.
+  holds the keyboard hook and tells the menu to toggle. It reads one small file, `away` (ADR 0006), and takes no
+  input from other programs. The menu itself stays unprivileged. No certificate and no code in Explorer.
 
 ## What S4 showed (Windows 11 26100)
 
@@ -45,8 +45,9 @@ holds a mouse hook. It swallows a left click on a Start button, and only under t
 
 ## Consequences
 
-- One more process (about 9 MB working set) that runs with administrator rights. It opens no files, reads no
-  config and accepts no commands; its exe is in Program Files, where only administrators can replace it.
+- One more process (about 9 MB working set) that runs with administrator rights. It reads no
+  config, only the file `away` (ADR 0006), and accepts no commands; its exe is in Program Files, where only
+  administrators can replace it.
 - If the helper stops, only this case falls back to the system Start; the scheduler restarts it within a minute.
 - The signed uiAccess build is dropped, with its build script. The signing certificate is not needed any more.
 

@@ -6,7 +6,7 @@
 | `layout.rs` | Pure: the rows, their places, keyboard navigation |
 | `menus.rs` | Native popup menus and cascades |
 | `tray.rs` | The tray icon and its menu; the switch runs on its own thread, because UAC waits |
-| `icons.rs` | Icons: a cache on the UI thread, one worker that extracts |
+| `icons.rs` | Icons: a cache on the UI thread, one worker that extracts; behind an extraction of over 1 s a new one goes on |
 | `searchbox.rs` | Pure: the text of the search field |
 | `strings.rs` | Every text, Russian and English |
 
