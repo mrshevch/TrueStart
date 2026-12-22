@@ -2,7 +2,7 @@
 
 What changed for the people who use TrueStart. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## [0.2.0] - 2026-12-23
 
 ### Added
 
@@ -72,5 +72,6 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 
 The first public release.
 
+[0.2.0]: https://github.com/MrShevch/TrueStart/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/MrShevch/TrueStart/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/MrShevch/TrueStart/releases/tag/v0.1.0
