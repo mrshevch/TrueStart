@@ -86,13 +86,11 @@ pub fn move_pin(cfg: &mut Config, key: &str, dir: Dir) -> bool {
     }
 }
 
-/// Moves a pinned program to the place `to`; the others keep their order.
-pub fn place_program(cfg: &mut Config, id: &str, to: usize) -> bool {
+/// Moves a program to the place `to` among the pinned ones, or pins it there; the others keep their order.
+pub fn place_program(cfg: &mut Config, p: PinnedProgram, to: usize) {
     let v = &mut cfg.pinned_programs;
-    let Some(i) = v.iter().position(|p| p.id == id) else { return false };
-    let p = v.remove(i);
+    let p = v.iter().position(|x| x.id == p.id).map_or(p, |i| v.remove(i));
     v.insert(to.min(v.len()), p);
-    true
 }
 
 #[cfg(test)]
@@ -163,12 +161,13 @@ mod tests {
         assert_eq!(ids(&c), ["a", "c", "b"]);
         assert!(move_pin(&mut c, "a", Dir::Down));
         assert_eq!(ids(&c), ["c", "a", "b"]);
-        assert!(place_program(&mut c, "c", 2));
+        place_program(&mut c, prog("c"), 2);
         assert_eq!(ids(&c), ["a", "b", "c"]);
-        assert!(place_program(&mut c, "c", 0));
+        place_program(&mut c, prog("c"), 0);
         assert_eq!(ids(&c), ["c", "a", "b"]);
-        assert!(place_program(&mut c, "c", 9)); // others were unpinned meanwhile
+        place_program(&mut c, prog("c"), 9); // others were unpinned meanwhile
         assert_eq!(ids(&c), ["a", "b", "c"]);
-        assert!(!place_program(&mut c, "zz", 0));
+        place_program(&mut c, prog("new"), 1);
+        assert_eq!(ids(&c), ["a", "new", "b", "c"]);
     }
 }

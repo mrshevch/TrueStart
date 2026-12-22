@@ -87,6 +87,7 @@ pub const OPEN_LOCATION: Text = Text("Расположение файла", "Ope
 pub const NEW_WINDOW: Text = Text("Открыть новое окно", "Open new window");
 pub const RUN_AS_ADMIN: Text = Text("Запуск от имени администратора", "Run as administrator");
 pub const PIN: Text = Text("Закрепить", "Pin");
+pub const PIN_ZONE: Text = Text("Перетащите сюда, чтобы закрепить", "Drag here to pin");
 pub const UNPIN: Text = Text("Открепить", "Unpin");
 pub const MOVE_UP: Text = Text("Переместить вверх", "Move up");
 pub const MOVE_DOWN: Text = Text("Переместить вниз", "Move down");

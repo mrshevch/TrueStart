@@ -75,8 +75,9 @@ pub(super) struct Fonts {
     /// 14 px, leading and trailing.
     text: IDWriteTextFormat,
     end: IDWriteTextFormat,
-    /// 12 px: captions and second lines.
+    /// 12 px: captions and second lines; centred in the drop zone.
     small: IDWriteTextFormat,
+    hint: IDWriteTextFormat,
     /// 16 px centred glyphs of the Windows 11 icon font.
     icon: IDWriteTextFormat,
 }
@@ -99,6 +100,7 @@ impl Fonts {
             text: make(family, 14.0, DWRITE_TEXT_ALIGNMENT_LEADING)?,
             end: make(family, 14.0, DWRITE_TEXT_ALIGNMENT_TRAILING)?,
             small: make(family, 12.0, DWRITE_TEXT_ALIGNMENT_LEADING)?,
+            hint: make(family, 12.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
             icon: make(w!("Segoe Fluent Icons"), 16.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
         })
     }
@@ -375,6 +377,24 @@ impl Panel {
             let name_x = cx + rad + PAD * sc;
             text(&self.name, &self.fonts.text, rect(name_x, cy - rad, self.size.0 as f32 - name_x - PAD * sc, 2.0 * rad), &white);
 
+            // Captions fill the bands the layout left above the two program sections; a dragged row covers them.
+            for (kind, caption) in [(RowKind::PinnedProgram(0), s::PINNED.get()), (RowKind::Frequent(0), s::RECENT.get())] {
+                if let Some(r) = self.rows.iter().find(|r| r.kind == kind) {
+                    let h = layout::CAPTION * sc;
+                    text(caption, &self.fonts.small, rect(r.x + PAD * sc, r.y - h, r.w - 2.0 * PAD * sc, h), &dim);
+                }
+            }
+            // The only pinned program is the recent one being dragged: its place is the drop zone, brighter once a release pins.
+            if let Some(d) = self.drag.filter(|d| d.at != d.from && matches!(d.from, RowKind::Frequent(_)) && self.model.pinned.len() == 1)
+                && let Some(r) = self.rows.iter().find(|r| r.kind == d.at)
+            {
+                let dash = D2D1_STROKE_STYLE_PROPERTIES { dashStyle: D2D1_DASH_STYLE_DASH, ..Default::default() };
+                let zone = shape(rect(r.x + sc, r.y + sc, r.w - 2.0 * sc, r.h - 2.0 * sc));
+                t.FillRoundedRectangle(&zone, &face);
+                t.DrawRoundedRectangle(&zone, if d.keep { &white } else { &edge_focus }, 1.5 * sc, &self.d2d.CreateStrokeStyle(&dash, None)?);
+                text(s::PIN_ZONE.get(), &self.fonts.hint, rect(r.x + PAD * sc, r.y, r.w - 2.0 * PAD * sc, r.h), &dim);
+            }
+
             // The program being dragged comes last, over the others, at the pointer's height.
             let held = self.drag.and_then(|d| Some((self.hot?, d.top?)));
             let order = self.rows.iter().copied().enumerate().filter(|&(i, _)| held.is_none_or(|(h, _)| h != i));
@@ -466,13 +486,6 @@ impl Panel {
                             text("▸", &self.fonts.end, label, &white);
                         }
                     }
-                }
-            }
-            // Captions fill the bands the layout left above the two program sections.
-            for (kind, caption) in [(RowKind::PinnedProgram(0), s::PINNED.get()), (RowKind::Frequent(0), s::RECENT.get())] {
-                if let Some(r) = self.rows.iter().find(|r| r.kind == kind) {
-                    let h = layout::CAPTION * sc;
-                    text(caption, &self.fonts.small, rect(r.x + PAD * sc, r.y - h, r.w - 2.0 * PAD * sc, h), &dim);
                 }
             }
             // A separator in every gap between groups of the right column.
