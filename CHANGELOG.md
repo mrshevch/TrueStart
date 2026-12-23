@@ -10,7 +10,10 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 
 ### Changed
 
-- All menus look like the panel: "All apps", the folders, the right-click menus, Power, the menu of the bottom row and that of
+- All settings are in the menu of the icon near the clock. The language and the rendering were behind a right-click on the
+  buttons at the bottom of the menu, which now does nothing.
+- The menu of the icon near the clock is about half as wide. Its first item is now called "Windows Start menu".
+- All menus look like the panel: "All apps", the folders, the right-click menus, Power and the menu of
   the icon near the clock are translucent with round corners, and their text is as large as the panel's.
 - The menus follow a contrast theme of Windows with its colours, and their rows grow with the text size set in Windows.
 - "All apps" takes about 0.03 s to open instead of 0.013 s, and lists are a little wider. With a large text size and very

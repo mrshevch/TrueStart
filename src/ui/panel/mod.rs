@@ -348,11 +348,8 @@ impl Panel {
         self.render = r;
         self.hw_failed = false;
         self.drop_target();
-        let made = self.ensure_target();
-        report("render target", made);
-        if self.visible {
-            self.paint();
-        }
+        // Also while hidden: a GPU target that never drew keeps its memory, 3 MB for each change.
+        self.paint();
     }
 
     fn searching(&self) -> bool {

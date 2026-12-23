@@ -26,10 +26,10 @@ pub const WM_APP_PLACE: u32 = WM_APP + 14;
 /// lParam = `Box<(icons::Key, isize)>` extracted icon posted by the icon worker; reclaimed by `icons::on_result`.
 pub const WM_APP_ICON: u32 = WM_APP + 7;
 
-/// wParam = `Render` discriminant chosen in the footer menu; the app saves it and switches the target.
+/// wParam = `Render` discriminant chosen in the tray menu; the app saves it and switches the target.
 pub const WM_APP_RENDER: u32 = WM_APP + 8;
 
-/// wParam = `Language` discriminant chosen in the footer menu; the app saves it and applies it.
+/// wParam = `Language` discriminant chosen in the tray menu; the app saves it and applies it.
 pub const WM_APP_LANGUAGE: u32 = WM_APP + 11;
 
 /// From the tray icon (`tray::on_message`).

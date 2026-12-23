@@ -86,7 +86,7 @@ setup or with `--block-system-start`; Search cannot yet. Without that, TrueStart
 - Rest the pointer on a folder or on "All apps" to open its cascade.
 - Right-click a program or folder to pin, unpin or move it, and the Recycle Bin to empty it.
 - Drag a recent program up to the pinned ones to pin it there, or a pinned program up or down to change its place.
-- Right-click the buttons at the bottom to change the language, or to switch between GPU and CPU rendering.
+- Click the icon near the clock for the settings: the language, GPU or CPU rendering, simple menus.
 - In File Explorer, right-click a program or folder > "Show more options" > "Pin to TrueStart".
 
 ## Good to know

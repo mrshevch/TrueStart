@@ -8,14 +8,13 @@ use windows::core::Result;
 use super::{Hit, Panel, RECYCLE_BIN, SNIPPING_ID, TERMINAL_ID, report};
 use crate::catalog::defaults::Handler;
 use crate::catalog::{self, Launch};
-use crate::config::{Language, Render};
 use crate::input::hooks;
-use crate::messages::{WM_APP_LANGUAGE, WM_APP_LAUNCHED, WM_APP_PIN, WM_APP_RENDER};
+use crate::messages::{WM_APP_LAUNCHED, WM_APP_PIN};
 use crate::search::EntryKind;
 use crate::system::actions::{self, Power};
 use crate::system::running;
 use crate::ui::layout::{Place, RowKind};
-use crate::ui::menulook::{self, Item};
+use crate::ui::menulook::Item;
 use crate::ui::menus::{self, CascadeRoot, ContextAction, ContextTarget, Picked};
 use crate::ui::strings as s;
 use crate::win::{com_thread, confirm, message, post_box};
@@ -241,7 +240,6 @@ impl Panel {
                 }
                 return;
             }
-            RowKind::Lock | RowKind::Sleep | RowKind::Power => return self.footer_menu(at),
             _ => return,
         };
         let a = menus::item_context_menu(self.hwnd, at, &t);
@@ -298,42 +296,5 @@ impl Panel {
         let n = menus::popup(self.hwnd, shown, align, pt);
         self.after_popup();
         n
-    }
-
-    /// Footer popup: the renderer and the language, a submenu each. The app applies and saves the choice once this handler
-    /// has released the panel.
-    fn footer_menu(&mut self, at: POINT) {
-        let (gpu, ru) = (self.render == Render::Hardware, s::russian());
-        let render = |r, label: s::Text, on| (WM_APP_RENDER, r as usize, label.get(), on);
-        let language = |l, label, on| (WM_APP_LANGUAGE, l as usize, label, on);
-        let groups = [
-            (s::RENDERING.get(), [render(Render::Hardware, s::RENDER_GPU, gpu), render(Render::Software, s::RENDER_CPU, !gpu)]),
-            (s::LANGUAGE, [language(Language::Ru, s::LANGUAGE_RU, ru), language(Language::En, s::LANGUAGE_EN, !ru)]),
-        ];
-        let mut choices = Vec::new();
-        let Some(_dressed) = menulook::dress(at) else { return };
-        // SAFETY: menus we own, destroyed before return (a submenu is destroyed with its parent).
-        let cmd = unsafe {
-            let Ok(menu) = CreatePopupMenu() else { return };
-            for (title, items) in groups {
-                let Ok(sub) = CreatePopupMenu() else { continue };
-                for (msg, choice, label, on) in items {
-                    choices.push((msg, choice));
-                    let id = choices.len();
-                    menulook::add(sub, id, None, Item { label: label.into(), checked: on, indent: true, ..Default::default() });
-                }
-                menulook::add(menu, 0, Some(sub), Item { label: title.into(), ..Default::default() });
-            }
-            hooks::set_popup_open(true);
-            let cmd = TrackPopupMenuEx(menu, (TPM_RETURNCMD | TPM_RIGHTBUTTON).0, at.x, at.y, self.hwnd, None).0;
-            hooks::set_popup_open(false);
-            let _ = DestroyMenu(menu);
-            cmd
-        };
-        self.after_popup();
-        if let Some(&(msg, choice)) = (cmd as usize).checked_sub(1).and_then(|n| choices.get(n)) {
-            // SAFETY: posting to our own window.
-            let _ = unsafe { PostMessageW(Some(self.hwnd), msg, WPARAM(choice), LPARAM(0)) };
-        }
     }
 }

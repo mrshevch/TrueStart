@@ -24,7 +24,7 @@ use windows::core::{PWSTR, Result, w};
 use super::icons::{self, Key};
 use super::panel::{DIM, WASH, font_family, glass};
 
-/// One menu item. `indent` keeps the column of icons and marks free.
+/// One menu item. `indent` keeps the column of icons and marks free; without it the mark stands on the right, where the arrows are.
 #[derive(Default)]
 pub struct Item {
     pub label: String,
@@ -33,6 +33,8 @@ pub struct Item {
     pub grayed: bool,
     pub checked: bool,
     pub separator: bool,
+    /// A submenu, if not empty: `menus::popup` builds it.
+    pub sub: Vec<Item>,
 }
 
 struct Row {
@@ -369,12 +371,12 @@ impl Look {
                 row.text.SetMaxWidth((fw - around).max(1.0))?;
                 row.text.SetMaxHeight(fh)?;
                 t.DrawTextLayout(Vector2 { x: left, y: 0.0 }, &row.text, brush(colour), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                let arrow = D2D_RECT_F { left: fw - 24.0 * sc, top: 0.0, right: fw, bottom: fh };
                 if row.popup {
-                    let arrow = D2D_RECT_F { left: fw - 24.0 * sc, top: 0.0, right: fw, bottom: fh };
                     t.DrawText(&"▸".encode_utf16().collect::<Vec<_>>(), &self.font, &arrow, brush(colour), D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
                 }
                 if dis.itemState.0 & ODS_CHECKED.0 != 0 {
-                    let mark = D2D_RECT_F { left: 14.0 * sc, top: 0.0, right: left, bottom: fh };
+                    let mark = if it.indent { D2D_RECT_F { left: 14.0 * sc, right: left, ..arrow } } else { arrow };
                     t.DrawText(&"✓".encode_utf16().collect::<Vec<_>>(), &self.font, &mark, brush(colour), D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
                 }
             }

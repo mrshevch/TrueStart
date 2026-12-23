@@ -410,7 +410,9 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 return LRESULT(0);
             }
             WM_APP_TRAY => {
-                tray::on_message(hwnd, wp, lp);
+                let mut render = Render::default();
+                with_state(|s| render = s.cfg.render);
+                tray::on_message(hwnd, wp, lp, render);
                 return LRESULT(0);
             }
             WM_APP_MODE => {
