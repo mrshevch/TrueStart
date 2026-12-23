@@ -29,7 +29,7 @@ English or Russian.
 - **Light.** About 3 MB of memory once hidden for a minute.
 - **The Windows Start menu can be turned off** and kept out of memory, if you want that. You can bring it back at any time.
 - **One click back.** The icon near the clock switches to the Windows Start menu and back, or exits TrueStart until you sign in
-  again.
+  again. It can also make the translucent menus plain and opaque.
 - **Nothing is sent anywhere.** No ads, no web results, no telemetry.
 
 <table>

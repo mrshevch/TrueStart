@@ -18,6 +18,7 @@ pub struct Config {
     pub usage: BTreeMap<String, Usage>,
     pub render: Render,
     pub language: Language,
+    pub menus: Menus,
 }
 
 /// Direct2D render target type. Hardware falls back to software if creation fails.
@@ -29,6 +30,18 @@ pub enum Render {
     #[default]
     #[serde(other)]
     Hardware,
+}
+
+/// Look of the popup menus.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Menus {
+    /// Opaque and square, as up to 0.2.0.
+    Simple,
+    // Also what an unknown value means, for the same reason as in `Render`.
+    #[default]
+    #[serde(other)]
+    Glass,
 }
 
 /// Language of the menu and its messages.
@@ -76,6 +89,7 @@ impl Default for Config {
             usage: BTreeMap::new(),
             render: Render::default(),
             language: Language::default(),
+            menus: Menus::default(),
         }
     }
 }
@@ -265,6 +279,15 @@ mod tests {
             LoadOutcome::Loaded(c) => assert_eq!((c.pinned_programs[0].id.as_str(), c.usage["a"].count), ("a", 3.0)),
             o => panic!("{o:?}"),
         }
+    }
+
+    #[test]
+    fn simple_menus_are_kept_and_anything_else_is_the_new_look() {
+        for (text, want) in [("version = 3\n", Menus::Glass), ("menus = \"simple\"\n", Menus::Simple), ("menus = \"round\"\n", Menus::Glass)] {
+            assert_eq!(parse(text.as_bytes()).unwrap().menus, want, "{text}");
+        }
+        let c = Config { menus: Menus::Simple, ..Default::default() };
+        assert_eq!(parse(toml::to_string(&c).unwrap().as_bytes()), Some(c));
     }
 
     #[test]

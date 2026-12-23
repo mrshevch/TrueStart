@@ -34,8 +34,8 @@ fn rgba(r: f32, g: f32, b: f32, a: f32) -> D2D1_COLOR_F {
 
 /// Black wash over the acrylic and the opacity of dimmed text. Together they keep dimmed text at a contrast of 4.5 or more
 /// over a white window: 5.5 on the panel, 4.6 on the field and the right block.
-const WASH: f32 = 0.40;
-const DIM: f32 = 0.82;
+pub const WASH: f32 = 0.40;
+pub const DIM: f32 = 0.82;
 /// Content padding inside any container, and the right rows' inset in their block (layout.rs grid).
 const PAD: f32 = 12.0;
 const RIGHT_INSET: f32 = 4.0;
@@ -57,7 +57,7 @@ pub(super) fn accent() -> D2D1_COLOR_F {
 }
 
 /// Segoe UI Variable if installed, else Segoe UI.
-pub(super) fn font_family(dw: &IDWriteFactory) -> Result<PCWSTR> {
+pub fn font_family(dw: &IDWriteFactory) -> Result<PCWSTR> {
     // SAFETY: out pointers are valid locals.
     unsafe {
         let mut coll = None;

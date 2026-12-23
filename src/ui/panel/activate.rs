@@ -3,7 +3,7 @@
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::ClientToScreen;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{PCWSTR, Result};
+use windows::core::Result;
 
 use super::{Hit, Panel, RECYCLE_BIN, SNIPPING_ID, TERMINAL_ID, report};
 use crate::catalog::defaults::Handler;
@@ -15,9 +15,10 @@ use crate::search::EntryKind;
 use crate::system::actions::{self, Power};
 use crate::system::running;
 use crate::ui::layout::{Place, RowKind};
+use crate::ui::menulook::{self, Item};
 use crate::ui::menus::{self, CascadeRoot, ContextAction, ContextTarget, Picked};
 use crate::ui::strings as s;
-use crate::win::{com_thread, confirm, message, post_box, wide};
+use crate::win::{com_thread, confirm, message, post_box};
 
 fn tell(what: &str, r: Result<()>) {
     if let Err(e) = &r {
@@ -293,7 +294,8 @@ impl Panel {
 
     /// A flat popup menu of (label, enabled) items at `pt` (screen px); the index of the chosen one.
     fn popup(&mut self, items: &[(&str, bool)], align: TRACK_POPUP_MENU_FLAGS, pt: POINT) -> Option<usize> {
-        let n = menus::popup(self.hwnd, items, align, pt);
+        let shown = items.iter().map(|&(label, on)| Item { label: label.into(), grayed: !on, ..Default::default() }).collect();
+        let n = menus::popup(self.hwnd, shown, align, pt);
         self.after_popup();
         n
     }
@@ -309,7 +311,8 @@ impl Panel {
             (s::LANGUAGE, [language(Language::Ru, s::LANGUAGE_RU, ru), language(Language::En, s::LANGUAGE_EN, !ru)]),
         ];
         let mut choices = Vec::new();
-        // SAFETY: menus we own, destroyed before return (a submenu is destroyed with its parent); strings outlive AppendMenuW (it copies them).
+        let Some(_dressed) = menulook::dress(at) else { return };
+        // SAFETY: menus we own, destroyed before return (a submenu is destroyed with its parent).
         let cmd = unsafe {
             let Ok(menu) = CreatePopupMenu() else { return };
             for (title, items) in groups {
@@ -317,12 +320,9 @@ impl Panel {
                 for (msg, choice, label, on) in items {
                     choices.push((msg, choice));
                     let id = choices.len();
-                    let _ = AppendMenuW(sub, MF_STRING, id, PCWSTR(wide(label).as_ptr()));
-                    if on {
-                        let _ = CheckMenuRadioItem(sub, id as u32, id as u32, id as u32, MF_BYCOMMAND.0);
-                    }
+                    menulook::add(sub, id, None, Item { label: label.into(), checked: on, indent: true, ..Default::default() });
                 }
-                let _ = AppendMenuW(menu, MF_POPUP, sub.0 as usize, PCWSTR(wide(title).as_ptr()));
+                menulook::add(menu, 0, Some(sub), Item { label: title.into(), ..Default::default() });
             }
             hooks::set_popup_open(true);
             let cmd = TrackPopupMenuEx(menu, (TPM_RETURNCMD | TPM_RIGHTBUTTON).0, at.x, at.y, self.hwnd, None).0;

@@ -10,9 +10,10 @@ use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
+use super::menulook::{self, Item};
 use super::{menus, strings as s};
 use crate::input::hooks;
-use crate::messages::{WM_APP_MODE, WM_APP_TRAY};
+use crate::messages::{WM_APP_MENUS, WM_APP_MODE, WM_APP_TRAY};
 use crate::system::away::{self, Mode};
 use crate::system::stage2;
 use crate::win::message;
@@ -71,10 +72,12 @@ pub fn on_message(hwnd: HWND, wp: WPARAM, lp: LPARAM) {
         // Without the foreground a click elsewhere would not close the menu.
         let front = GetForegroundWindow();
         let _ = SetForegroundWindow(hwnd);
-        let n = menus::popup(hwnd, &[(first.get(), true), (s::TRAY_EXIT.get(), true)], TPM_RIGHTALIGN | TPM_BOTTOMALIGN, at);
+        let item = |text: s::Text, checked| Item { label: text.get().into(), checked, indent: true, ..Default::default() };
+        let items = vec![item(first, false), item(s::TRAY_SIMPLE, menulook::simple()), item(s::TRAY_EXIT, false)];
+        let n = menus::popup(hwnd, items, TPM_RIGHTALIGN | TPM_BOTTOMALIGN, at);
         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
-        // Not after a choice: UAC comes to the front only for the program that is there.
-        if n.is_none() && GetForegroundWindow() == hwnd {
+        // Not after a choice that may ask: UAC comes to the front only for the program that is there.
+        if matches!(n, None | Some(1)) && GetForegroundWindow() == hwnd {
             let _ = SetForegroundWindow(front);
         }
         n
@@ -83,6 +86,10 @@ pub fn on_message(hwnd: HWND, wp: WPARAM, lp: LPARAM) {
     match chosen {
         Some(0) if hooks::away() => go(hwnd, || change(Mode::Active)),
         Some(0) => go(hwnd, || change(Mode::Switched { blocked: false })),
+        Some(1) => {
+            // SAFETY: posting to our own window.
+            let _ = unsafe { PostMessageW(Some(hwnd), WM_APP_MENUS, WPARAM(0), LPARAM(0)) };
+        }
         Some(_) => go(hwnd, || change(Mode::Exited)),
         None => {}
     }

@@ -2,6 +2,7 @@
 
 pub mod icons;
 pub mod layout;
+pub mod menulook;
 pub mod menus;
 pub mod panel;
 pub mod searchbox;
