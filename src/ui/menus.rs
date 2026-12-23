@@ -97,8 +97,8 @@ thread_local! {
     static TRACKING: Cell<bool> = const { Cell::new(false) };
     /// The panel row (screen px) that opened the cascade.
     static ANCHOR: Cell<RECT> = const { Cell::new(RECT { left: 0, top: 0, right: 0, bottom: 0 }) };
-    /// The pointer is on another part of the panel: where it was when LEAVE_TIMER last started.
-    static LEAVING: Cell<Option<POINT>> = const { Cell::new(None) };
+    /// The pointer is off the row whose list is open: its move when LEAVE_TIMER last started.
+    static LEAVING: Cell<Option<MSG>> = const { Cell::new(None) };
     /// The last cascade closed because the pointer went to another row: that row need not wait again.
     static SWITCHING: Cell<bool> = const { Cell::new(false) };
     /// A repaint of open menus is scheduled: icons arriving in a burst repaint once, not once each.
@@ -110,7 +110,7 @@ thread_local! {
 /// Timer ids on the owner (panel) window; see panel.rs CASCADE_TIMER for the others.
 const REPAINT_TIMER: usize = 3;
 const LEAVE_TIMER: usize = 4;
-/// A cascade closes this long after the pointer, on other rows, last moved towards it.
+/// A list closes this long after the pointer, on other rows, last moved towards it.
 const LEAVE_MS: u32 = 60;
 
 /// The pointer is on the panel but off the row that opened the cascade.
@@ -218,7 +218,7 @@ pub fn apply_pin(cfg: &mut Config, t: &ContextTarget, a: ContextAction) -> bool 
 
 impl Model {
     fn entry(label: &str, icon: Option<Key>) -> Item {
-        Item { label: label.into(), icon, indent: true, ..Default::default() }
+        Item { label: label.into(), icon, ..Default::default() }
     }
 
     fn item(&mut self, menu: HMENU, label: &str, p: Picked, icon: Option<String>) {
@@ -345,9 +345,11 @@ pub fn prefetch(owner: HWND) {
     })
 }
 
-/// Shows the cascade at `at` (screen px) and returns what was chosen. Submenus fill as they open.
-pub fn open_cascade(owner: HWND, at: POINT, anchor: RECT, root: CascadeRoot) -> Option<Picked> {
+/// Shows the cascade of the panel's row at `anchor` (screen px) and returns what was chosen. Submenus fill as they open.
+/// `joined` is told once the list has its place, and on which side of the row.
+pub fn open_cascade(owner: HWND, anchor: RECT, root: CascadeRoot, joined: &mut dyn FnMut(bool)) -> Option<Picked> {
     ANCHOR.set(anchor);
+    let at = POINT { x: anchor.right, y: anchor.top };
     let _dressed = menulook::dress(at)?;
     // SAFETY: menu, hook and tracking calls on the UI thread that owns `owner`; all are undone below.
     unsafe {
@@ -370,11 +372,12 @@ pub fn open_cascade(owner: HWND, at: POINT, anchor: RECT, root: CascadeRoot) -> 
         // The root fills on its own WM_INITMENUPOPUP, like every submenu.
         m.subs.insert(menu.0 as isize, (node, false));
         MENU.with(|x| *x.borrow_mut() = Some(m));
+        menulook::grow(menu, anchor, joined);
         let hook = SetWindowsHookExW(WH_MSGFILTER, Some(filter), None, GetCurrentThreadId()).ok();
         TRACKING.set(true);
         icons::hold(true);
         hooks::set_popup_open(true);
-        let cmd = TrackPopupMenuEx(menu, (TPM_RETURNCMD | TPM_LEFTALIGN | TPM_TOPALIGN).0, at.x, at.y, owner, None).0;
+        let cmd = TrackPopupMenuEx(menu, (TPM_RETURNCMD | TPM_NOANIMATION | TPM_LEFTALIGN | TPM_TOPALIGN).0, at.x, at.y, owner, None).0;
         hooks::set_popup_open(false);
         TRACKING.set(false);
         LEAVING.set(None);
@@ -417,7 +420,11 @@ pub fn on_message(owner: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESU
             unsafe {
                 let _ = KillTimer(Some(owner), LEAVE_TIMER);
                 let _ = GetCursorPos(&mut pt);
-                if LEAVING.take().is_some() && TRACKING.get() && strayed(owner, pt) {
+                if let Some(m) = LEAVING.get().filter(|_| menulook::off_row(pt).is_some()) {
+                    // The menu gets the move that was held back, and all that follow.
+                    LEAVING.set(Some(MSG { message: WM_NULL, ..m }));
+                    let _ = PostMessageW(Some(m.hwnd), WM_MOUSEMOVE, m.wParam, m.lParam);
+                } else if LEAVING.take().is_some() && TRACKING.get() && strayed(owner, pt) {
                     SWITCHING.set(true);
                     let _ = EndMenu();
                 }
@@ -530,13 +537,20 @@ unsafe extern "system" fn filter(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         if msg.message == WM_MOUSEMOVE
             && let Some((owner, root)) = with_model(|m| Some((m.owner, m.root)))
         {
-            if !strayed(owner, msg.pt) {
+            let sub = menulook::off_row(msg.pt);
+            let list = sub.or_else(|| strayed(owner, msg.pt).then(|| menu_rect(root)));
+            if list.is_none() {
                 LEAVING.set(None);
+            }
             // Measured from the last start, not the last move: single steps of a slow hand point anywhere.
-            } else if LEAVING.get().is_none_or(|from| towards(from, msg.pt, menu_rect(root))) {
-                LEAVING.set(Some(msg.pt));
+            if list.is_some_and(|r| LEAVING.get().is_none_or(|from| towards(from.pt, msg.pt, r))) {
+                LEAVING.set(Some(*msg));
                 // SAFETY: a timer on our own window.
                 unsafe { SetTimer(Some(owner), LEAVE_TIMER, LEAVE_MS, None) };
+            }
+            // Held back: the menu would go to the row under the pointer, at once if Windows has no delay set.
+            if sub.is_some() && LEAVING.get().is_some_and(|m| m.message != WM_NULL && m.pt == msg.pt) {
+                return LRESULT(1);
             }
         }
     }
@@ -580,26 +594,26 @@ pub fn item_context_menu(owner: HWND, at: POINT, target: &ContextTarget) -> Opti
     let mut items = Vec::new();
     let (pinned, up, down) = match target {
         ContextTarget::Program { app, pinned, up, down } => {
-            items.push((NewWindow, s::NEW_WINDOW.get(), true));
+            items.push((NewWindow, s::NEW_WINDOW.get(), "\u{E78B}", true));
             if let Launch::Link(p) = &app.launch {
-                items.push((OpenLocation, s::OPEN_LOCATION.get(), true));
+                items.push((OpenLocation, s::OPEN_LOCATION.get(), "\u{E838}", true));
                 if pins::classify(p, false).is_some() {
-                    items.push((RunAsAdmin, s::RUN_AS_ADMIN.get(), true));
+                    items.push((RunAsAdmin, s::RUN_AS_ADMIN.get(), "\u{E7EF}", true));
                 }
             }
             (*pinned, *up, *down)
         }
         ContextTarget::Folder { pinned, exists, up, down, .. } => {
-            items.push((Open, s::OPEN.get(), *exists));
+            items.push((Open, s::OPEN.get(), "\u{E8E5}", *exists));
             (*pinned, *up, *down)
         }
     };
-    items.push(if pinned { (Unpin, s::UNPIN.get(), true) } else { (Pin, s::PIN.get(), true) });
+    items.push(if pinned { (Unpin, s::UNPIN.get(), "\u{E77A}", true) } else { (Pin, s::PIN.get(), "\u{E718}", true) });
     if pinned {
-        items.push((MoveUp, s::MOVE_UP.get(), up));
-        items.push((MoveDown, s::MOVE_DOWN.get(), down));
+        items.push((MoveUp, s::MOVE_UP.get(), "\u{E74A}", up));
+        items.push((MoveDown, s::MOVE_DOWN.get(), "\u{E74B}", down));
     }
-    let shown = items.iter().map(|&(_, label, on)| Item { label: label.into(), grayed: !on, ..Default::default() }).collect();
+    let shown = items.iter().map(|&(_, label, glyph, on)| Item { label: label.into(), glyph: Some(glyph), grayed: !on, ..Default::default() }).collect();
     popup(owner, shown, TPM_LEFTALIGN, at).map(|n| items[n].0)
 }
 
@@ -631,7 +645,7 @@ pub fn popup(owner: HWND, items: Vec<Item>, align: TRACK_POPUP_MENU_FLAGS, at: P
     let cmd = unsafe {
         let menu = CreatePopupMenu().ok()?;
         append(menu, items, &mut 0);
-        let flags = TPM_RETURNCMD | TPM_RIGHTBUTTON | align | if nested { TPM_RECURSE } else { Default::default() };
+        let flags = TPM_RETURNCMD | TPM_NOANIMATION | TPM_RIGHTBUTTON | align | if nested { TPM_RECURSE } else { Default::default() };
         hooks::set_popup_open(true);
         let cmd = TrackPopupMenuEx(menu, flags.0, at.x, at.y, owner, None).0;
         hooks::set_popup_open(nested);

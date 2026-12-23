@@ -4,6 +4,7 @@
 |---|---|
 | `architecture.md` | How it works now and what must stay true |
 | `manual-checks.md` | Checks on the real screen that no test covers |
+| `KNOWN_ISSUES.md` | Known faults that are not repaired, and what was tried |
 | `adr/` | Decisions that are hard to reverse |
 
 - A change in behaviour updates `architecture.md` in the same commit. It describes today, not history.

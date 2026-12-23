@@ -6,5 +6,6 @@ pub mod menulook;
 pub mod menus;
 pub mod panel;
 pub mod searchbox;
+mod sheet;
 pub mod strings;
 pub mod tray;

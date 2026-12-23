@@ -8,7 +8,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
-use windows::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE};
+use windows::Win32::Graphics::Dwm::{DwmExtendFrameIntoClientArea, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Graphics::Imaging::*;
@@ -16,22 +16,24 @@ use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::System::Threading::GetCurrentThreadId;
 use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
-use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_CHECKED, ODS_SELECTED};
+use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_CHECKED, ODS_SELECTED, MARGINS};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{PWSTR, Result, w};
+use windows::core::{Interface, PWSTR, Result, w};
 
 use super::icons::{self, Key};
-use super::panel::{CORNER, DIM, WASH, dwm_set, font_family, glass};
+use super::panel::{CORNER, DIM, EDGE, LIT, SMALL, TEXT, WASH, dwm_set};
+use super::sheet::{self, Sheet};
 use super::strings as s;
 
-/// One menu item. `indent` keeps the column of icons and marks free; without it the mark stands on the right, where the arrows are.
+/// One menu item.
 #[derive(Default)]
 pub struct Item {
     pub label: String,
     pub icon: Option<Key>,
-    pub indent: bool,
+    /// In a small menu: its line icon, or "" for text alone. The rows are as high as those of Power.
+    pub glyph: Option<&'static str>,
     pub grayed: bool,
     pub checked: bool,
     pub separator: bool,
@@ -50,28 +52,30 @@ pub enum PowerRow {
 }
 
 struct PowerList {
-    mouse: Option<HHOOK>,
     /// The menu window, screen px, and the heights of its rows: the actions and, at the bottom, the button.
     at: RECT,
     row_h: i32,
     button_h: i32,
-    /// From whole pixels to where the panel draws the button: without it the text jumps on opening.
-    off: (f32, f32),
-    /// The button's text, which does not follow the text size of Windows.
+    /// The button's text and arrow, which do not follow the text size of Windows.
     font: IDWriteTextFormat,
-    icon: IDWriteTextFormat,
+    arrow: IDWriteTextFormat,
 }
 
 /// Where the text of a power row begins, as on the button, and the least room after it.
 const POWER_TEXT: f32 = 36.0;
 const POWER_END: f32 = 7.0;
-/// White over the button's row, at rest and selected: it alone divides the row from the others. White text keeps 4.5:1 on
-/// it over a white window.
+/// White over the button's row in the simple look, at rest and selected: it alone divides the row from the others.
 const BUTTON: (f32, f32) = (0.22, 0.30);
+
+/// The rows of a list, as high as the folders in the panel. Those of small menus have 36 px, like Power.
+const ROW: f32 = 32.0;
 
 struct Row {
     item: Item,
-    popup: bool,
+    /// Its menu and place there, and the submenu it opens.
+    menu: HMENU,
+    pos: u32,
+    popup: Option<HMENU>,
     text: IDWriteTextLayout,
     width: f32,
 }
@@ -87,11 +91,65 @@ struct Colours {
     contrast: bool,
 }
 
+/// An open menu whose frame, glass and rim are ours.
+struct Win {
+    hwnd: HWND,
+    menu: HMENU,
+    /// Screen px.
+    at: RECT,
+    joint: Option<Joint>,
+    sheet: Option<Sheet>,
+}
+
+/// Where a list has grown out of a row, with which it is one shape.
+struct Joint {
+    /// The list stands on the left of the row.
+    left: bool,
+    /// The row, screen px, and its place in `Look::rows`; the panel's rows have none.
+    row: RECT,
+    from: Option<usize>,
+}
+
+/// The panel row a cascade opens from.
+struct Root {
+    menu: HMENU,
+    row: RECT,
+    /// Told once on which side the list has joined the row.
+    joined: Option<*mut dyn FnMut(bool)>,
+}
+
+/// A list of `size` beside `row`: top to top, else bottom to bottom, else at the edge of the screen but still along the
+/// whole row. The second value: it stands on the left, tried first with `left_first`. `None`: no room on either side.
+fn beside(row: RECT, size: (i32, i32), work: RECT, left_first: bool) -> Option<(RECT, bool)> {
+    let fits = |left: bool| if left { row.left - size.0 >= work.left } else { row.right + size.0 <= work.right };
+    let left = [left_first, !left_first].into_iter().find(|&l| fits(l))?;
+    let y = if row.top + size.1 <= work.bottom {
+        row.top
+    } else if row.bottom - size.1 >= work.top {
+        row.bottom - size.1
+    } else {
+        (work.bottom - size.1).max(row.bottom - size.1).min(row.top)
+    };
+    let x = if left { row.left - size.0 } else { row.right };
+    Some((RECT { left: x, top: y, right: x + size.0, bottom: y + size.1 }, left))
+}
+
+/// What is left of `from..to` without `gaps`.
+fn pieces(from: i32, to: i32, gaps: &[(i32, i32)]) -> Vec<(i32, i32)> {
+    let mut left = vec![(from, to)];
+    for &(a, b) in gaps {
+        left = left.into_iter().flat_map(|(x, y)| [(x, y.min(a)), (x.max(b), y)]).filter(|(x, y)| x < y).collect();
+    }
+    left
+}
+
 /// One buffer for all rows, grown to the largest: the menu's own DC has no alpha to draw on.
 /// Direct2D draws into `wic`; drawing straight into a DC costs 0.2 ms more for each row, 12 ms for a long menu.
 struct Canvas {
     wic: IWICBitmap,
     target: ID2D1RenderTarget,
+    /// The target again, for its blend modes.
+    over: ID2D1DeviceContext,
     brush: ID2D1SolidColorBrush,
     mem: HDC,
     dib: HBITMAP,
@@ -118,7 +176,19 @@ impl Canvas {
             let (dib, bits) = bitmap(w, h)?;
             let mem = CreateCompatibleDC(None);
             SelectObject(mem, dib.into());
-            Ok(Canvas { wic, target, brush, mem, dib, bits, w, h })
+            Ok(Canvas { wic, over: target.cast()?, target, brush, mem, dib, bits, w, h })
+        }
+    }
+
+    /// Ends the drawing and brings it into the bitmap for GDI.
+    fn finish(&self) -> Result<()> {
+        // SAFETY: our own target and bitmap, `w` x `h` pixels of 4 bytes.
+        unsafe {
+            self.target.EndDraw(None, None)?;
+            // GDI must not still be drawing there.
+            let _ = GdiFlush();
+            let pixels = std::slice::from_raw_parts_mut(self.bits as *mut u8, (self.w * self.h * 4) as usize);
+            self.wic.CopyPixels(std::ptr::null(), (self.w * 4) as u32, pixels)
         }
     }
 }
@@ -149,11 +219,17 @@ struct Look {
     work: (f32, f32),
     /// Items per column: a longer menu wraps into a new column instead of scrolling.
     per_col: i32,
-    /// Widest text, px: a longer name ends with an ellipsis.
-    max_text: f32,
+    /// A menu and its widest text, px: a longer name ends with an ellipsis.
+    max_text: (HMENU, f32),
+    /// Line icons, 16 px, and arrows and check marks, 10 px.
+    icon: IDWriteTextFormat,
+    mark: IDWriteTextFormat,
     power: Option<PowerList>,
+    root: Option<Root>,
     rows: Vec<Row>,
-    hook: Option<HHOOK>,
+    /// The open menus, the topmost last.
+    wins: Vec<Win>,
+    hooks: Vec<HHOOK>,
 }
 
 thread_local! {
@@ -214,11 +290,11 @@ fn colours() -> Colours {
         return Colours { bg: sys(COLOR_WINDOW), hot: sys(COLOR_HIGHLIGHT), line: text, text, hot_text: sys(COLOR_HIGHLIGHTTEXT), off: sys(COLOR_GRAYTEXT), contrast: true };
     }
     let white = grey(1.0, 1.0);
-    if simple() {
+    if simple() || !sheet::available() {
         let hot = grey(69.0 / 255.0, 1.0);
         return Colours { bg: grey(44.0 / 255.0, 1.0), hot, line: hot, text: white, hot_text: white, off: grey(136.0 / 255.0, 1.0), contrast: false };
     }
-    Colours { bg: grey(0.0, WASH), hot: grey(1.0, 0.14), line: grey(1.0, 0.12), text: white, hot_text: white, off: grey(1.0, 0.5), contrast: false }
+    Colours { bg: grey(0.0, WASH), hot: LIT, line: grey(1.0, 0.12), text: white, hot_text: white, off: grey(1.0, 0.5), contrast: false }
 }
 
 /// The text size from Settings > Accessibility, 1.0 to 2.25.
@@ -255,17 +331,32 @@ fn alpha_brush(c: D2D1_COLOR_F) -> Result<HBRUSH> {
 
 fn per_col(work_h: f32, scale: f32, text_scale: f32) -> i32 {
     // Room for the menu border.
-    (((work_h - 8.0 * scale) / (28.0 * text_scale).round()) as i32).max(8)
+    (((work_h - 8.0 * scale) / (ROW * text_scale).round()) as i32).max(8)
 }
 
 fn max_text(work_w: f32, scale: f32, text_scale: f32) -> f32 {
     (480.0 * text_scale).min(work_w - 100.0 * scale)
 }
 
+/// Width of a menu whose texts are cut at `max`. Icon, arrow and spaces, and what Windows adds for its own mark, take 90 px.
+fn width(texts: &[f32], per_col: i32, max: f32, scale: f32) -> f32 {
+    texts.chunks(per_col as usize).map(|c| c.iter().fold(0.0, |m, &x| f32::max(m, x)).min(max) + 90.0 * scale).sum()
+}
+
+/// The widest text, not under 60 px, at which all columns are on the screen.
+fn cut(texts: &[f32], per_col: i32, max: f32, scale: f32, work_w: f32) -> f32 {
+    let mut max = max;
+    while max > 60.0 * scale && width(texts, per_col, max, scale) > work_w {
+        max -= 4.0 * scale;
+    }
+    max
+}
+
 fn font(dw: &IDWriteFactory, text_scale: f32) -> Result<IDWriteTextFormat> {
+    let (family, px) = if simple() { (SMALL, 12.0) } else { (TEXT, 14.0) };
     // SAFETY: creation calls.
     unsafe {
-        let font = dw.CreateTextFormat(font_family(dw)?, None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, if simple() { 12.0 } else { 14.0 } * text_scale, w!(""))?;
+        let font = dw.CreateTextFormat(family, None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px * text_scale, w!(""))?;
         font.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
         font.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
         let trim = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() };
@@ -274,17 +365,23 @@ fn font(dw: &IDWriteFactory, text_scale: f32) -> Result<IDWriteTextFormat> {
     }
 }
 
+/// The icon font of Windows 11.
+fn glyphs(dw: &IDWriteFactory, px: f32) -> Result<IDWriteTextFormat> {
+    // SAFETY: creation calls.
+    unsafe {
+        let f = dw.CreateTextFormat(w!("Segoe Fluent Icons"), None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, w!(""))?;
+        f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+        Ok(f)
+    }
+}
+
 /// The largest text scale up to `text_scale`, but not under `scale`, at which all columns are on the screen: a menu does not
 /// scroll sideways. `widths` are those of the texts at `text_scale`.
 fn fitting(widths: &[f32], text_scale: f32, scale: f32, work: (f32, f32)) -> f32 {
     let mut t = text_scale;
     while t > scale {
-        let column = |c: &[f32]| {
-            let widest = c.iter().fold(0.0, |m, &x| f32::max(m, x * t / text_scale));
-            // Icon, arrow and spaces, and what Windows adds for its own mark.
-            widest.min(max_text(work.0, scale, t)) + 90.0 * scale
-        };
-        if widths.chunks(per_col(work.1, scale, t) as usize).map(column).sum::<f32>() <= work.0 {
+        let texts: Vec<f32> = widths.iter().map(|x| x * t / text_scale).collect();
+        if width(&texts, per_col(work.1, scale, t), max_text(work.0, scale, t), scale) <= work.0 {
             return t;
         }
         t -= 0.05 * scale;
@@ -302,9 +399,9 @@ pub fn fit<'a>(labels: impl Iterator<Item = &'a str>) {
         let t = fitting(&widths, l.text_scale, l.scale, l.work);
         if t < l.text_scale {
             l.font = font(&l.dw, t).ok()?;
+            l.mark = glyphs(&l.dw, 10.0 * t).ok()?;
             l.text_scale = t;
             l.per_col = per_col(l.work.1, l.scale, t);
-            l.max_text = max_text(l.work.0, l.scale, t);
         }
         Some(())
     });
@@ -327,31 +424,255 @@ pub fn on_button(b: D2D_RECT_F, items: &[Item]) {
         if t < l.text_scale && !simple() {
             l.font = font(&l.dw, t).ok()?;
         }
-        // SAFETY: creation calls.
-        let icon = unsafe {
-            let f = l.dw.CreateTextFormat(w!("Segoe Fluent Icons"), None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 16.0 * l.scale, w!("")).ok()?;
-            f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER).ok()?;
-            f
-        };
-        // The other looks need no hook for their colours, but the width has to be corrected in each.
-        if l.hook.is_none() {
-            // SAFETY: a hook of this thread, released in `drop`.
-            l.hook = unsafe { SetWindowsHookExW(WH_CBT, Some(on_create), None, GetCurrentThreadId()).ok() };
-        }
+        // The other looks need no hooks for their colours, but the width has to be corrected in each.
+        l.hook();
         let width = (b.right.round() - b.left.round()).max((widest * t / l.text_scale + around).ceil()) as i32;
         let (right, bottom, button_h) = (b.right.round() as i32, b.bottom.round() as i32, (b.bottom.round() - b.top.round()) as i32);
         let row_h = (36.0 * l.text_scale).round() as i32;
         let at = RECT { left: right - width, top: bottom - button_h - row_h * (items.len() as i32 - 1), right, bottom };
         // 14 px in the simple look too, whose own texts have 12: the button does not change.
         let font = font(&l.dw, if simple() { l.scale * 14.0 / 12.0 } else { l.scale }).ok()?;
-        // SAFETY: a hook of this thread, released in `drop`.
-        let mouse = unsafe { SetWindowsHookExW(WH_GETMESSAGE, Some(on_message), None, GetCurrentThreadId()).ok() };
-        l.power = Some(PowerList { mouse, at, row_h, button_h, off: (b.right - b.right.round(), b.top - b.top.round()), font, icon });
+        let arrow = glyphs(&l.dw, 10.0 * l.scale).ok()?;
+        // SAFETY: plain call.
+        unsafe { arrow.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING).ok()? };
+        l.power = Some(PowerList { at, row_h, button_h, font, arrow });
         Some(())
     });
 }
 
+/// `menu` grows out of the panel's `row`; `joined` is told on which side, unless there is no room for that. It has to live
+/// until the menu has closed.
+pub fn grow(menu: HMENU, row: RECT, joined: &mut dyn FnMut(bool)) {
+    // SAFETY: only the lifetime changes: it is called while the menu is open.
+    let joined = unsafe { std::mem::transmute::<*mut dyn FnMut(bool), *mut (dyn FnMut(bool) + 'static)>(joined) };
+    with(|l| {
+        l.root = Some(Root { menu, row, joined: Some(joined) });
+        Some(())
+    });
+}
+
+/// `pt` is in a list, but off the row there whose own list is open: the place of that one.
+pub fn off_row(pt: POINT) -> Option<RECT> {
+    // SAFETY: plain calls.
+    let over = |r: &RECT| unsafe { PtInRect(r, pt) }.as_bool();
+    with(|l| {
+        let menu = l.wins.iter().rev().find(|w| over(&w.at))?.menu;
+        l.wins.iter().find(|w| w.joint.as_ref().is_some_and(|j| j.from.is_some_and(|f| l.rows[f].menu == menu) && !over(&j.row))).map(|w| w.at)
+    })
+}
+
 impl Look {
+    /// Catches the menu windows and the pointer on their edges.
+    fn hook(&mut self) {
+        if self.hooks.is_empty() {
+            // SAFETY: hooks of this thread, released in `drop`.
+            unsafe {
+                let me = GetCurrentThreadId();
+                self.hooks.extend(SetWindowsHookExW(WH_CBT, Some(on_create), None, me).into_iter().chain(SetWindowsHookExW(WH_GETMESSAGE, Some(on_message), None, me)));
+            }
+        }
+    }
+
+    fn glass(&self) -> bool {
+        self.colours.bg.a < 1.0
+    }
+
+    /// Radius of the corners, px.
+    fn round(&self) -> i32 {
+        if self.glass() { (CORNER * self.scale).round() as i32 } else { 0 }
+    }
+
+    /// Which corners of a menu are square, from the top left, clockwise.
+    fn square(&self, w: &Win) -> [bool; 4] {
+        let r = self.round();
+        if r == 0 {
+            return [true; 4];
+        }
+        let mut square = [false; 4];
+        // The whole side is straight along which a list has grown out of its row.
+        if let Some(j) = &w.joint {
+            square = if j.left { [false, true, true, false] } else { [true, false, false, true] };
+        }
+        // And where another one stands at a corner, that one has no curve either.
+        for (list, j) in self.children(w) {
+            let (top, bottom) = if j.left { (0, 3) } else { (1, 2) };
+            square[top] |= list.top < w.at.top + r;
+            square[bottom] |= list.bottom > w.at.bottom - r && list.top < w.at.bottom;
+        }
+        square
+    }
+
+    /// The lists that have grown out of the edge of `w`, and how. One from an inner column lies over the next one.
+    fn children(&self, w: &Win) -> impl Iterator<Item = (RECT, &Joint)> {
+        let (menu, at) = (w.menu, w.at);
+        let lists = self.wins.iter().filter_map(|c| Some((c.at, c.joint.as_ref()?)));
+        lists.filter(move |(_, j)| self.parent(j) == Some(menu) && if j.left { j.row.left == at.left } else { j.row.right == at.right })
+    }
+
+    fn parent(&self, j: &Joint) -> Option<HMENU> {
+        Some(self.rows.get(j.from?)?.menu)
+    }
+
+    /// Where the left and the right edge of a menu have no rim.
+    fn bare(&self, w: &Win) -> [Vec<(i32, i32)>; 2] {
+        let mut bare = [Vec::new(), Vec::new()];
+        // The rims of both reach the first and the last pixel of the row, so that they meet.
+        let row = |j: &Joint| (j.row.top - w.at.top + 1, j.row.bottom - w.at.top - 1);
+        if let Some(j) = &w.joint {
+            bare[j.left as usize].push(row(j));
+            if let Some(p) = self.wins.iter().find(|p| self.children(p).any(|(list, _)| list == w.at)) {
+                // Along its parent the rim of that one is enough.
+                bare[j.left as usize].push((p.at.top - w.at.top, p.at.bottom - w.at.top));
+            }
+        }
+        for (_, j) in self.children(w) {
+            bare[!j.left as usize].push(row(j));
+        }
+        bare
+    }
+
+    /// Brings the glass of a menu in line with its outline, and paints again what lies at a corner that has changed.
+    fn corners(&mut self, i: usize) {
+        let (square, r) = (self.square(&self.wins[i]), self.round());
+        let w = &mut self.wins[i];
+        let (x, y) = (w.at.right - w.at.left - r, w.at.bottom - w.at.top - r);
+        let Some(sheet) = &mut w.sheet else { return };
+        for (n, (x, y)) in [(0, 0), (x, 0), (x, y), (0, y)].into_iter().enumerate() {
+            if sheet.square[n] != square[n] {
+                // SAFETY: an open menu window of ours.
+                let _ = unsafe { InvalidateRect(Some(w.hwnd), Some(&RECT { left: x, top: y, right: x + r, bottom: y + r }), false) };
+            }
+        }
+        sheet.shape(r as f32, square);
+    }
+
+    /// The corners and the rim of a menu, on top of what is drawn; `part` of its window is on the canvas.
+    /// `edges` are lines across it.
+    fn rim(&self, cv: &Canvas, win: &Win, part: RECT, edges: &[i32]) {
+        let (w, h, r) = (win.at.right - win.at.left, win.at.bottom - win.at.top, self.round());
+        let (square, bare) = (self.square(win), self.bare(win));
+        let rect = |x0: i32, y0: i32, x1: i32, y1: i32| {
+            let (dx, dy) = (part.left as f32, part.top as f32);
+            D2D_RECT_F { left: x0 as f32 - dx, top: y0 as f32 - dy, right: x1 as f32 - dx, bottom: y1 as f32 - dy }
+        };
+        let c = if self.colours.contrast { self.colours.line } else { EDGE };
+        // SAFETY: drawing calls between BeginDraw and EndDraw.
+        unsafe {
+            let whole = rect(0, 0, w, h);
+            // Moved outwards by `d`, with the curve moved as well.
+            let around = |d: f32| {
+                let to = D2D_RECT_F { left: whole.left - d, top: whole.top - d, right: whole.right + d, bottom: whole.bottom + d };
+                D2D1_ROUNDED_RECT { rect: to, radiusX: r as f32 + d, radiusY: r as f32 + d }
+            };
+            let (curve, outside) = (around(-0.5), around(r as f32 / 2.0));
+            for (square, (x, y)) in square.into_iter().zip([(0, 0), (w - r, 0), (w - r, h - r), (0, h - r)]) {
+                if !square {
+                    cv.target.PushAxisAlignedClip(&rect(x, y, x + r, y + r), D2D1_ANTIALIAS_MODE_ALIASED);
+                    // Beyond the curve nothing is left of the row.
+                    cv.over.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+                    cv.brush.SetColor(&grey(0.0, 0.0));
+                    cv.target.DrawRoundedRectangle(&outside, &cv.brush, r as f32, None);
+                    cv.over.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+                    cv.brush.SetColor(&c);
+                    cv.target.DrawRoundedRectangle(&curve, &cv.brush, 1.0, None);
+                    cv.target.PopAxisAlignedClip();
+                }
+            }
+            cv.brush.SetColor(&c);
+            let end = |i: usize| if square[i] { 0 } else { r };
+            for (y, a, b) in [(0, end(0), end(1)), (h - 1, end(3), end(2))] {
+                cv.target.FillRectangle(&rect(a, y, w - b, y + 1), &cv.brush);
+            }
+            // The pixel of a square corner belongs to the lines above.
+            let sides = [(end(0), end(3), &bare[0]), (end(1), end(2), &bare[1])].map(|(a, b, bare)| pieces(a.max(1), h - b.max(1), bare));
+            for (x, side) in [0, w - 1].into_iter().zip(&sides) {
+                for &(a, b) in side {
+                    cv.target.FillRectangle(&rect(x, a, x + 1, b), &cv.brush);
+                }
+            }
+            // No pixel twice, or it would be lighter: at both ends of a list the rim is the edge, and a line ends at the rim.
+            for &y in edges.iter().filter(|&&y| y > 0 && y < h - 1) {
+                let [left, right] = sides.each_ref().map(|s| s.iter().any(|&(a, b)| (a..b).contains(&y)) as i32);
+                cv.target.FillRectangle(&rect(left, y, w - right, y + 1), &cv.brush);
+            }
+        }
+    }
+
+    /// The row a menu grew from, after a change: its colour, and the corners of its own menu.
+    fn repaint_row(&mut self, from: usize) {
+        let row = &self.rows[from];
+        let (menu, pos) = (row.menu, row.pos);
+        let Some(i) = self.wins.iter().position(|w| w.menu == menu) else { return };
+        self.corners(i);
+        let w = &self.wins[i];
+        let mut r = RECT::default();
+        // SAFETY: an open menu window of ours.
+        unsafe {
+            if GetMenuItemRect(Some(w.hwnd), menu, pos, &mut r).is_ok() {
+                let _ = OffsetRect(&mut r, -w.at.left, -w.at.top);
+                // The rows beside it as well: they share its edges.
+                let _ = InflateRect(&mut r, 0, 1);
+                let _ = InvalidateRect(Some(w.hwnd), Some(&r), false);
+            }
+        }
+    }
+
+    /// Makes the canvas large enough.
+    fn grow_canvas(&mut self, w: i32, h: i32) -> Result<()> {
+        let (cw, ch) = self.canvas.as_ref().map_or((0, 0), |c| (c.w, c.h));
+        if w > cw || h > ch {
+            self.canvas = Some(Canvas::new(&self.d2d, &self.wic, w.max(cw), h.max(ch))?);
+        }
+        Ok(())
+    }
+
+    /// Copies the canvas to `part` of a menu.
+    fn put(cv: &Canvas, dc: HDC, part: RECT) -> Result<()> {
+        // SAFETY: the DC of the menu and our own bitmap.
+        unsafe {
+            BitBlt(dc, part.left, part.top, part.right - part.left, part.bottom - part.top, Some(cv.mem), 0, 0, SRCCOPY)
+        }
+    }
+
+    /// The parts of a menu no item paints: between its columns, and under a shorter last one.
+    fn blank(&mut self, h: HWND) -> Option<()> {
+        let i = self.wins.iter().position(|w| w.hwnd == h)?;
+        let (menu, at) = (self.wins[i].menu, self.wins[i].at);
+        let whole = RECT { left: 0, top: 0, right: at.right - at.left, bottom: at.bottom - at.top };
+        let mut parts = Vec::new();
+        let mut last = RECT::default();
+        // SAFETY: queries on an open menu of ours, and its own DC.
+        unsafe {
+            for n in 0..GetMenuItemCount(Some(menu)).max(0) as u32 {
+                let mut r = RECT::default();
+                GetMenuItemRect(Some(h), menu, n, &mut r).ok()?;
+                let _ = OffsetRect(&mut r, -at.left, -at.top);
+                if n > 0 && r.left > last.right {
+                    parts.push(RECT { left: last.right, right: r.left, ..whole });
+                }
+                last = r;
+            }
+            parts.push(RECT { left: last.left, top: last.bottom, ..whole });
+            let dc = GetDC(Some(h));
+            // In pieces as high as a row: a canvas for the whole height would take 8 MB.
+            let row = (last.bottom - last.top).max(1);
+            let pieces = parts.into_iter().flat_map(|p| (p.top..p.bottom).step_by(row as usize).map(move |top| RECT { top, bottom: (top + row).min(p.bottom), ..p }));
+            // Away from the edges the background brush of the menu is enough.
+            let r = self.round().max(1);
+            let inner = |p: &RECT| p.left > 0 && p.right < whole.right && p.top >= r && p.bottom <= whole.bottom - r;
+            for part in pieces.filter(|p| p.left < p.right && !inner(p)) {
+                let _ = self.grow_canvas(part.right - part.left, part.bottom - part.top);
+                let Some(cv) = &self.canvas else { break };
+                cv.target.BeginDraw();
+                cv.target.Clear(Some(&self.colours.bg));
+                self.rim(cv, &self.wins[i], part, &[]);
+                let _ = cv.finish().and_then(|_| Self::put(cv, dc, part));
+            }
+            ReleaseDC(Some(h), dc);
+        }
+        Some(())
+    }
+
     fn layout(&self, s: &str) -> Option<(IDWriteTextLayout, f32)> {
         let mut m = DWRITE_TEXT_METRICS::default();
         // SAFETY: a creation call and a valid out pointer.
@@ -378,8 +699,10 @@ impl Look {
             let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
 
             let colours = colours();
-            Ok(Look {
+            let mut look = Look {
                 font: font(&dw, text_scale)?,
+                icon: glyphs(&dw, 16.0 * scale)?,
+                mark: glyphs(&dw, 10.0 * text_scale)?,
                 dw,
                 d2d: D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?,
                 wic: CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER)?,
@@ -389,12 +712,18 @@ impl Look {
                 text_scale,
                 work,
                 per_col: per_col(work.1, scale, text_scale),
-                max_text: max_text(work.0, scale, text_scale),
+                max_text: Default::default(),
                 power: None,
+                root: None,
                 rows: Vec::new(),
-                hook: if colours.bg.a == 1.0 { None } else { SetWindowsHookExW(WH_CBT, Some(on_create), None, GetCurrentThreadId()).ok() },
+                wins: Vec::new(),
+                hooks: Vec::new(),
                 colours,
-            })
+            };
+            if look.glass() {
+                look.hook();
+            }
+            Ok(look)
         }
     }
 
@@ -404,30 +733,37 @@ impl Look {
             let left = POWER_TEXT * self.scale;
             return (left, left);
         }
-        let left = if it.indent { 12.0 + 16.0 + 12.0 } else { 12.0 } * self.scale;
-        (left, left + 28.0 * self.scale)
+        let left = if it.glyph == Some("") { 12.0 } else { 12.0 + 16.0 + 12.0 } * self.scale;
+        // The arrows and marks on the right grow with the text.
+        (left, left + 12.0 * self.scale + 16.0 * self.text_scale)
     }
 
     fn draw(&mut self, dis: &DRAWITEMSTRUCT) -> Result<()> {
-        let Some(row) = self.rows.get(dis.itemData.wrapping_sub(1)) else { return Ok(()) };
-        let (it, sc, r, c) = (&row.item, self.scale, dis.rcItem, &self.colours);
+        let r = dis.rcItem;
         let (w, h) = (r.right - r.left, r.bottom - r.top);
+        self.grow_canvas(w, h)?;
+        let (Some(row), Some(cv)) = (self.rows.get(dis.itemData.wrapping_sub(1)), &self.canvas) else { return Ok(()) };
+        let (it, sc, c) = (&row.item, self.scale, &self.colours);
         // The rest of a power row lies outside its window, see `on_menu_window`.
         let fw = self.power.as_ref().map_or(w, |p| p.at.right - p.at.left) as f32;
         let fh = h as f32;
         let hot = dis.itemState.0 & ODS_SELECTED.0 != 0;
+        let win = self.wins.iter().find(|w| w.menu == row.menu);
+        // Until Windows closes its submenu, also while the pointer is on another row. Power's button is a row whose list is open.
+        let is_open = |n: usize| {
+            let from = |w: &Win| w.joint.as_ref()?.from;
+            self.rows.get(n).is_some_and(|x| x.menu == row.menu && matches!(x.item.power, Some(PowerRow::Button))) || self.wins.iter().filter_map(from).any(|f| f == n)
+        };
+        let n = dis.itemData - 1;
+        let open = is_open(n);
         // SAFETY: the DC and rectangle the menu gave us for this item; our own canvas.
         unsafe {
-            let (cw, ch) = self.canvas.as_ref().map_or((0, 0), |c| (c.w, c.h));
-            if w > cw || h > ch {
-                self.canvas = Some(Canvas::new(&self.d2d, &self.wic, w.max(cw), h.max(ch))?);
-            }
-            let Some(cv) = &self.canvas else { return Ok(()) };
             let t = &cv.target;
             let brush = |c: &D2D1_COLOR_F| {
                 cv.brush.SetColor(c);
                 &cv.brush
             };
+            let mut edges = Vec::new();
             t.BeginDraw();
             t.Clear(Some(&c.bg));
             if it.separator {
@@ -438,6 +774,15 @@ impl Look {
                 if hot && it.grayed && c.contrast {
                     // Half of the stroke lies outside the row.
                     t.DrawRectangle(&row_rect, brush(&c.hot), 4.0 * sc, None);
+                } else if (open || hot) && self.glass() {
+                    // Clearer glass than around it, with a light edge. Next to an open row that one's edge is enough.
+                    t.Clear(Some(if let Some(PowerRow::Action(_, hue)) = &it.power { hue } else { &LIT }));
+                    if open || !is_open(n.wrapping_sub(1)) {
+                        edges.push(r.top);
+                    }
+                    if open || !is_open(n + 1) {
+                        edges.push(r.bottom - 1);
+                    }
                 } else if hot {
                     let hue = match it.power {
                         Some(PowerRow::Action(_, hue)) if !c.contrast => hue,
@@ -449,8 +794,9 @@ impl Look {
                     t.FillRectangle(&row_rect, brush(&grey(1.0, BUTTON.0)));
                 }
                 let colour = match (it.grayed, hot) {
-                    // The only grey item with an indent is "(empty)", which is there to be read.
-                    (true, _) if it.indent && c.bg.a < 1.0 => &grey(1.0, DIM),
+                    // The only grey item of a list is "(empty)", which is there to be read.
+                    (true, false) if it.glyph.is_none() && self.glass() => &grey(1.0, DIM),
+                    (true, true) if it.glyph.is_none() && self.glass() => &c.text,
                     (true, _) => &c.off,
                     (false, true) => &c.hot_text,
                     (false, false) => &c.text,
@@ -458,19 +804,16 @@ impl Look {
                 let (left, around) = self.insets(it);
                 if let (Some(row), Some(p)) = (it.power, &self.power) {
                     let x = 12.0 * sc;
-                    let (dx, dy, height) = if matches!(row, PowerRow::Button) { (p.off.0, p.off.1, fh) } else { (0.0, 0.0, fh) };
                     let put = |s: &str, f: &IDWriteTextFormat, left: f32| {
-                        let at = D2D_RECT_F { left: left + dx, top: dy, right: fw - x + dx, bottom: dy + height };
+                        let at = D2D_RECT_F { left, top: 0.0, right: fw - x, bottom: fh };
                         t.DrawText(&s.encode_utf16().collect::<Vec<_>>(), f, &at, brush(colour), D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
                     };
                     if let PowerRow::Action(glyph, _) = row {
-                        put(glyph, &p.icon, x);
+                        put(glyph, &self.icon, x);
                     } else {
-                        put("\u{E7E8}", &p.icon, x);
+                        put("\u{E7E8}", &self.icon, x);
                         put(s::POWER.get(), &p.font, left);
-                        p.font.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING)?;
-                        put("▴", &p.font, x);
-                        p.font.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING)?;
+                        put("\u{E70E}", &p.arrow, x);
                         if c.contrast {
                             t.FillRectangle(&D2D_RECT_F { bottom: sc.floor(), ..row_rect }, brush(&c.line));
                         }
@@ -478,31 +821,28 @@ impl Look {
                 }
                 row.text.SetMaxWidth((fw - around).max(1.0))?;
                 row.text.SetMaxHeight(fh)?;
-                if let Some(p) = &self.power {
-                    // The rim of the whole shape, on top of the fill; this row shows its part.
-                    let (width, height, top) = (p.at.right - p.at.left, p.at.bottom - p.at.top, r.top);
-                    let round = if c.bg.a < 1.0 { CORNER * sc } else { 0.0 };
-                    let rect = D2D_RECT_F { left: 0.5, top: 0.5 - top as f32, right: width as f32 - 0.5, bottom: (height - top) as f32 - 0.5 };
-                    let rim = if c.contrast { c.line } else { grey(1.0, 0.24) };
-                    t.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect, radiusX: round, radiusY: round }, brush(&rim), 1.0, None);
-                }
                 if !matches!(it.power, Some(PowerRow::Button)) {
                     t.DrawTextLayout(Vector2 { x: left, y: 0.0 }, &row.text, brush(colour), D2D1_DRAW_TEXT_OPTIONS_CLIP);
                 }
-                let arrow = D2D_RECT_F { left: fw - 24.0 * sc, top: 0.0, right: fw, bottom: fh };
-                if row.popup {
-                    t.DrawText(&"▸".encode_utf16().collect::<Vec<_>>(), &self.font, &arrow, brush(colour), D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                let glyph = |s: &str, f: &IDWriteTextFormat, left: f32| {
+                    let at = D2D_RECT_F { left, top: 0.0, right: fw, bottom: fh };
+                    t.DrawText(&s.encode_utf16().collect::<Vec<_>>(), f, &at, brush(colour), D2D1_DRAW_TEXT_OPTIONS_NONE, DWRITE_MEASURING_MODE_NATURAL);
+                };
+                let right = fw - 12.0 * sc - 10.0 * self.text_scale;
+                if let Some(s) = it.glyph {
+                    glyph(s, &self.icon, 12.0 * sc);
+                }
+                if row.popup.is_some() {
+                    glyph("\u{E76C}", &self.mark, right);
                 }
                 if dis.itemState.0 & ODS_CHECKED.0 != 0 {
-                    let mark = if it.indent { D2D_RECT_F { left: 14.0 * sc, right: left, ..arrow } } else { arrow };
-                    t.DrawText(&"✓".encode_utf16().collect::<Vec<_>>(), &self.font, &mark, brush(colour), D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                    glyph("\u{E73E}", &self.mark, right);
                 }
             }
-            t.EndDraw(None, None)?;
-            // GDI must not still be drawing there.
-            let _ = GdiFlush();
-            let pixels = std::slice::from_raw_parts_mut(cv.bits as *mut u8, (cv.w * cv.h * 4) as usize);
-            cv.wic.CopyPixels(std::ptr::null(), (cv.w * 4) as u32, pixels)?;
+            if let Some(win) = win {
+                self.rim(cv, win, r, &edges);
+            }
+            cv.finish()?;
             if let Some((h_icon, px)) = it.icon.as_ref().and_then(|k| Some((icons::cached(k)?, k.1 as i32))) {
                 let dc = CreateCompatibleDC(None);
                 let old = SelectObject(dc, h_icon.into());
@@ -511,7 +851,7 @@ impl Look {
                 SelectObject(dc, old);
                 let _ = DeleteDC(dc);
             }
-            BitBlt(dis.hDC, r.left, r.top, w, h, Some(cv.mem), 0, 0, SRCCOPY)?;
+            Self::put(cv, dis.hDC, r)?;
             // The menu draws its own submenu arrow after us; keep it off this item.
             let _ = ExcludeClipRect(dis.hDC, r.left, r.top, r.right, r.bottom);
         }
@@ -523,7 +863,7 @@ impl Drop for Look {
     fn drop(&mut self) {
         // SAFETY: objects of `new`; the menus that used them are destroyed.
         unsafe {
-            for h in [self.hook, self.power.as_ref().and_then(|p| p.mouse)].into_iter().flatten() {
+            for h in self.hooks.drain(..) {
                 let _ = UnhookWindowsHookEx(h);
             }
             let _ = DeleteObject(self.bg.into());
@@ -531,7 +871,7 @@ impl Drop for Look {
     }
 }
 
-/// The power list has no frame, but Windows still leaves one out when it looks for the row under the pointer: on the outermost
+/// The menus have no frame, but Windows still leaves one out when it looks for the row under the pointer: on the outermost
 /// pixels the pointer counts as just inside of them.
 unsafe extern "system" fn on_message(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     // SAFETY: lp is the MSG about to be delivered, which this hook may change.
@@ -539,8 +879,7 @@ unsafe extern "system" fn on_message(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
         let m = &mut *(lp.0 as *mut MSG);
         if code == HC_ACTION as i32
             && ((WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m.message) || (WM_NCMOUSEMOVE..=WM_NCMBUTTONDBLCLK).contains(&m.message))
-            && let Some(at) = with(|l| l.power.as_ref().map(|p| p.at))
-            && PtInRect(&at, m.pt).as_bool()
+            && let Some(at) = with(|l| l.wins.iter().rev().map(|w| w.at).find(|r| PtInRect(r, m.pt).as_bool()))
         {
             let (fx, fy) = (GetSystemMetrics(SM_CXFIXEDFRAME), GetSystemMetrics(SM_CYFIXEDFRAME));
             let to = POINT { x: m.pt.x.clamp(at.left + fx, at.right - fx - 1), y: m.pt.y.clamp(at.top + fy, at.bottom - fy - 1) };
@@ -567,34 +906,117 @@ unsafe extern "system" fn on_create(code: i32, wp: WPARAM, lp: LPARAM) -> LRESUL
 unsafe extern "system" fn on_menu_window(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, id: usize, _: usize) -> LRESULT {
     // SAFETY: a menu window of this thread; the subclass goes away before the window does.
     unsafe {
-        if msg == WM_NCDESTROY {
-            let _ = RemoveWindowSubclass(h, Some(on_menu_window), id);
-        }
-        if let Some(at) = with(|l| l.power.as_ref().map(|p| p.at)) {
-            match msg {
-                // Windows adds a column for check marks to every owner-drawn menu and tells its width nowhere; the power list
-                // has to lie exactly on its button. What the flags exclude is ignored.
-                WM_WINDOWPOSCHANGING => {
-                    let p = &mut *(lp.0 as *mut WINDOWPOS);
-                    (p.x, p.y, p.cx, p.cy) = (at.left, at.top, at.right - at.left, at.bottom - at.top);
-                }
-                // No frame around the rows: their colour reaches the edge of the shape.
-                WM_NCCALCSIZE | WM_NCPAINT => return LRESULT(0),
-                _ => {}
+        match msg {
+            WM_NCDESTROY => {
+                part(h);
+                let _ = RemoveWindowSubclass(h, Some(on_menu_window), id);
             }
+            WM_WINDOWPOSCHANGED if (*(lp.0 as *const WINDOWPOS)).flags.contains(SWP_HIDEWINDOW) => part(h),
+            WM_WINDOWPOSCHANGING => place(h, &mut *(lp.0 as *mut WINDOWPOS)),
+            // No frame around the rows: their colour reaches the edge of the shape.
+            WM_NCCALCSIZE | WM_NCPAINT => return LRESULT(0),
+            _ => {}
+        }
+        if msg == WM_PAINT {
+            // Before the rows: until it is seen takes a frame.
+            with(|l| {
+                l.wins.iter().find(|w| w.hwnd == h)?.sheet.as_ref()?.show(h);
+                Some(())
+            });
         }
         let r = DefSubclassProc(h, msg, wp, lp);
-        if msg == WM_CREATE && with(|l| Some(l.colours.bg.a < 1.0)) == Some(true) {
-            let _ = glass(h);
-            // Acrylic turns grey in an inactive window, and a menu never becomes active: tell DWM otherwise.
-            DefWindowProcW(h, WM_NCACTIVATE, WPARAM(1), LPARAM(-1));
-            // The power list draws its own rim: that of DWM lies beside the fill, not on it.
-            if with(|l| l.power.as_ref().map(|_| ())).is_some() {
-                let _ = dwm_set(h, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE as i32);
-            }
+        if msg == WM_CREATE && with(|l| Some(l.glass())) == Some(true) {
+            // What we draw keeps its transparency, over the sheet of glass under the menu.
+            let _ = DwmExtendFrameIntoClientArea(h, &MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 });
+            let _ = dwm_set(h, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0);
+            // We draw the rim: that of DWM lies beside the fill, not on it, and does not open at a joint.
+            let _ = dwm_set(h, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE as i32);
+        }
+        if msg == WM_PAINT {
+            with(|l| l.blank(h));
         }
         r
     }
+}
+
+/// Gives a menu window its place and size without the frame. Windows first sets the size, then the place.
+unsafe fn place(h: HWND, p: &mut WINDOWPOS) {
+    // SAFETY: queries on a menu window of this thread, and valid out pointers.
+    unsafe {
+        let menu = HMENU(SendMessageW(h, MN_GETHMENU, None, None).0 as _);
+        let Some(power) = with(|l| Some(l.power.as_ref().map(|p| p.at))) else { return };
+        let (fx, fy) = (GetSystemMetrics(SM_CXFIXEDFRAME), GetSystemMetrics(SM_CYFIXEDFRAME));
+        let (sized, moved) = (!p.flags.contains(SWP_NOSIZE), !p.flags.contains(SWP_NOMOVE));
+        if sized {
+            (p.cx, p.cy) = power.map_or((p.cx - 2 * fx, p.cy - 2 * fy), |r| (r.right - r.left, r.bottom - r.top));
+        } else if moved {
+            let mut r = RECT::default();
+            let _ = GetWindowRect(h, &mut r);
+            (p.cx, p.cy) = (r.right - r.left, r.bottom - r.top);
+        }
+        if !moved {
+            return;
+        }
+        // The rows stay where Windows wants them. The power list has to lie on its button: Windows adds a column for check
+        // marks to every owner-drawn menu and tells its width nowhere.
+        let mut at = power.unwrap_or(RECT { left: p.x + fx, top: p.y + fy, right: p.x + fx + p.cx, bottom: p.y + fy + p.cy });
+        // The row it grows from, the menu window of that row, and whether that one stands on the left of its own row.
+        let from = with(|l| {
+            if let Some(r) = l.root.as_ref().filter(|r| r.menu == menu) {
+                return Some((None, r.row, false));
+            }
+            let from = l.rows.iter().position(|r| r.popup == Some(menu))?;
+            let parent = l.wins.iter().find(|w| w.menu == l.rows[from].menu)?;
+            let mut row = RECT::default();
+            GetMenuItemRect(Some(parent.hwnd), parent.menu, l.rows[from].pos, &mut row).ok()?;
+            Some((Some(from), row, parent.joint.as_ref().is_some_and(|j| j.left)))
+        });
+        let mut joint = None;
+        if let Some((from, row, left_first)) = from {
+            let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+            let _ = GetMonitorInfoW(MonitorFromRect(&row, MONITOR_DEFAULTTONEAREST), &mut mi);
+            if let Some((r, left)) = beside(row, (at.right - at.left, at.bottom - at.top), mi.rcWork, left_first) {
+                at = r;
+                joint = Some(Joint { left, row, from });
+            }
+        }
+        (p.x, p.y, p.cx, p.cy) = (at.left, at.top, at.right - at.left, at.bottom - at.top);
+        part(h);
+        with(|l| {
+            l.wins.push(Win { hwnd: h, menu, at, joint, sheet: None });
+            if l.glass() {
+                let w = l.wins.last()?;
+                let sheet = Sheet::new(at, l.round() as f32, l.square(w));
+                l.wins.last_mut()?.sheet = sheet;
+            }
+            if let Some(from) = l.wins.last().and_then(|w| w.joint.as_ref()?.from) {
+                l.repaint_row(from);
+            }
+            Some(())
+        });
+    }
+}
+
+/// The first row of a menu is drawn: the panel's row it grew from opens, so that both appear together.
+fn shown(menu: HMENU) {
+    let root = with(|l| {
+        let j = l.wins.iter().find(|w| w.menu == menu)?.joint.as_ref().filter(|j| j.from.is_none())?;
+        Some((l.root.as_mut()?.joined.take()?, j.left))
+    });
+    if let Some((joined, left)) = root {
+        // SAFETY: the caller of `grow` keeps it alive while the menu is open.
+        unsafe { (*joined)(left) };
+    }
+}
+
+/// A menu window goes away: the row it grew from closes.
+fn part(h: HWND) {
+    with(|l| {
+        let i = l.wins.iter().position(|w| w.hwnd == h)?;
+        let gone = l.wins.remove(i);
+        l.repaint_row(gone.joint.as_ref()?.from?);
+        Some(())
+    });
 }
 
 /// Appends an item; a full column starts a new one. The label is kept as the item's string too, for screen readers.
@@ -611,7 +1033,7 @@ pub fn add(menu: HMENU, id: usize, sub: Option<HMENU>, item: Item) -> bool {
         let n = GetMenuItemCount(Some(menu));
         let Some((index, bg, per_col)) = with(|l| {
             let (text, width) = l.layout(&item.label)?;
-            l.rows.push(Row { item, popup: sub.is_some(), text, width });
+            l.rows.push(Row { item, menu, pos: n as u32, popup: sub, text, width });
             Some((l.rows.len(), l.bg, l.per_col))
         }) else {
             return false;
@@ -645,8 +1067,18 @@ pub fn measure(mis: &mut MEASUREITEMSTRUCT) -> Option<LRESULT> {
             mis.itemHeight = if matches!(power, PowerRow::Action(..)) { p.row_h } else { p.button_h } as u32;
             return Some(LRESULT(1));
         }
-        mis.itemWidth = (l.insets(&row.item).1 + row.width.min(l.max_text)).ceil() as u32 + 1;
-        mis.itemHeight = if row.item.separator { 9.0 * l.scale } else { 28.0 * l.text_scale }.round() as u32;
+        if l.max_text.0 != row.menu {
+            let texts: Vec<f32> = l.rows.iter().filter(|r| r.menu == row.menu).map(|r| r.width).collect();
+            l.max_text = (row.menu, cut(&texts, l.per_col, max_text(l.work.0, l.scale, l.text_scale), l.scale, l.work.0));
+        }
+        mis.itemWidth = (l.insets(&row.item).1 + row.width.min(l.max_text.1)).ceil() as u32 + 1;
+        let px = if row.item.glyph.is_some() { 36.0 } else { ROW } * l.text_scale;
+        mis.itemHeight = if row.item.separator { 9.0 * l.scale } else { px }.round() as u32;
+        // A list of one row is as high as the panel's row beside it: no step.
+        // SAFETY: plain query on a menu of ours.
+        if let Some(r) = l.root.as_ref().filter(|r| r.menu == row.menu && l.glass() && unsafe { GetMenuItemCount(Some(r.menu)) } == 1) {
+            mis.itemHeight = mis.itemHeight.max((r.row.bottom - r.row.top) as u32);
+        }
         Some(LRESULT(1))
     })
 }
@@ -654,13 +1086,39 @@ pub fn measure(mis: &mut MEASUREITEMSTRUCT) -> Option<LRESULT> {
 pub fn draw(dis: &DRAWITEMSTRUCT) -> Option<LRESULT> {
     with(|l| {
         let _ = l.draw(dis);
-        Some(LRESULT(1))
-    })
+        Some(())
+    })?;
+    shown(HMENU(dis.hwndItem.0));
+    Some(LRESULT(1))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_stands_beside_its_row() {
+        let work = RECT { left: 0, top: 0, right: 1000, bottom: 800 };
+        let row = RECT { left: 100, top: 300, right: 400, bottom: 340 };
+        let at = |row, size, left| beside(row, size, work, left).map(|(r, l)| (r.left, r.top, l));
+        assert_eq!(at(row, (300, 200), false), Some((400, 300, false)));
+        // Bottom to bottom, then at the edge of the screen.
+        assert_eq!(at(RECT { top: 700, bottom: 740, ..row }, (300, 330), false), Some((400, 410, false)));
+        assert_eq!(at(RECT { top: 700, bottom: 740, ..row }, (300, 790), false), Some((400, 10, false)));
+        // On the left where the right has no room, or where its parent already stands on the left.
+        let far = RECT { left: 600, right: 900, ..row };
+        assert_eq!(at(far, (300, 200), false), Some((300, 300, true)));
+        assert_eq!(at(RECT { left: 400, right: 500, ..row }, (300, 200), true), Some((100, 300, true)));
+        assert_eq!(at(far, (700, 200), false), None);
+    }
+
+    #[test]
+    fn the_rim_is_open_where_two_shapes_meet() {
+        assert_eq!(pieces(8, 92, &[]), [(8, 92)]);
+        assert_eq!(pieces(8, 92, &[(40, 60)]), [(8, 40), (60, 92)]);
+        assert_eq!(pieces(8, 92, &[(1, 27), (0, 50)]), [(50, 92)]);
+        assert!(pieces(8, 92, &[(0, 100)]).is_empty());
+    }
 
     #[test]
     fn power_list_fits_its_button_or_grows_with_large_text() {
@@ -686,5 +1144,16 @@ mod tests {
         // Never smaller than without large text, however long the list.
         assert_eq!(fitting(&vec![180.0; 5000], 2.25, 1.0, work), 1.0);
         assert_eq!(fitting(&names, 1.0, 1.0, work), 1.0);
+    }
+
+    #[test]
+    fn long_names_are_cut_until_every_column_is_on_the_screen() {
+        let mut texts = vec![480.0; 130];
+        // One column of short names leaves its room to the others.
+        texts[93..124].fill(100.0);
+        let max = cut(&texts, 31, 480.0, 1.0, 1920.0);
+        assert!((300.0..480.0).contains(&max) && width(&texts, 31, max, 1.0) <= 1920.0, "{max}");
+        assert_eq!(cut(&texts[..62], 31, 480.0, 1.0, 1920.0), 480.0);
+        assert!(cut(&vec![480.0; 9000], 31, 480.0, 1.0, 1920.0) > 0.0);
     }
 }

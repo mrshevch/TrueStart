@@ -17,7 +17,7 @@ use crate::messages::{WM_APP_LAUNCHED, WM_APP_PIN};
 use crate::search::EntryKind;
 use crate::system::actions::{self, Power};
 use crate::system::running;
-use crate::ui::layout::{Place, RowKind};
+use crate::ui::layout::{self, Place, RowKind};
 use crate::ui::menulook::{self, Item, PowerRow};
 use crate::ui::menus::{self, CascadeRoot, ContextAction, ContextTarget, Picked};
 use crate::ui::strings as s;
@@ -196,18 +196,24 @@ impl Panel {
             RowKind::PinnedFolder(f) => CascadeRoot::Folder(self.model.folders[f].path.clone()),
             _ => return,
         };
-        let mut pt = POINT { x: (r.x + r.w) as i32, y: r.y as i32 };
+        let mut o = POINT::default();
         // SAFETY: valid point, our own window.
-        let _ = unsafe { ClientToScreen(self.hwnd, &mut pt) };
-        let (mut a, mut b) = (POINT { x: r.x as i32, y: r.y as i32 }, POINT { x: (r.x + r.w) as i32, y: (r.y + r.h) as i32 });
-        // SAFETY: valid points, our own window.
-        let _ = unsafe { (ClientToScreen(self.hwnd, &mut a), ClientToScreen(self.hwnd, &mut b)) };
-        let picked = menus::open_cascade(self.hwnd, pt, RECT { left: a.x, top: a.y, right: b.x, bottom: b.y }, root);
+        let _ = unsafe { ClientToScreen(self.hwnd, &mut o) };
+        let (left, right) = layout::opened(&r, self.scale());
+        let (y, h) = (r.y as i32 + o.y, r.h as i32);
+        let row = RECT { left: left as i32 + o.x, top: y, right: right as i32 + o.x, bottom: y + h };
+        // The row opens and closes with its list, not before: a slow folder is read first.
+        let picked = menus::open_cascade(self.hwnd, row, root, &mut |left| {
+            self.open = Some((i, left));
+            self.paint();
+        });
+        self.open = None;
         self.after_popup();
         match picked {
             Some(Picked::Launch(a)) => self.launch(a.launch, Some(a.id)),
             Some(Picked::Open(p)) => self.explorer("open", None, move || actions::open_path(&p)),
             Some(Picked::Context(t, a)) => self.context_action(t, a),
+            None if self.visible => self.paint(),
             None => {}
         }
     }
@@ -237,7 +243,7 @@ impl Panel {
             }
             RowKind::Place(Place::RecycleBin) => return self.bin_menu(at),
             RowKind::Place(p @ (Place::Browser | Place::Editor | Place::Terminal | Place::Screenshot)) => {
-                if self.popup(&[(s::NEW_WINDOW.get(), true)], TPM_LEFTALIGN, at).is_some()
+                if self.popup(&[(s::NEW_WINDOW.get(), "\u{E78B}", true)], TPM_LEFTALIGN, at).is_some()
                     && let Some(l) = self.place_launch(p)
                 {
                     self.explorer("new window", None, move || actions::start(&l));
@@ -276,12 +282,13 @@ impl Panel {
     }
 
     fn power_menu(&mut self, row: usize) {
-        // Red, green and amber as the buttons of Windows XP had them; white text keeps 4.5:1 on each over a white window.
-        let glass = |r: f32, g: f32, b: f32| D2D1_COLOR_F { r: r / 255.0, g: g / 255.0, b: b / 255.0, a: 0.62 };
+        // Red, green and amber as the buttons of Windows XP had them, on glass that lets 45% through; `k` is the most with
+        // which white text keeps 4.5:1 over a white window.
+        let glass = |r: f32, g: f32, b: f32, k: f32| D2D1_COLOR_F { r: r / 255.0 * k / 0.55, g: g / 255.0 * k / 0.55, b: b / 255.0 * k / 0.55, a: 0.55 };
         let powers = [
-            (Power::Shutdown, s::SHUT_DOWN.get(), "\u{E7E8}", glass(196.0, 43.0, 28.0)),
-            (Power::Restart, s::RESTART.get(), "\u{E72C}", glass(43.0, 125.0, 49.0)),
-            (Power::SignOut, s::SIGN_OUT.get(), "\u{F3B1}", glass(179.0, 98.0, 0.0)),
+            (Power::Shutdown, s::SHUT_DOWN.get(), "\u{E7E8}", glass(196.0, 43.0, 28.0, 0.60)),
+            (Power::Restart, s::RESTART.get(), "\u{E72C}", glass(43.0, 125.0, 49.0, 0.49)),
+            (Power::SignOut, s::SIGN_OUT.get(), "\u{F3B1}", glass(179.0, 98.0, 0.0, 0.46)),
         ];
         let r = self.rows[row];
         let mut o = POINT::default();
@@ -310,7 +317,7 @@ impl Panel {
     }
 
     fn bin_menu(&mut self, at: POINT) {
-        match self.popup(&[(s::OPEN.get(), true), (s::EMPTY_BIN.get(), !actions::bin_is_empty())], TPM_LEFTALIGN, at) {
+        match self.popup(&[(s::OPEN.get(), "\u{E8E5}", true), (s::EMPTY_BIN.get(), "\u{E74D}", !actions::bin_is_empty())], TPM_LEFTALIGN, at) {
             Some(0) => self.explorer("Recycle Bin", None, || actions::open_uri(RECYCLE_BIN)),
             // Not hidden here: the confirmation takes the foreground from the panel, which closes it.
             Some(_) => actions::empty_bin(),
@@ -318,9 +325,9 @@ impl Panel {
         }
     }
 
-    /// A flat popup menu of (label, enabled) items at `pt` (screen px); the index of the chosen one.
-    fn popup(&mut self, items: &[(&str, bool)], align: TRACK_POPUP_MENU_FLAGS, pt: POINT) -> Option<usize> {
-        let shown = items.iter().map(|&(label, on)| Item { label: label.into(), grayed: !on, ..Default::default() }).collect();
+    /// A flat popup menu of (label, line icon, enabled) items at `pt` (screen px); the index of the chosen one.
+    fn popup(&mut self, items: &[(&str, &'static str, bool)], align: TRACK_POPUP_MENU_FLAGS, pt: POINT) -> Option<usize> {
+        let shown = items.iter().map(|&(label, glyph, on)| Item { label: label.into(), glyph: Some(glyph), grayed: !on, ..Default::default() }).collect();
         let n = menus::popup(self.hwnd, shown, align, pt);
         self.after_popup();
         n
