@@ -33,12 +33,15 @@ fn rgba(r: f32, g: f32, b: f32, a: f32) -> D2D1_COLOR_F {
 }
 
 /// Black wash over the acrylic and the opacity of dimmed text. Together they keep dimmed text at a contrast of 4.5 or more
-/// over a white window: 5.5 on the panel, 4.6 on the field and the right block.
+/// over a white window: 5.5 on the panel, 4.6 on the field and the right block. Under a highlight it turns white.
 pub const WASH: f32 = 0.40;
-pub const DIM: f32 = 0.82;
-/// Content padding inside any container, and the right rows' inset in their block (layout.rs grid).
+pub const DIM: f32 = 0.83;
+/// A row under the pointer, or whose list is open: glass that lets 62% through instead of 60%, with 11% white, and its edge.
+/// It replaces what is under it; a white veil on top would make the glass duller. Over a white window 4.5 for white text.
+pub const LIT: D2D1_COLOR_F = D2D1_COLOR_F { r: 0.11 / 0.38, g: 0.11 / 0.38, b: 0.11 / 0.38, a: 0.38 };
+pub const EDGE: D2D1_COLOR_F = D2D1_COLOR_F { r: 1.0, g: 1.0, b: 1.0, a: 0.24 };
+/// Content padding inside any container.
 const PAD: f32 = 12.0;
-const RIGHT_INSET: f32 = 4.0;
 /// DWM's rounded window corner (DWMWCP_ROUND), in 96-DPI px; inner shapes reuse it.
 pub(in crate::ui) const CORNER: f32 = 8.0;
 
@@ -56,19 +59,9 @@ pub(super) fn accent() -> D2D1_COLOR_F {
     rgba(ch(16), ch(8), ch(0), 1.0)
 }
 
-/// Segoe UI Variable if installed, else Segoe UI.
-pub fn font_family(dw: &IDWriteFactory) -> Result<PCWSTR> {
-    // SAFETY: out pointers are valid locals.
-    unsafe {
-        let mut coll = None;
-        dw.GetSystemFontCollection(&mut coll, false)?;
-        let (mut idx, mut exists) = (0u32, BOOL(0));
-        if let Some(c) = &coll {
-            c.FindFamilyName(w!("Segoe UI Variable"), &mut idx, &mut exists)?;
-        }
-        Ok(if exists.as_bool() { w!("Segoe UI Variable") } else { w!("Segoe UI") })
-    }
-}
+/// The text font of Windows 11 at its two optical sizes: 14 px, and 12 px.
+pub const TEXT: PCWSTR = w!("Segoe UI Variable Text");
+pub const SMALL: PCWSTR = w!("Segoe UI Variable Small");
 
 /// Vertically centred single-line text formats at one DPI.
 pub(super) struct Fonts {
@@ -80,10 +73,12 @@ pub(super) struct Fonts {
     hint: IDWriteTextFormat,
     /// 16 px centred glyphs of the Windows 11 icon font.
     icon: IDWriteTextFormat,
+    /// 10 px arrows of the same font, trailing.
+    arrow: IDWriteTextFormat,
 }
 
 impl Fonts {
-    pub(super) fn new(dw: &IDWriteFactory, family: PCWSTR, scale: f32) -> Result<Fonts> {
+    pub(super) fn new(dw: &IDWriteFactory, scale: f32) -> Result<Fonts> {
         let make = |family, px: f32, align| -> Result<IDWriteTextFormat> {
             // SAFETY: plain DirectWrite factory calls.
             unsafe {
@@ -97,11 +92,12 @@ impl Fonts {
             }
         };
         Ok(Fonts {
-            text: make(family, 14.0, DWRITE_TEXT_ALIGNMENT_LEADING)?,
-            end: make(family, 14.0, DWRITE_TEXT_ALIGNMENT_TRAILING)?,
-            small: make(family, 12.0, DWRITE_TEXT_ALIGNMENT_LEADING)?,
-            hint: make(family, 12.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
+            text: make(TEXT, 14.0, DWRITE_TEXT_ALIGNMENT_LEADING)?,
+            end: make(TEXT, 14.0, DWRITE_TEXT_ALIGNMENT_TRAILING)?,
+            small: make(SMALL, 12.0, DWRITE_TEXT_ALIGNMENT_LEADING)?,
+            hint: make(SMALL, 12.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
             icon: make(w!("Segoe Fluent Icons"), 16.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
+            arrow: make(w!("Segoe Fluent Icons"), 10.0, DWRITE_TEXT_ALIGNMENT_TRAILING)?,
         })
     }
 }
@@ -329,7 +325,6 @@ impl Panel {
             t.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
             let white = t.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 1.0), None)?;
             let dim = t.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, DIM), None)?;
-            let veil = t.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 0.10), None)?;
             let line = t.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 0.12), None)?;
             let accent = t.CreateSolidColorBrush(&self.accent, None)?;
             // A dragged row: opaque, so that the rows beneath do not show through, over a soft shadow.
@@ -344,14 +339,25 @@ impl Panel {
             let fill = |r: D2D_RECT_F, b: &ID2D1SolidColorBrush| t.FillRoundedRectangle(&shape(r), b);
             // Controls: a faint face and rim, both brighter when hot; the focused field gets the brightest rim.
             let brush = |a: f32| t.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, a), None);
-            let (face, face_hot, edge, edge_hot, edge_focus) = (brush(0.08)?, brush(0.14)?, brush(0.16)?, brush(0.24)?, brush(0.32)?);
-            let control = |r: D2D_RECT_F, hot: bool, rim: &ID2D1SolidColorBrush| {
-                t.FillRoundedRectangle(&shape(r), if hot { &face_hot } else { &face });
-                t.DrawRoundedRectangle(&shape(r), rim, 1.0, None);
+            let (face, edge, edge_focus) = (brush(0.08)?, brush(0.16)?, brush(0.32)?);
+            let (lit, edge_hot) = (t.CreateSolidColorBrush(&LIT, None)?, t.CreateSolidColorBrush(&EDGE, None)?);
+            let over: ID2D1DeviceContext = t.cast()?;
+            // The rim lies inside: Power's list covers its button exactly, and nothing may stick out.
+            let inner = |r: D2D_RECT_F| D2D_RECT_F { left: r.left + 0.5, top: r.top + 0.5, right: r.right - 0.5, bottom: r.bottom - 0.5 };
+            let rim = |r: D2D_RECT_F, b: &ID2D1SolidColorBrush| t.DrawRoundedRectangle(&shape(inner(r)), b, 1.0, None);
+            let control = |r: D2D_RECT_F, face: &ID2D1SolidColorBrush, edge: &ID2D1SolidColorBrush| {
+                fill(inner(r), face);
+                rim(r, edge);
             };
-            let button = |r: D2D_RECT_F, hot: bool| control(r, hot, if hot { &edge_hot } else { &edge });
-            // Content padding from a container's edge; right rows already sit RIGHT_INSET inside their block.
-            let pad = |k: RowKind| if matches!(k, RowKind::PinnedFolder(_) | RowKind::Place(_)) { PAD - RIGHT_INSET } else { PAD } * sc;
+            let light = |r: D2D_RECT_F| {
+                over.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
+                fill(r, &lit);
+                over.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
+                rim(r, &edge_hot);
+            };
+            let button = |r: D2D_RECT_F, hot: bool| if hot { light(r) } else { control(r, &face, &edge) };
+            // Content padding from a container's edge; right rows already sit layout::I inside their block.
+            let pad = |k: RowKind| if matches!(k, RowKind::PinnedFolder(_) | RowKind::Place(_)) { PAD - layout::I } else { PAD } * sc;
             let hline = |x0: f32, x1: f32, y: f32| t.DrawLine(Vector2 { x: x0, y }, Vector2 { x: x1, y }, &line, 1.0, None);
 
             // A light dark wash keeps white text readable over bright wallpapers.
@@ -361,7 +367,7 @@ impl Panel {
             let first_right = self.rows.iter().find(|r| matches!(r.kind, RowKind::PinnedFolder(_) | RowKind::Place(_)));
             let all = self.rows.iter().find(|r| r.kind == RowKind::AllPrograms);
             if let (Some(f), Some(a)) = (first_right, all) {
-                let i = RIGHT_INSET * sc;
+                let i = (layout::I * sc).round();
                 button(D2D_RECT_F { left: f.x - i, top: f.y - i, right: f.x + f.w + i, bottom: a.y + a.h }, false);
             }
 
@@ -403,25 +409,32 @@ impl Panel {
             let order = self.rows.iter().copied().enumerate().filter(|&(i, _)| held.is_none_or(|(h, _)| h != i));
             for (i, r) in order.chain(held.map(|(i, y)| (i, Row { y, ..self.rows[i] }))) {
                 let hot = self.hot == Some(i);
+                let open = self.open.filter(|&(o, _)| o == i);
                 let whole = rect(r.x, r.y, r.w, r.h);
                 let p = pad(r.kind);
                 // Rows with an icon column: the icon at the left edge, the text after it.
-                let icon = match r.kind {
-                    RowKind::PinnedProgram(_) | RowKind::Frequent(_) | RowKind::Place(Place::Browser | Place::Editor) => 24.0 * sc,
-                    RowKind::PinnedFolder(_) | RowKind::Place(_) | RowKind::Result(_) | RowKind::Explorer => 20.0 * sc,
+                let shift = match r.kind {
+                    RowKind::PinnedProgram(_) | RowKind::Frequent(_) => 36.0 * sc,
+                    RowKind::PinnedFolder(_) | RowKind::Place(_) | RowKind::Result(_) | RowKind::Explorer => 32.0 * sc,
                     _ => 0.0,
                 };
-                let shift = if icon > 0.0 { icon + 12.0 * sc } else { 0.0 };
+                // Dimmed text would be too faint on a highlight.
+                let quiet = if hot || open.is_some() { &white } else { &dim };
                 let label = rect(r.x + p + shift, r.y, r.w - 2.0 * p - shift, r.h);
                 // Row backgrounds go under the icon, so a hover never washes it out. The row rect is the drawn rect.
-                match r.kind {
-                    RowKind::Search => control(whole, false, &edge_focus),
-                    RowKind::AllPrograms => button(whole, hot),
-                    // On whole pixels with the rim inside: the power list covers its button exactly, and nothing may stick out.
-                    RowKind::Lock | RowKind::Sleep | RowKind::Power => {
-                        let (left, top, right, bottom) = (whole.left.round(), whole.top.round(), whole.right.round(), whole.bottom.round());
-                        button(D2D_RECT_F { left: left + 0.5, top: top + 0.5, right: right - 0.5, bottom: bottom - 0.5 }, hot);
+                match (r.kind, open) {
+                    (_, Some((_, on_left))) => {
+                        // One shape with its list: the side where they meet lies outside the clip.
+                        let far = 2.0 * CORNER * sc;
+                        let (left, right) = layout::opened(&r, sc);
+                        let whole = if on_left { D2D_RECT_F { left, ..whole } } else { D2D_RECT_F { right, ..whole } };
+                        let long = if on_left { D2D_RECT_F { left: whole.left - far, ..whole } } else { D2D_RECT_F { right: whole.right + far, ..whole } };
+                        t.PushAxisAlignedClip(&whole, D2D1_ANTIALIAS_MODE_ALIASED);
+                        light(long);
+                        t.PopAxisAlignedClip();
                     }
+                    (RowKind::Search, _) => control(whole, &face, &edge_focus),
+                    (RowKind::AllPrograms | RowKind::Lock | RowKind::Sleep | RowKind::Power, _) => button(whole, hot),
                     _ if hot && held.is_some() => {
                         for n in 1..=6 {
                             let e = n as f32 * sc;
@@ -431,12 +444,12 @@ impl Panel {
                         fill(whole, &lifted);
                         t.DrawRoundedRectangle(&shape(whole), &edge_hot, 1.0, None);
                     }
-                    _ if hot => fill(whole, &veil),
+                    _ if hot => light(whole),
                     _ => {}
                 }
-                if let Some(b) = self.icon_key(r.kind).and_then(|k| self.bitmaps.get(&k)) {
-                    let top = r.y + (r.h - icon) / 2.0;
-                    t.DrawBitmap(b, Some(&rect(r.x + p, top, icon, icon)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+                if let Some((b, px)) = self.icon_key(r.kind).and_then(|k| Some((self.bitmaps.get(&k)?, k.1 as f32))) {
+                    let top = (r.y + (r.h - px) / 2.0).floor();
+                    t.DrawBitmap(b, Some(&rect((r.x + p).round(), top, px, px)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
                 }
                 match r.kind {
                     RowKind::Search => {
@@ -467,17 +480,17 @@ impl Panel {
                     RowKind::Result(i) => {
                         text(self.label(r.kind), &self.fonts.text, label, &white);
                         if self.results[i].kind == EntryKind::Setting {
-                            text(s::SETTING_TAG.get(), &self.fonts.end, label, &dim);
+                            text(s::SETTING_TAG.get(), &self.fonts.end, label, quiet);
                         }
                     }
                     RowKind::Lock | RowKind::Sleep => text(self.label(r.kind), &self.fonts.icon, whole, &white),
                     RowKind::Power => {
                         text("\u{E7E8}", &self.fonts.icon, rect(r.x + p, r.y, 16.0 * sc, r.h), &white);
                         text(self.label(r.kind), &self.fonts.text, rect(r.x + p + 24.0 * sc, r.y, r.w - 2.0 * p - 24.0 * sc, r.h), &white);
-                        text("▾", &self.fonts.end, rect(r.x, r.y, r.w - p, r.h), &white);
+                        text("\u{E70D}", &self.fonts.arrow, rect(r.x, r.y, r.w - p, r.h), &white);
                     }
                     RowKind::PinnedFolder(f) if !self.model.folder_info[f].1 => {
-                        text(&format!("{} {}", self.model.folder_info[f].0, s::NOT_FOUND.get()), &self.fonts.text, label, &dim);
+                        text(&format!("{} {}", self.model.folder_info[f].0, s::NOT_FOUND.get()), &self.fonts.text, label, quiet);
                     }
                     k => {
                         let arrow = matches!(k, RowKind::AllPrograms | RowKind::PinnedFolder(_));
@@ -486,12 +499,12 @@ impl Panel {
                             Some(sub) => {
                                 let (mid, w) = (r.y + r.h / 2.0, label.right - label.left);
                                 text(self.label(k), &self.fonts.text, rect(label.left, mid - 18.0 * sc, w, 19.0 * sc), &white);
-                                text(sub, &self.fonts.small, rect(label.left, mid + sc, w, 16.0 * sc), &dim);
+                                text(sub, &self.fonts.small, rect(label.left, mid + sc, w, 16.0 * sc), quiet);
                             }
                             None => text(self.label(k), &self.fonts.text, D2D_RECT_F { right: label.right - if arrow { 16.0 * sc } else { 0.0 }, ..label }, &white),
                         }
                         if arrow {
-                            text("▸", &self.fonts.end, label, &white);
+                            text("\u{E76C}", &self.fonts.arrow, label, &white);
                         }
                     }
                 }
@@ -501,7 +514,7 @@ impl Panel {
                 let gap = p[0].x == p[1].x && matches!(p[1].kind, RowKind::Place(_)) && p[1].y > p[0].y + p[0].h + 1.0;
                 if gap {
                     let q = pad(p[0].kind);
-                    hline(p[0].x + q, p[0].x + p[0].w - q, (p[0].y + p[0].h + p[1].y) / 2.0);
+                    hline(p[0].x + q, p[0].x + p[0].w - q, ((p[0].y + p[0].h + p[1].y) / 2.0).floor() + 0.5);
                 }
             }
         }

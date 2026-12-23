@@ -28,7 +28,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
 use self::draw::{Fonts, accent, display_name, load_avatar};
-pub(super) use self::draw::{CORNER, DIM, WASH, font_family};
+pub(super) use self::draw::{CORNER, DIM, EDGE, LIT, SMALL, TEXT, WASH};
 use super::icons::{self, Key};
 use super::layout::{self, Counts, Place, Row, RowKind};
 use super::menus;
@@ -89,7 +89,6 @@ pub struct Panel {
     hw_failed: bool,
     d2d: ID2D1Factory,
     dw: IDWriteFactory,
-    family: PCWSTR,
     fonts: Fonts,
     target: Option<ID2D1HwndRenderTarget>,
     avatar: Option<IWICBitmap>,
@@ -105,6 +104,8 @@ pub struct Panel {
     dpi: u32,
     at: Option<TaskbarInfo>,
     hot: Option<usize>,
+    /// The row whose list is open, and whether the list stands on its left.
+    open: Option<(usize, bool)>,
     /// The row under the last left press; a click counts only if it is released there.
     pressed: Option<usize>,
     drag: Option<Drag>,
@@ -233,15 +234,13 @@ impl Panel {
                 GetSystemMetrics(SM_CYSCREEN),
             )
         };
-        let family = font_family(&dw)?;
-        let fonts = Fonts::new(&dw, family, dpi as f32 / 96.0)?;
+        let fonts = Fonts::new(&dw, dpi as f32 / 96.0)?;
         let mut p = Panel {
             hwnd,
             render,
             hw_failed: false,
             d2d,
             dw,
-            family,
             fonts,
             target: None,
             avatar: load_avatar(),
@@ -250,11 +249,12 @@ impl Panel {
             model: PanelModel::default(),
             rows: Vec::new(),
             size: (0, 0),
-            menu_h: screen_h as f32 * MENU_SHARE,
+            menu_h: (screen_h as f32 * MENU_SHARE).round(),
             caret: None,
             dpi,
             at: None,
             hot: None,
+            open: None,
             pressed: None,
             drag: None,
             esc_spent: false,
@@ -421,13 +421,13 @@ impl Panel {
             let centre = POINT { x: (at.monitor.left + at.monitor.right) / 2, y: (at.monitor.top + at.monitor.bottom) / 2 };
             let (mut dx, mut dy) = (0, 0);
             if GetDpiForMonitor(MonitorFromPoint(centre, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut dx, &mut dy).is_ok() && dx != self.dpi && dx >= 96 {
-                match Fonts::new(&self.dw, self.family, dx as f32 / 96.0) {
+                match Fonts::new(&self.dw, dx as f32 / 96.0) {
                     Ok(f) => (self.dpi, self.fonts) = (dx, f),
                     Err(e) => report("text format", Err(e)),
                 }
             }
             let work_h = (at.work.bottom - at.work.top) as f32;
-            self.menu_h = (work_h * MENU_SHARE).max(layout::MIN_H * self.scale()).min(work_h);
+            self.menu_h = (work_h * MENU_SHARE).max(layout::MIN_H * self.scale()).min(work_h).round();
             self.relayout();
             let (w, h) = self.size;
             let (x, y) = placement::place_menu(taskbar::centered(), w, h, at.start, at.taskbar, at.monitor, at.work);

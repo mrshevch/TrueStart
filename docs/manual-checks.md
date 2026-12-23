@@ -70,13 +70,13 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 
 | # | Do | Expect |
 |---|---|---|
-| P7 | Look at the header and the left column | Round account picture (an accent-coloured disc without one) and name; "Закреплённые" above the pins (absent with no pins), "Недавние" above the frequent programs, "Все программы ▸" at the bottom; a dimmed description under a program's name when it has one. Over a white window all dimmed text is readable, and dimmer than the names |
-| P8 | Look at the right column | Pinned folders with ▸, Проводник, Корзина; a line; Браузер, Редактор with the program's name beneath; a line; Параметры, Терминал, Скриншот, Выполнить…. The block ends level with "Все программы" |
-| P9 | Look at the footer | Lock and Sleep glyph buttons, then "Выключение ▾" |
+| P7 | Look at the header and the left column | Round account picture (an accent-coloured disc without one) and name; "Закреплённые" above the pins (absent with no pins), "Недавние" above the frequent programs, "Все программы" with an arrow to the right and no icon at the bottom; a dimmed description under a program's name when it has one. Over a white window all dimmed text is readable, and dimmer than the names |
+| P8 | Look at the right column | Pinned folders with an arrow to the right, Проводник, Корзина; a line; Браузер, Редактор with the program's name beneath; a line; Параметры, Терминал, Скриншот, Выполнить…. The block ends level with "Все программы" |
+| P9 | Look at the footer | Lock and Sleep glyph buttons, then "Выключение" with an arrow down |
 | P10 | Look at the icons | Every program, folder and right-column row has one, sharp at the current scaling; Корзина shows empty or full as it is |
 | P11 | Repeat P7–P10 with the CPU renderer | The same picture; switch back to the GPU afterwards |
 | P12 | Change the scaling, then the resolution, with the menu open; open it again | It closes at the change; then text and icons are sharp and nothing is cut off |
-| P12a | Pin a folder with a very long name | Its name ends with an ellipsis before the ▸ |
+| P12a | Pin a folder with a very long name | Its name ends with an ellipsis before the arrow |
 
 ### Mouse
 
@@ -163,8 +163,8 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 
 | # | Do | Expect |
 |---|---|---|
-| L1 | Open every kind of menu over a colourful window | Blurred and translucent like the panel, four round corners; lists begin flush with their row; every text is whole |
-| L2 | Move over the rows with the mouse and with the arrow keys, fast as well | One highlight, over the whole row with square corners, also on an unavailable item; no traces on the rows left behind |
+| L1 | Open every kind of menu over a colourful window | Blurred and translucent like the panel, round corners except where a list meets its row; every text is whole |
+| L2 | Move over the rows with the mouse and with the arrow keys, fast as well | One highlight of clearer glass with a thin light edge, over the whole row, also on an unavailable item; no traces on the rows left behind |
 | L3 | Over a white window: a list, an empty folder, "Выше" of the first program | All of it is readable; "Выше" is clearly dimmer than the other items |
 | L4 | With another program in front open the tray menu ten times: left click, right click, Enter | Blurred each time, never flat grey. A click elsewhere closes it, after Esc the earlier window is in front |
 | L5 | Right-click a program inside "Все программы", press Esc | Only the small menu closes, the list goes on working |
@@ -177,6 +177,8 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 | L12 | The same while switched to the system Start, and with `config.toml` read-only | It works; read-only, a box says that the settings were not saved |
 | L13 | In a contrast theme go to a grey item with the arrow keys | A frame in the selection colour around it, the text stays grey on the background |
 | L14 | "Выключение": rest the pointer on each of the four rows, at 100%, 150% and 200%, with a magnifier | Red, green, amber, and a lighter grey on the last row. The colour reaches the thin rim on every side, corners included, and stays with the pointer on the outermost pixel; nothing of the button sticks out from under the list, and there is no line between list and button |
+| L15 | Open "Все программы", a folder inside it, and folders of the right column with one file and with many, to the right and at the right edge of the screen, at 100%, 150% and 200%, with a magnifier | Row and list are one shape with one thin rim: no gap, no line and no round corner where they meet, the other corners round. The row stays lit. A list of the right column lies on the edge of its block, and its rows are as high as the folders |
+| L16 | L15 with the animations of Windows on, and with a folder on a slow share | The row opens together with its list, never before it. Only a list inside a list fades in, within 0.2 s |
 
 ## Search
 
@@ -256,7 +258,7 @@ Build: `cargo build --release`, then `ISCC.exe installer\truestart.iss`. Run the
 
 - "Стандартный Пуск", then Win, Ctrl+Esc, a click and a finger tap on Start, ten times each: the system Start opens every time, TrueStart never. "Вернуть TrueStart": the other way round. UAC asks only where Start is or was blocked, also right after signing in.
 - Decline UAC at the switch, at "Выход" and at the return: nothing changes, no box.
-- The icon's menu: the switch, a line, "Отрисовка ▸", "Язык / Language ▸", "Простые меню", a line, "Выход". The text begins as close to the edge as in the right-click menu of a program; the mark of "Простые меню" is on the right, under the arrows, and moves nothing.
+- The icon's menu: the switch, a line, "Отрисовка" and "Язык / Language" with an arrow to the right, "Простые меню", a line, "Выход". Every item has an icon, and the texts begin in one line, as in the right-click menu of a program; the mark of "Простые меню" is on the right, under the arrows, and moves nothing.
 - With another program in front choose a rendering, a language and "Простые меню": that program is in front again each time, also after Esc. In a submenu the first Esc closes only the submenu.
 - Without the mouse: Win+B, to the icon, Enter, arrows, Right, Enter: a rendering can be chosen.
 - Open the icon's menu, press Esc, then Down, Down, Enter; the same after "Стандартный Пуск": no program starts.

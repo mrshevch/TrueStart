@@ -65,21 +65,22 @@ pub fn remove(hwnd: HWND) {
 /// `popup` counts these lines: 0 the switch, 2 and 3 the renderer, 4 and 5 the language, 6 the simple menus, 8 the exit.
 fn items(first: s::Text, render: Render) -> Vec<Item> {
     let line = || Item { separator: true, ..Default::default() };
-    let item = |text: s::Text, checked| Item { label: text.get().into(), checked, ..Default::default() };
-    let group = |title: &str, sub: [(&str, bool); 2]| Item {
+    let item = |text: s::Text, glyph, checked| Item { label: text.get().into(), glyph: Some(glyph), checked, ..Default::default() };
+    let group = |title: &str, glyph, sub: [(&str, bool); 2]| Item {
         label: title.into(),
-        sub: sub.map(|(label, checked)| Item { label: label.into(), checked, indent: true, ..Default::default() }).into(),
+        glyph: Some(glyph),
+        sub: sub.map(|(label, checked)| Item { label: label.into(), checked, glyph: Some(""), ..Default::default() }).into(),
         ..Default::default()
     };
     let (gpu, ru) = (render == Render::Hardware, s::russian());
     vec![
-        item(first, false),
+        item(first, "\u{E8AB}", false),
         line(),
-        group(s::RENDERING.get(), [(s::RENDER_GPU.get(), gpu), (s::RENDER_CPU.get(), !gpu)]),
-        group(s::LANGUAGE, [(s::LANGUAGE_RU, ru), (s::LANGUAGE_EN, !ru)]),
-        item(s::TRAY_SIMPLE, menulook::simple()),
+        group(s::RENDERING.get(), "\u{E7F4}", [(s::RENDER_GPU.get(), gpu), (s::RENDER_CPU.get(), !gpu)]),
+        group(s::LANGUAGE, "\u{F2B7}", [(s::LANGUAGE_RU, ru), (s::LANGUAGE_EN, !ru)]),
+        item(s::TRAY_SIMPLE, "\u{E8FD}", menulook::simple()),
         line(),
-        item(s::TRAY_EXIT, false),
+        item(s::TRAY_EXIT, "\u{E711}", false),
     ]
 }
 

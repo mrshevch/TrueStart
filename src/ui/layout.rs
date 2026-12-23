@@ -64,7 +64,7 @@ const LEFT_SHARE: f32 = 0.55;
 /// One metric grid (design review 2026-12-21): outer margin, gap between blocks, row inset in the right block.
 const M: f32 = 12.0;
 const G: f32 = 8.0;
-const I: f32 = 4.0;
+pub const I: f32 = 4.0;
 /// Search field top: under the 40 px avatar at the margin, plus a gap.
 const SEARCH_Y: f32 = M + 40.0 + G;
 const SEARCH_H: f32 = 36.0;
@@ -84,6 +84,12 @@ const RESULT_ROW: f32 = 36.0;
 /// The lowest menu (px at 96 DPI) that still shows the five standard folders and every right-column row.
 pub const MIN_H: f32 = 622.0;
 
+/// From px at 96 DPI to whole pixels: icons and rims are sharp there only, and a list has to meet its row exactly.
+fn row(s: f32, x: f32, y: f32, w: f32, h: f32, kind: RowKind) -> Row {
+    let (left, top) = ((x * s).round(), (y * s).round());
+    Row { x: left, y: top, w: ((x + w) * s).round() - left, h: ((y + h) * s).round() - top, kind }
+}
+
 /// The D2 menu at a fixed height `h` (window px; the caller picks it from the screen, as XP did).
 /// The left column has a fixed number of cells: pinned programs take them from the top and
 /// frequent programs fill what is left above "All programs". Row rects are the drawn rects.
@@ -101,7 +107,7 @@ pub fn layout(c: &Counts, scale: f32, h: f32) -> (f32, f32, Vec<Row>) {
         TOP + captions as f32 * CAPTION + (n_p + n_f as f32) * LEFT_ROW <= all_programs
     };
     let n_f = (0..=c.frequent).rev().find(|&n| fits(n)).unwrap_or(0);
-    let row = |x: f32, y: f32, w: f32, rh: f32, kind| Row { x: x * s, y: y * s, w: w * s, h: rh * s, kind };
+    let row = |x, y, w, rh, kind| row(s, x, y, w, rh, kind);
     let mut rows = Vec::with_capacity(c.pinned_programs + n_f + c.pinned_folders + 12);
     rows.push(row(M, SEARCH_Y, w - 2.0 * M, SEARCH_H, RowKind::Search));
     // shortcut: more pins than cells overflow under "All programs" (hit-testing prefers it); fine for a handful of pins.
@@ -156,11 +162,17 @@ pub fn layout(c: &Counts, scale: f32, h: f32) -> (f32, f32, Vec<Row>) {
     (w * s, h, rows)
 }
 
+/// From where to where a row reaches while its list is open. A folder's goes on to the rim of the right block: the list
+/// covers that line with its own.
+pub fn opened(r: &Row, scale: f32) -> (f32, f32) {
+    let i = if matches!(r.kind, RowKind::PinnedFolder(_)) { (I * scale).round() - 1.0 } else { 0.0 };
+    (r.x - i, r.x + r.w + i)
+}
+
 /// Search mode: the search box, `n` result rows and the Explorer row, between the margins, at the menu's own size.
 pub fn search_layout(n: usize, scale: f32, w: f32, h: f32) -> (f32, f32, Vec<Row>) {
     let s = scale;
-    let rw = w - 2.0 * M * s;
-    let row = |y: f32, rh: f32, kind| Row { x: M * s, y: y * s, w: rw, h: rh * s, kind };
+    let row = |y, rh, kind| row(s, M, y, w / s - 2.0 * M, rh, kind);
     let mut rows = vec![row(SEARCH_Y, SEARCH_H, RowKind::Search)];
     rows.extend((0..n).map(|i| row(TOP + i as f32 * RESULT_ROW, RESULT_ROW, RowKind::Result(i))));
     rows.push(row(TOP + n as f32 * RESULT_ROW, RESULT_ROW, RowKind::Explorer));
@@ -313,6 +325,27 @@ mod tests {
         let (w, h, rows) = layout(&c(2, 8, 2), 1.5, 1005.0);
         assert_eq!((w, h), (804.0, 1005.0));
         assert_eq!((rows[0].x, rows[0].y, rows[0].h, rows[1].h), (18.0, 90.0, 54.0, 60.0));
+    }
+
+    #[test]
+    fn rows_lie_on_whole_pixels() {
+        for (scale, h) in [(1.0, 671.0), (1.25, 836.0), (1.5, 1005.0), (1.75, 1171.0), (2.0, 1341.0)] {
+            for r in layout(&c(2, 8, 5), scale, h).2 {
+                assert!([r.x, r.y, r.w, r.h].iter().all(|v| v.fract() == 0.0), "{scale} {r:?}");
+            }
+        }
+    }
+
+    #[test]
+    fn an_open_folder_reaches_the_rim_of_its_block() {
+        for (scale, h) in [(1.0, 671.0), (1.25, 836.0), (1.5, 1005.0), (1.75, 1171.0), (2.0, 1341.0)] {
+            let rows = layout(&c(2, 8, 5), scale, h).2;
+            // The buttons under the block are as wide as the block; its rim is the outermost pixel.
+            let (lock, power) = (rows[idx(&rows, RowKind::Lock)], rows[idx(&rows, RowKind::Power)]);
+            let folder = rows[idx(&rows, RowKind::PinnedFolder(0))];
+            assert_eq!(opened(&folder, scale), (lock.x + 1.0, power.x + power.w - 1.0), "{scale}");
+            assert_eq!(opened(&power, scale), (power.x, power.x + power.w));
+        }
     }
 
     fn n_frequent(rows: &[Row]) -> usize {

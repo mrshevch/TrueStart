@@ -113,7 +113,9 @@ the return puts it back, unless somebody else is signed in. UAC asks each time; 
   leads elsewhere, the program goes back.
 - While the menu is open, a new program list or new usage counts wait until it closes: no row moves under the pointer. The
   first list and what the user changes in the menu show at once.
-- A dark wash (0.40) over the acrylic and an opacity of 0.82 keep dimmed text at a contrast of 4.5 or more over white.
+- A dark wash (0.40) over the acrylic and an opacity of 0.83 keep dimmed text at a contrast of 4.5 or more over white.
+- What the pointer is on, and a row whose list is open, is clearer glass: it lets 62% through instead of 60%, plus 11% white, with a
+  rim of 24% white. It replaces what is under it instead of lying on top (`LIT`, `EDGE` in `draw.rs`); the menus use the same.
 - GPU rendering by default, CPU on request or when the GPU target cannot be created.
 - `ui/layout.rs` builds a flat list of rows; mouse, keyboard and drawing all use it.
 - For screen readers the panel is one control named after the selected row.
@@ -140,22 +142,31 @@ new scan empties the cache, because an update may have changed an icon.
 Every popup menu, also that of the tray icon, is the system's own menu dressed by `ui/menulook.rs`. So keys,
 submenus and screen readers work as in any Windows menu, and each item keeps its text as the item's string for them.
 
-- While a `Dressed` lives, a hook catches each new menu window and gives it the panel's acrylic and round corners. The window
-  counts as inactive, for which Windows would draw a flat grey: it is told once that it is active.
+- While a `Dressed` lives, a hook catches each new menu window, takes away its frame and keeps the transparency of what is drawn
+  in it. Under it lies a window of ours with the glass (`ui/sheet.rs`): the picture behind it, blurred by DWM and coloured by the
+  compositor just as DWM colours the panel, cut to the menu's outline. DWM's own acrylic can round all corners of a window or none, and
+  a list needs both kinds. With transparency effects off, or in battery saver, the glass is plain dark grey; if the compositor is not
+  to be had, the menus are the simple ones.
+- A list is one shape with the row it opened from: beside it, top to top, else bottom to bottom, else at the edge of the screen but
+  still along the whole row. Its side at the joint is straight, there is no rim between them and one around both, and the row stays
+  lit. The panel's row opens when the first row of the list is drawn, so that both appear together. In the right column the list lies
+  on the rim of the block, and the open row reaches it (`layout::opened`). Where neither side has room the list stands alone.
+- Menus open without the animation of Windows (`TPM_NOANIMATION`): it faded a list in after its row had opened. A submenu does not
+  heed that flag. Where the menu animation of Windows is on, its default, a list inside a list still fades in within 0.2 s over glass
+  that is there at once ([KNOWN_ISSUES.md](KNOWN_ISSUES.md)).
 - Rows are drawn with Direct2D into one 32-bit buffer and copied, because the menu's own DC has no transparency. The wash
-  is the panel's. The highlight, 14% white except in the power list, fills the whole row, unavailable items are 50% white.
-- Drawing is on the CPU and through a WIC bitmap: "All apps" with 54 rows opens in 29 ms (worst of 20: 33). On the GPU it took
-  102 ms, on the CPU straight into a DC 37 ms.
+  is the panel's. The highlight is the panel's and fills the whole row, unavailable items are 50% white.
+- Drawing is on the CPU and through a WIC bitmap: "All apps" with 97 programs is seen after 23 ms (worst of 22: 32)
+  and complete after 43 ms. With 54 rows the GPU took 102 ms, the CPU straight into a DC 37 ms, this way 29 ms.
 - In a contrast theme, and with `menus = "simple"`, the menus are opaque with square corners: in the theme's colours, or as
   they were up to 0.2.0. A theme's grey is made for its background, so a selected unavailable item gets a frame there.
 - Text and rows follow the scaling of the monitor the menu opens on and the text size set in Windows. A menu does not
   scroll sideways, so "All apps" gets smaller text, 100% at the least, where its columns would not fit on the screen. The panel follows
   neither the text size nor contrast themes.
-- The power list lies exactly on its button and draws it as its last row, so that both are one shape: DWM rounds all
-  corners of a window or none. Its window therefore gets its place and size from the button, not from Windows, which would
-  add a column for check marks and a frame of 3 px. Without the frame the colour of a row reaches the edge; the rim is drawn
+- The power list lies exactly on its button and draws it as its last row, so that both are one shape. Its window therefore gets its place and size from the button, not from Windows, which would
+  add a column for check marks and a frame of 3 px. Without the frame, which no menu has, the colour of a row reaches the edge; the rim is drawn
   on top of it. Windows still ignores the pointer on those 3 px, so a hook moves it inwards in the mouse
-  messages. The highlights are red, green and amber glass, in a contrast theme the theme's colour.
+  messages. The highlights are red, green and amber glass that lets 45% through, in a contrast theme the theme's colour.
 - With a larger text size the power list grows to the left. Where the button is narrow, on a low screen, its text shrinks to 12 px
   at the least. A choice of the last row closes the list, except within the double-click time after opening, when it opens again.
 - The frame of the menus is dark thanks to two undocumented `uxtheme` functions; without them it is light.

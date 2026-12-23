@@ -10,6 +10,16 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 
 ### Changed
 
+- A list is one shape with what opened it, as Power's already was: "All apps", the pinned folders and the folders inside a list open
+  without a gap, a line or a round corner between them, and the row stays lit while its list is open. A list always touches its row,
+  also at the edge of the screen.
+- Lists and menus open at once, without the fade of Windows. Only a folder inside a list still fades in where that animation is on.
+- What the pointer is on turns into clearer glass with a thin light edge, in the menu and in all its lists; in Power's list the glass is
+  coloured.
+- The right-click menus and the menu of the icon near the clock have icons, and rows as high as Power's. The rows of lists are as high
+  as the folders in the right column.
+- Icons are drawn at their own size and are sharp, also at 125% and 175%. Arrows and check marks come from the icon font of Windows,
+  and small text uses its cut for small sizes.
 - Power opens a list that grows out of its button: both are one shape of the same width, with icons. The row under the pointer turns
   into coloured glass: red to shut down, green to restart, amber to sign out. The arrow points up while the list is open.
 - In Russian its items are called "Выключить", "Перезагрузить" and "Выйти". The key В now goes between the first and the last
@@ -20,9 +30,9 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 - All menus look like the panel: "All apps", the folders, the right-click menus, Power and the menu of
   the icon near the clock are translucent with round corners, and their text is as large as the panel's.
 - The menus follow a contrast theme of Windows with its colours, and their rows grow with the text size set in Windows.
-- "All apps" takes about 0.03 s to open instead of 0.013 s, and lists are a little wider. With a large text size and very
+- "All apps" appears after about 0.025 s and is complete after about 0.045 s, instead of 0.013 s, and lists are a little wider. With a large text size and very
   many programs its text is smaller than elsewhere, so that all of them are on the screen.
-- About 2 MB more memory while the menu is open; hidden, no more than before.
+- About 5 MB more memory while the menu is open; hidden, no more than before.
 
 ## [0.2.0] - 2026-12-23
 

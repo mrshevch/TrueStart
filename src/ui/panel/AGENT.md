@@ -18,5 +18,7 @@ The panel's window, one `Panel` split by job.
 - A click needs press and release on one row. No cascade opens while the left button is down: its menu would take the
   release.
 - After a choice call `leave`, not `hide`: it also stops the second half of a double-click.
-- Dimmed text must keep a contrast of 4.5 over a white window: `WASH` and `DIM` in `draw.rs` belong together, and the menus use both.
+- Dimmed text must keep a contrast of 4.5 over a white window: `WASH` and `DIM` in `draw.rs` belong together, and so does `LIT`, the
+  highlight. The menus use all three.
+- `Panel::open` is the row whose list is open. It is set when the list appears, not before: a slow folder is read first.
 - Check GPU and CPU rendering after a change in `draw.rs`.
