@@ -8,6 +8,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
+use windows::Win32::Graphics::Dwm::{DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Graphics::Imaging::*;
@@ -22,7 +23,8 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PWSTR, Result, w};
 
 use super::icons::{self, Key};
-use super::panel::{DIM, WASH, font_family, glass};
+use super::panel::{CORNER, DIM, WASH, dwm_set, font_family, glass};
+use super::strings as s;
 
 /// One menu item. `indent` keeps the column of icons and marks free; without it the mark stands on the right, where the arrows are.
 #[derive(Default)]
@@ -35,7 +37,37 @@ pub struct Item {
     pub separator: bool,
     /// A submenu, if not empty: `menus::popup` builds it.
     pub sub: Vec<Item>,
+    /// A row of the power list.
+    pub power: Option<PowerRow>,
 }
+
+#[derive(Clone, Copy)]
+pub enum PowerRow {
+    /// A glyph of the icon font and the colour of the highlight.
+    Action(&'static str, D2D1_COLOR_F),
+    /// The button itself, which the list covers; its label is for screen readers only.
+    Button,
+}
+
+struct PowerList {
+    mouse: Option<HHOOK>,
+    /// The menu window, screen px, and the heights of its rows: the actions and, at the bottom, the button.
+    at: RECT,
+    row_h: i32,
+    button_h: i32,
+    /// From whole pixels to where the panel draws the button: without it the text jumps on opening.
+    off: (f32, f32),
+    /// The button's text, which does not follow the text size of Windows.
+    font: IDWriteTextFormat,
+    icon: IDWriteTextFormat,
+}
+
+/// Where the text of a power row begins, as on the button, and the least room after it.
+const POWER_TEXT: f32 = 36.0;
+const POWER_END: f32 = 7.0;
+/// White over the button's row, at rest and selected: it alone divides the row from the others. White text keeps 4.5:1 on
+/// it over a white window.
+const BUTTON: (f32, f32) = (0.22, 0.30);
 
 struct Row {
     item: Item,
@@ -119,6 +151,7 @@ struct Look {
     per_col: i32,
     /// Widest text, px: a longer name ends with an ellipsis.
     max_text: f32,
+    power: Option<PowerList>,
     rows: Vec<Row>,
     hook: Option<HHOOK>,
 }
@@ -277,6 +310,47 @@ pub fn fit<'a>(labels: impl Iterator<Item = &'a str>) {
     });
 }
 
+/// The text scale of the power list: smaller, down to 12 px, where the widest text does not fit into `room`. Whoever has set a
+/// larger text in Windows keeps it, and the list gets wider than the button.
+fn power_scale(widest: f32, room: f32, text_scale: f32, scale: f32) -> f32 {
+    if text_scale > scale { text_scale } else { (text_scale * room / widest).clamp(scale * 12.0 / 14.0, text_scale) }
+}
+
+/// The next menu is the power list and lies on this button, screen px.
+pub fn on_button(b: D2D_RECT_F, items: &[Item]) {
+    with(|l| {
+        let actions = items.iter().filter(|i| matches!(i.power, Some(PowerRow::Action(..))));
+        let widest = actions.filter_map(|i| Some(l.layout(&i.label)?.1)).fold(1.0, f32::max);
+        let around = (POWER_TEXT + POWER_END) * l.scale;
+        let t = power_scale(widest, b.right.round() - b.left.round() - around, l.text_scale, l.scale);
+        // The simple look has 12 px already.
+        if t < l.text_scale && !simple() {
+            l.font = font(&l.dw, t).ok()?;
+        }
+        // SAFETY: creation calls.
+        let icon = unsafe {
+            let f = l.dw.CreateTextFormat(w!("Segoe Fluent Icons"), None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, 16.0 * l.scale, w!("")).ok()?;
+            f.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER).ok()?;
+            f
+        };
+        // The other looks need no hook for their colours, but the width has to be corrected in each.
+        if l.hook.is_none() {
+            // SAFETY: a hook of this thread, released in `drop`.
+            l.hook = unsafe { SetWindowsHookExW(WH_CBT, Some(on_create), None, GetCurrentThreadId()).ok() };
+        }
+        let width = (b.right.round() - b.left.round()).max((widest * t / l.text_scale + around).ceil()) as i32;
+        let (right, bottom, button_h) = (b.right.round() as i32, b.bottom.round() as i32, (b.bottom.round() - b.top.round()) as i32);
+        let row_h = (36.0 * l.text_scale).round() as i32;
+        let at = RECT { left: right - width, top: bottom - button_h - row_h * (items.len() as i32 - 1), right, bottom };
+        // 14 px in the simple look too, whose own texts have 12: the button does not change.
+        let font = font(&l.dw, if simple() { l.scale * 14.0 / 12.0 } else { l.scale }).ok()?;
+        // SAFETY: a hook of this thread, released in `drop`.
+        let mouse = unsafe { SetWindowsHookExW(WH_GETMESSAGE, Some(on_message), None, GetCurrentThreadId()).ok() };
+        l.power = Some(PowerList { mouse, at, row_h, button_h, off: (b.right - b.right.round(), b.top - b.top.round()), font, icon });
+        Some(())
+    });
+}
+
 impl Look {
     fn layout(&self, s: &str) -> Option<(IDWriteTextLayout, f32)> {
         let mut m = DWRITE_TEXT_METRICS::default();
@@ -316,6 +390,7 @@ impl Look {
                 work,
                 per_col: per_col(work.1, scale, text_scale),
                 max_text: max_text(work.0, scale, text_scale),
+                power: None,
                 rows: Vec::new(),
                 hook: if colours.bg.a == 1.0 { None } else { SetWindowsHookExW(WH_CBT, Some(on_create), None, GetCurrentThreadId()).ok() },
                 colours,
@@ -325,6 +400,10 @@ impl Look {
 
     /// Where the text of an item begins, and the room its row needs beside the text.
     fn insets(&self, it: &Item) -> (f32, f32) {
+        if it.power.is_some() {
+            let left = POWER_TEXT * self.scale;
+            return (left, left);
+        }
         let left = if it.indent { 12.0 + 16.0 + 12.0 } else { 12.0 } * self.scale;
         (left, left + 28.0 * self.scale)
     }
@@ -333,7 +412,9 @@ impl Look {
         let Some(row) = self.rows.get(dis.itemData.wrapping_sub(1)) else { return Ok(()) };
         let (it, sc, r, c) = (&row.item, self.scale, dis.rcItem, &self.colours);
         let (w, h) = (r.right - r.left, r.bottom - r.top);
-        let (fw, fh) = (w as f32, h as f32);
+        // The rest of a power row lies outside its window, see `on_menu_window`.
+        let fw = self.power.as_ref().map_or(w, |p| p.at.right - p.at.left) as f32;
+        let fh = h as f32;
         let hot = dis.itemState.0 & ODS_SELECTED.0 != 0;
         // SAFETY: the DC and rectangle the menu gave us for this item; our own canvas.
         unsafe {
@@ -358,7 +439,14 @@ impl Look {
                     // Half of the stroke lies outside the row.
                     t.DrawRectangle(&row_rect, brush(&c.hot), 4.0 * sc, None);
                 } else if hot {
-                    t.FillRectangle(&row_rect, brush(&c.hot));
+                    let hue = match it.power {
+                        Some(PowerRow::Action(_, hue)) if !c.contrast => hue,
+                        Some(PowerRow::Button) if !c.contrast => grey(1.0, BUTTON.1),
+                        _ => c.hot,
+                    };
+                    t.FillRectangle(&row_rect, brush(&hue));
+                } else if matches!(it.power, Some(PowerRow::Button)) && !c.contrast {
+                    t.FillRectangle(&row_rect, brush(&grey(1.0, BUTTON.0)));
                 }
                 let colour = match (it.grayed, hot) {
                     // The only grey item with an indent is "(empty)", which is there to be read.
@@ -368,9 +456,39 @@ impl Look {
                     (false, false) => &c.text,
                 };
                 let (left, around) = self.insets(it);
+                if let (Some(row), Some(p)) = (it.power, &self.power) {
+                    let x = 12.0 * sc;
+                    let (dx, dy, height) = if matches!(row, PowerRow::Button) { (p.off.0, p.off.1, fh) } else { (0.0, 0.0, fh) };
+                    let put = |s: &str, f: &IDWriteTextFormat, left: f32| {
+                        let at = D2D_RECT_F { left: left + dx, top: dy, right: fw - x + dx, bottom: dy + height };
+                        t.DrawText(&s.encode_utf16().collect::<Vec<_>>(), f, &at, brush(colour), D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
+                    };
+                    if let PowerRow::Action(glyph, _) = row {
+                        put(glyph, &p.icon, x);
+                    } else {
+                        put("\u{E7E8}", &p.icon, x);
+                        put(s::POWER.get(), &p.font, left);
+                        p.font.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING)?;
+                        put("▴", &p.font, x);
+                        p.font.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_LEADING)?;
+                        if c.contrast {
+                            t.FillRectangle(&D2D_RECT_F { bottom: sc.floor(), ..row_rect }, brush(&c.line));
+                        }
+                    }
+                }
                 row.text.SetMaxWidth((fw - around).max(1.0))?;
                 row.text.SetMaxHeight(fh)?;
-                t.DrawTextLayout(Vector2 { x: left, y: 0.0 }, &row.text, brush(colour), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                if let Some(p) = &self.power {
+                    // The rim of the whole shape, on top of the fill; this row shows its part.
+                    let (width, height, top) = (p.at.right - p.at.left, p.at.bottom - p.at.top, r.top);
+                    let round = if c.bg.a < 1.0 { CORNER * sc } else { 0.0 };
+                    let rect = D2D_RECT_F { left: 0.5, top: 0.5 - top as f32, right: width as f32 - 0.5, bottom: (height - top) as f32 - 0.5 };
+                    let rim = if c.contrast { c.line } else { grey(1.0, 0.24) };
+                    t.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect, radiusX: round, radiusY: round }, brush(&rim), 1.0, None);
+                }
+                if !matches!(it.power, Some(PowerRow::Button)) {
+                    t.DrawTextLayout(Vector2 { x: left, y: 0.0 }, &row.text, brush(colour), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                }
                 let arrow = D2D_RECT_F { left: fw - 24.0 * sc, top: 0.0, right: fw, bottom: fh };
                 if row.popup {
                     t.DrawText(&"▸".encode_utf16().collect::<Vec<_>>(), &self.font, &arrow, brush(colour), D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
@@ -405,11 +523,32 @@ impl Drop for Look {
     fn drop(&mut self) {
         // SAFETY: objects of `new`; the menus that used them are destroyed.
         unsafe {
-            if let Some(h) = self.hook {
+            for h in [self.hook, self.power.as_ref().and_then(|p| p.mouse)].into_iter().flatten() {
                 let _ = UnhookWindowsHookEx(h);
             }
             let _ = DeleteObject(self.bg.into());
         }
+    }
+}
+
+/// The power list has no frame, but Windows still leaves one out when it looks for the row under the pointer: on the outermost
+/// pixels the pointer counts as just inside of them.
+unsafe extern "system" fn on_message(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
+    // SAFETY: lp is the MSG about to be delivered, which this hook may change.
+    unsafe {
+        let m = &mut *(lp.0 as *mut MSG);
+        if code == HC_ACTION as i32
+            && ((WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m.message) || (WM_NCMOUSEMOVE..=WM_NCMBUTTONDBLCLK).contains(&m.message))
+            && let Some(at) = with(|l| l.power.as_ref().map(|p| p.at))
+            && PtInRect(&at, m.pt).as_bool()
+        {
+            let (fx, fy) = (GetSystemMetrics(SM_CXFIXEDFRAME), GetSystemMetrics(SM_CYFIXEDFRAME));
+            let to = POINT { x: m.pt.x.clamp(at.left + fx, at.right - fx - 1), y: m.pt.y.clamp(at.top + fy, at.bottom - fy - 1) };
+            let (x, y) = (m.lParam.0 as i16 as i32 + to.x - m.pt.x, (m.lParam.0 >> 16) as i16 as i32 + to.y - m.pt.y);
+            m.lParam = LPARAM(((y << 16) | (x & 0xFFFF)) as isize);
+            m.pt = to;
+        }
+        CallNextHookEx(None, code, wp, lp)
     }
 }
 
@@ -431,11 +570,28 @@ unsafe extern "system" fn on_menu_window(h: HWND, msg: u32, wp: WPARAM, lp: LPAR
         if msg == WM_NCDESTROY {
             let _ = RemoveWindowSubclass(h, Some(on_menu_window), id);
         }
+        if let Some(at) = with(|l| l.power.as_ref().map(|p| p.at)) {
+            match msg {
+                // Windows adds a column for check marks to every owner-drawn menu and tells its width nowhere; the power list
+                // has to lie exactly on its button. What the flags exclude is ignored.
+                WM_WINDOWPOSCHANGING => {
+                    let p = &mut *(lp.0 as *mut WINDOWPOS);
+                    (p.x, p.y, p.cx, p.cy) = (at.left, at.top, at.right - at.left, at.bottom - at.top);
+                }
+                // No frame around the rows: their colour reaches the edge of the shape.
+                WM_NCCALCSIZE | WM_NCPAINT => return LRESULT(0),
+                _ => {}
+            }
+        }
         let r = DefSubclassProc(h, msg, wp, lp);
-        if msg == WM_CREATE {
+        if msg == WM_CREATE && with(|l| Some(l.colours.bg.a < 1.0)) == Some(true) {
             let _ = glass(h);
             // Acrylic turns grey in an inactive window, and a menu never becomes active: tell DWM otherwise.
             DefWindowProcW(h, WM_NCACTIVATE, WPARAM(1), LPARAM(-1));
+            // The power list draws its own rim: that of DWM lies beside the fill, not on it.
+            if with(|l| l.power.as_ref().map(|_| ())).is_some() {
+                let _ = dwm_set(h, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE as i32);
+            }
         }
         r
     }
@@ -484,6 +640,11 @@ pub fn add(menu: HMENU, id: usize, sub: Option<HMENU>, item: Item) -> bool {
 pub fn measure(mis: &mut MEASUREITEMSTRUCT) -> Option<LRESULT> {
     with(|l| {
         let row = l.rows.get(mis.itemData.wrapping_sub(1))?;
+        if let (Some(power), Some(p)) = (row.item.power, &l.power) {
+            mis.itemWidth = (p.at.right - p.at.left) as u32;
+            mis.itemHeight = if matches!(power, PowerRow::Action(..)) { p.row_h } else { p.button_h } as u32;
+            return Some(LRESULT(1));
+        }
         mis.itemWidth = (l.insets(&row.item).1 + row.width.min(l.max_text)).ceil() as u32 + 1;
         mis.itemHeight = if row.item.separator { 9.0 * l.scale } else { 28.0 * l.text_scale }.round() as u32;
         Some(LRESULT(1))
@@ -500,6 +661,16 @@ pub fn draw(dis: &DRAWITEMSTRUCT) -> Option<LRESULT> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn power_list_fits_its_button_or_grows_with_large_text() {
+        assert_eq!(power_scale(94.0, 104.0, 1.0, 1.0), 1.0);
+        // The button on a low screen: 130 px.
+        let t = power_scale(94.0, 87.0, 1.0, 1.0);
+        assert!(94.0 * t <= 87.0 && t * 14.0 >= 12.0, "{t}");
+        assert_eq!(power_scale(300.0, 87.0, 1.0, 1.0), 12.0 / 14.0);
+        assert_eq!(power_scale(141.0, 87.0, 1.5, 1.0), 1.5);
+    }
 
     #[test]
     fn large_text_shrinks_until_every_column_is_on_the_screen() {

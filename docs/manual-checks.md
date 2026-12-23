@@ -42,7 +42,7 @@ Run on the installed copy. Its hooks ignore injected input, so an agent can chec
 - Arrow navigation, Enter, Esc and click-outside work.
 - The pinned standard folders open and are named in the menu's language, whatever the language of Windows.
 - Explorer, Recycle Bin, Terminal, Screenshot (Snipping Tool), Settings and Run work.
-- Lock and Sleep act at once; "Выключение" opens Завершение работы / Перезагрузка / Выход.
+- Lock and Sleep act at once; "Выключение" opens Выключить / Перезагрузить / Выйти.
 - Right-click on Корзина: "Очистить корзину" asks for confirmation, and is disabled when the bin is empty; the icon follows on the next open.
 - With a centred taskbar the menu opens in the middle of the monitor.
 - A program started from the menu comes to the front, also when it already runs behind another window. Its open window is shown (restored if minimised), and no second one opens: Notepad, Calculator, the browser and the editor rows. Right-click > "Открыть новое окно" does open a second one, on programs and on the browser, editor and terminal rows.
@@ -134,14 +134,15 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 | P35 | Right-click Проводник, Параметры, Выполнить…, "Все программы", a Settings result | No menu |
 | P36 | Right-click Корзина | "Открыть" and "Очистить корзину", the latter grey when the bin is empty |
 | P37 | "Запуск от имени администратора", then decline UAC | Nothing starts |
-| P38 | Click "Выключение" | "Завершение работы", "Перезагрузка", "Выход"; Esc closes only this menu |
+| P38 | Click "Выключение" | One shape with the button, which is its last row: "Выключить", "Перезагрузить", "Выйти". Icon and text of the button do not move, its arrow points up. Esc, a click on the last row or Enter there closes only this list; a double-click leaves it open. After Esc the button is still selected, Enter opens the list again |
+| P38b | Open the list of "Выключение", press В several times; in English S | The selection goes between "Выключить" and "Выйти", in English between "Shut down" and "Sign out"; nothing happens before Enter. П and R restart at once |
 | P39 | Right-click Lock, Sleep and "Выключение"; select each with the arrows and press Shift+F10 | No menu, the panel stays open |
 | P40 | Open any of these menus, click another window | The menu and the panel both close |
 | P41 | Click Lock; Sleep; an item of "Выключение" | The panel closes and the action follows. Last, as they interrupt the session |
 | P42 | Open, press Alt+F4 | The panel closes; `truestart.exe` keeps running |
-| P43 | With Narrator on, open, press Down a few times, type a letter | Narrator reads the search field, then each selected row, then the first result |
+| P43 | With Narrator on, open, press Down a few times, type a letter | Narrator reads the search field, then each selected row, then the first result. In the list of "Выключение" it reads the three actions and "Закрыть список" |
 | P44 | Start Task Manager, minimise it, start it from the menu | Its window comes back, and no second one opens |
-| P45 | With a second user signed in, choose "Завершение работы", then "Перезагрузка"; answer "Нет", and last of all "Да" | The panel closes and a warning about the other users' unsaved work appears, "Нет" preselected; "Нет" keeps everything as is, with no error; "Да" shuts down or restarts, and your own programs can still ask to save |
+| P45 | With a second user signed in, choose "Выключить", then "Перезагрузить"; answer "Нет", and last of all "Да" | The panel closes and a warning about the other users' unsaved work appears, "Нет" preselected; "Нет" keeps everything as is, with no error; "Да" shuts down or restarts, and your own programs can still ask to save |
 
 ## Cascades, icons and item context menu
 
@@ -175,6 +176,7 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 | L11 | Tray icon > "Простые меню"; open every kind; restart TrueStart; choose it again | Marked, and all menus opaque, dark and square at once and after the restart; then unmarked and translucent again |
 | L12 | The same while switched to the system Start, and with `config.toml` read-only | It works; read-only, a box says that the settings were not saved |
 | L13 | In a contrast theme go to a grey item with the arrow keys | A frame in the selection colour around it, the text stays grey on the background |
+| L14 | "Выключение": rest the pointer on each of the four rows, at 100%, 150% and 200%, with a magnifier | Red, green, amber, and a lighter grey on the last row. The colour reaches the thin rim on every side, corners included, and stays with the pointer on the outermost pixel; nothing of the button sticks out from under the list, and there is no line between list and button |
 
 ## Search
 

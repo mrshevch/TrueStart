@@ -28,7 +28,7 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
 use self::draw::{Fonts, accent, display_name, load_avatar};
-pub(super) use self::draw::{DIM, WASH, font_family};
+pub(super) use self::draw::{CORNER, DIM, WASH, font_family};
 use super::icons::{self, Key};
 use super::layout::{self, Counts, Place, Row, RowKind};
 use super::menus;
@@ -148,7 +148,7 @@ fn report(what: &str, r: Result<()>) {
     let _ = (what, r);
 }
 
-fn dwm_set(hwnd: HWND, attr: DWMWINDOWATTRIBUTE, v: i32) -> Result<()> {
+pub(super) fn dwm_set(hwnd: HWND, attr: DWMWINDOWATTRIBUTE, v: i32) -> Result<()> {
     // SAFETY: pointer to a live i32 and its size.
     unsafe { DwmSetWindowAttribute(hwnd, attr, &v as *const i32 as *const c_void, 4) }
 }
