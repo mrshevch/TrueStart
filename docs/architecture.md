@@ -143,7 +143,7 @@ submenus and screen readers work as in any Windows menu, and each item keeps its
 - While a `Dressed` lives, a hook catches each new menu window and gives it the panel's acrylic and round corners. The window
   counts as inactive, for which Windows would draw a flat grey: it is told once that it is active.
 - Rows are drawn with Direct2D into one 32-bit buffer and copied, because the menu's own DC has no transparency. The wash
-  is the panel's. The highlight, 14% white, fills the whole row, unavailable items are 50% white.
+  is the panel's. The highlight, 14% white except in the power list, fills the whole row, unavailable items are 50% white.
 - Drawing is on the CPU and through a WIC bitmap: "All apps" with 54 rows opens in 29 ms (worst of 20: 33). On the GPU it took
   102 ms, on the CPU straight into a DC 37 ms.
 - In a contrast theme, and with `menus = "simple"`, the menus are opaque with square corners: in the theme's colours, or as
@@ -151,6 +151,13 @@ submenus and screen readers work as in any Windows menu, and each item keeps its
 - Text and rows follow the scaling of the monitor the menu opens on and the text size set in Windows. A menu does not
   scroll sideways, so "All apps" gets smaller text, 100% at the least, where its columns would not fit on the screen. The panel follows
   neither the text size nor contrast themes.
+- The power list lies exactly on its button and draws it as its last row, so that both are one shape: DWM rounds all
+  corners of a window or none. Its window therefore gets its place and size from the button, not from Windows, which would
+  add a column for check marks and a frame of 3 px. Without the frame the colour of a row reaches the edge; the rim is drawn
+  on top of it. Windows still ignores the pointer on those 3 px, so a hook moves it inwards in the mouse
+  messages. The highlights are red, green and amber glass, in a contrast theme the theme's colour.
+- With a larger text size the power list grows to the left. Where the button is narrow, on a low screen, its text shrinks to 12 px
+  at the least. A choice of the last row closes the list, except within the double-click time after opening, when it opens again.
 - The frame of the menus is dark thanks to two undocumented `uxtheme` functions; without them it is light.
 
 ## Program list

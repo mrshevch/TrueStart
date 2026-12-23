@@ -10,6 +10,10 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 
 ### Changed
 
+- Power opens a list that grows out of its button: both are one shape of the same width, with icons. The row under the pointer turns
+  into coloured glass: red to shut down, green to restart, amber to sign out. The arrow points up while the list is open.
+- In Russian its items are called "Выключить", "Перезагрузить" and "Выйти". The key В now goes between the first and the last
+  instead of signing out at once.
 - All settings are in the menu of the icon near the clock. The language and the rendering were behind a right-click on the
   buttons at the bottom of the menu, which now does nothing.
 - The menu of the icon near the clock is about half as wide. Its first item is now called "Windows Start menu".

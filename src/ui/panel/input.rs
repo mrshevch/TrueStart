@@ -107,7 +107,12 @@ impl Panel {
                 self.tracking_leave = false;
                 // SAFETY: a timer on our own window.
                 let _ = unsafe { KillTimer(Some(self.hwnd), CASCADE_TIMER) };
-                self.set_hot(None);
+                // A list that covered a resting pointer and closed: the pointer never left, and no move will follow.
+                let mut pt = POINT::default();
+                // SAFETY: a valid out pointer and plain queries.
+                if unsafe { GetCursorPos(&mut pt).is_err() || WindowFromPoint(pt) != self.hwnd } {
+                    self.set_hot(None);
+                }
             }
             WM_CONTEXTMENU => {
                 let pt = POINT { x: (lp.0 & 0xFFFF) as i16 as i32, y: ((lp.0 >> 16) & 0xFFFF) as i16 as i32 };

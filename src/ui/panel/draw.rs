@@ -40,7 +40,7 @@ pub const DIM: f32 = 0.82;
 const PAD: f32 = 12.0;
 const RIGHT_INSET: f32 = 4.0;
 /// DWM's rounded window corner (DWMWCP_ROUND), in 96-DPI px; inner shapes reuse it.
-const CORNER: f32 = 8.0;
+pub(in crate::ui) const CORNER: f32 = 8.0;
 
 fn rect(x: f32, y: f32, w: f32, h: f32) -> D2D_RECT_F {
     D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h }
@@ -416,7 +416,12 @@ impl Panel {
                 // Row backgrounds go under the icon, so a hover never washes it out. The row rect is the drawn rect.
                 match r.kind {
                     RowKind::Search => control(whole, false, &edge_focus),
-                    RowKind::AllPrograms | RowKind::Lock | RowKind::Sleep | RowKind::Power => button(whole, hot),
+                    RowKind::AllPrograms => button(whole, hot),
+                    // On whole pixels with the rim inside: the power list covers its button exactly, and nothing may stick out.
+                    RowKind::Lock | RowKind::Sleep | RowKind::Power => {
+                        let (left, top, right, bottom) = (whole.left.round(), whole.top.round(), whole.right.round(), whole.bottom.round());
+                        button(D2D_RECT_F { left: left + 0.5, top: top + 0.5, right: right - 0.5, bottom: bottom - 0.5 }, hot);
+                    }
                     _ if hot && held.is_some() => {
                         for n in 1..=6 {
                             let e = n as f32 * sc;

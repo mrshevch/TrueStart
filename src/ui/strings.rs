@@ -69,9 +69,10 @@ pub const NOT_FOUND: Text = Text("(не найдена)", "(not found)");
 pub const POWER: Text = Text("Выключение", "Power");
 pub const LOCK: Text = Text("Заблокировать", "Lock");
 pub const SLEEP: Text = Text("Спящий режим", "Sleep");
-pub const SHUT_DOWN: Text = Text("Завершение работы", "Shut down");
-pub const RESTART: Text = Text("Перезагрузка", "Restart");
-pub const SIGN_OUT: Text = Text("Выход", "Sign out");
+pub const SHUT_DOWN: Text = Text("Выключить", "Shut down");
+pub const RESTART: Text = Text("Перезагрузить", "Restart");
+pub const SIGN_OUT: Text = Text("Выйти", "Sign out");
+pub const CLOSE_LIST: Text = Text("Закрыть список", "Close the list");
 pub const OTHERS_SIGNED_IN: Text = Text(
     "На этом компьютере работают другие пользователи. Их несохранённые данные пропадут. Продолжить?",
     "Other users are signed in to this PC. Their unsaved work will be lost. Continue?",

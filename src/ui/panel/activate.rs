@@ -1,7 +1,11 @@
 //! What a row does: launching, cascades, context menus and the power menu.
 
+use std::time::Instant;
+
 use windows::Win32::Foundation::*;
+use windows::Win32::Graphics::Direct2D::Common::{D2D_RECT_F, D2D1_COLOR_F};
 use windows::Win32::Graphics::Gdi::ClientToScreen;
+use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::Result;
 
@@ -14,7 +18,7 @@ use crate::search::EntryKind;
 use crate::system::actions::{self, Power};
 use crate::system::running;
 use crate::ui::layout::{Place, RowKind};
-use crate::ui::menulook::Item;
+use crate::ui::menulook::{self, Item, PowerRow};
 use crate::ui::menus::{self, CascadeRoot, ContextAction, ContextTarget, Picked};
 use crate::ui::strings as s;
 use crate::win::{com_thread, confirm, message, post_box};
@@ -272,13 +276,37 @@ impl Panel {
     }
 
     fn power_menu(&mut self, row: usize) {
-        let powers = [(Power::Shutdown, s::SHUT_DOWN.get()), (Power::Restart, s::RESTART.get()), (Power::SignOut, s::SIGN_OUT.get())];
+        // Red, green and amber as the buttons of Windows XP had them; white text keeps 4.5:1 on each over a white window.
+        let glass = |r: f32, g: f32, b: f32| D2D1_COLOR_F { r: r / 255.0, g: g / 255.0, b: b / 255.0, a: 0.62 };
+        let powers = [
+            (Power::Shutdown, s::SHUT_DOWN.get(), "\u{E7E8}", glass(196.0, 43.0, 28.0)),
+            (Power::Restart, s::RESTART.get(), "\u{E72C}", glass(43.0, 125.0, 49.0)),
+            (Power::SignOut, s::SIGN_OUT.get(), "\u{F3B1}", glass(179.0, 98.0, 0.0)),
+        ];
         let r = self.rows[row];
-        let mut pt = POINT { x: (r.x + r.w) as i32, y: r.y as i32 };
+        let mut o = POINT::default();
         // SAFETY: valid point, our own window.
-        let _ = unsafe { ClientToScreen(self.hwnd, &mut pt) };
-        let Some(n) = self.popup(&powers.map(|(_, label)| (label, true)), TPM_RIGHTALIGN | TPM_BOTTOMALIGN, pt) else { return };
-        self.power(powers[n].0);
+        let _ = unsafe { ClientToScreen(self.hwnd, &mut o) };
+        let (x, y) = (r.x + o.x as f32, r.y + o.y as f32);
+        let button = D2D_RECT_F { left: x, top: y, right: x + r.w, bottom: y + r.h };
+        let pt = POINT { x: button.right.round() as i32, y: button.bottom.round() as i32 };
+        let opened = Instant::now();
+        let chosen = loop {
+            let item = |label: &str, power| Item { label: label.into(), power: Some(power), ..Default::default() };
+            let items = powers.iter().map(|&(_, label, glyph, hue)| item(label, PowerRow::Action(glyph, hue))).chain([item(s::CLOSE_LIST.get(), PowerRow::Button)]).collect::<Vec<_>>();
+            let _dressed = menulook::dress(pt);
+            menulook::on_button(button, &items);
+            let n = menus::popup(self.hwnd, items, TPM_RIGHTALIGN | TPM_BOTTOMALIGN, pt);
+            // The second click of a double-click lands on the button's row and must not close the list.
+            // SAFETY: plain query.
+            if n != Some(powers.len()) || opened.elapsed().as_millis() >= unsafe { GetDoubleClickTime() } as u128 {
+                break n;
+            }
+        };
+        self.after_popup();
+        if let Some(&(p, ..)) = chosen.and_then(|n| powers.get(n)) {
+            self.power(p);
+        }
     }
 
     fn bin_menu(&mut self, at: POINT) {
