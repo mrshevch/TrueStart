@@ -27,7 +27,8 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
-use self::draw::{Fonts, accent, display_name, font_family, load_avatar};
+use self::draw::{Fonts, accent, display_name, load_avatar};
+pub(super) use self::draw::{DIM, WASH, font_family};
 use super::icons::{self, Key};
 use super::layout::{self, Counts, Place, Row, RowKind};
 use super::menus;
@@ -152,6 +153,16 @@ fn dwm_set(hwnd: HWND, attr: DWMWINDOWATTRIBUTE, v: i32) -> Result<()> {
     unsafe { DwmSetWindowAttribute(hwnd, attr, &v as *const i32 as *const c_void, 4) }
 }
 
+/// The panel's material on a window: dark acrylic all over, round corners.
+pub(super) fn glass(hwnd: HWND) -> Result<()> {
+    dwm_set(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1)?;
+    dwm_set(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW.0)?;
+    dwm_set(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0)?;
+    let m = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
+    // SAFETY: a window of this process and a struct that outlives the call.
+    unsafe { DwmExtendFrameIntoClientArea(hwnd, &m) }
+}
+
 /// XP's menu took about 62% of a 1024x768 screen's height; the work area excludes the taskbar.
 const MENU_SHARE: f32 = 0.65;
 
@@ -212,13 +223,9 @@ fn cursor_info() -> Option<TaskbarInfo> {
 
 impl Panel {
     pub fn new(hwnd: HWND, render: Render) -> Result<Panel> {
-        dwm_set(hwnd, DWMWA_USE_IMMERSIVE_DARK_MODE, 1)?;
-        dwm_set(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_TRANSIENTWINDOW.0)?;
-        dwm_set(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_ROUND.0)?;
-        let m = MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 };
+        glass(hwnd)?;
         // SAFETY: factory creation and window queries on the UI thread.
         let (d2d, dw, dpi, screen_h) = unsafe {
-            DwmExtendFrameIntoClientArea(hwnd, &m)?;
             (
                 D2D1CreateFactory::<ID2D1Factory>(D2D1_FACTORY_TYPE_SINGLE_THREADED, None)?,
                 DWriteCreateFactory::<IDWriteFactory>(DWRITE_FACTORY_TYPE_SHARED)?,

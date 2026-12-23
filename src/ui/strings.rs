@@ -78,6 +78,7 @@ pub const OTHERS_SIGNED_IN: Text = Text(
 );
 pub const TRAY_SWITCH: Text = Text("Переключиться на стандартный Пуск", "Switch to the Windows Start menu");
 pub const TRAY_RETURN: Text = Text("Вернуть TrueStart", "Return to TrueStart");
+pub const TRAY_SIMPLE: Text = Text("Простые меню", "Simple menus");
 pub const TRAY_EXIT: Text = Text("Выход", "Exit");
 pub const TRAY_AWAY: Text = Text("TrueStart: работает стандартный Пуск", "TrueStart: the Windows Start menu is active");
 pub const OPEN_FOLDER: Text = Text("Открыть папку…", "Open folder…");

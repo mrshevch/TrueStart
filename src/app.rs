@@ -24,7 +24,7 @@ use crate::catalog::{self, Folder};
 use crate::catalog::scan;
 use crate::cli::Command;
 use crate::catalog::defaults::Handler;
-use crate::config::{self, Config, Language, LoadOutcome, Render};
+use crate::config::{self, Config, Language, LoadOutcome, Menus, Render};
 use crate::config::frequent;
 use crate::input::hooks;
 use crate::search::{Entry, EntryKind, Index};
@@ -35,7 +35,7 @@ use crate::messages::*;
 use crate::config::pins;
 use crate::system::away::Mode;
 use crate::system::{away, install, stage2};
-use crate::ui::{strings, tray};
+use crate::ui::{menulook, strings, tray};
 use crate::win::{is_network, known_folder};
 pub use crate::win::message;
 use crate::taskbar::{self, Tracker};
@@ -400,6 +400,15 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 tray::update(hwnd);
                 return LRESULT(0);
             }
+            WM_APP_MENUS => {
+                let simple = !menulook::simple();
+                menulook::set_simple(simple);
+                with_state(|s| {
+                    s.cfg.menus = if simple { Menus::Simple } else { Menus::Glass };
+                    s.save();
+                });
+                return LRESULT(0);
+            }
             WM_APP_TRAY => {
                 tray::on_message(hwnd, wp, lp);
                 return LRESULT(0);
@@ -592,6 +601,7 @@ fn run_app(auto: bool) -> Result<i32> {
         let state = load_state();
         menus::dark_menus();
         menus::set_folder_cap(state.cfg.folder_cascade_cap);
+        menulook::set_simple(state.cfg.menus == Menus::Simple);
         let hwnd = create_window()?;
         let mut panel = Panel::new(hwnd, state.cfg.render)?;
         panel.set_model(state.model());

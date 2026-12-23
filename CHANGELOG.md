@@ -2,6 +2,21 @@
 
 What changed for the people who use TrueStart. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## [Unreleased]
+
+### Added
+
+- "Simple menus" in the menu of the icon near the clock brings back opaque, dark menus with square corners. The choice is kept.
+
+### Changed
+
+- All menus look like the panel: "All apps", the folders, the right-click menus, Power, the menu of the bottom row and that of
+  the icon near the clock are translucent with round corners, and their text is as large as the panel's.
+- The menus follow a contrast theme of Windows with its colours, and their rows grow with the text size set in Windows.
+- "All apps" takes about 0.03 s to open instead of 0.013 s, and lists are a little wider. With a large text size and very
+  many programs its text is smaller than elsewhere, so that all of them are on the screen.
+- About 2 MB more memory while the menu is open; hidden, no more than before.
+
 ## [0.2.0] - 2026-12-23
 
 ### Added

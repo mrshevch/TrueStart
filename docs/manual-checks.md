@@ -145,7 +145,7 @@ renderer" means: footer, right click, "Отрисовка", "Процессор 
 
 ## Cascades, icons and item context menu
 
-- The All programs cascade matches the system list, folders come first, and the menus are dark (the power popup too).
+- The All programs cascade matches the system list, folders come first, and the menus look like the panel (Power too).
 - Every folder in the All programs cascade, at every level, has the yellow folder icon.
 - A file with a 250-letter name: the cascade fits the screen and the name ends with an ellipsis; "&" in a name is shown.
 - A folder with more than 30 entries shows "Открыть папку…".
@@ -155,6 +155,26 @@ renderer" means: footer, right click, "Отрисовка", "Процессор 
 - Pin a program on a share, disconnect the network, start TrueStart and open it at once: all other rows have their icons within 1.5 s, and the menu answers all the time.
 - Right-click on an app inside All programs offers Pin, and the app appears in the pinned list.
 - Clicking a missing (dimmed) pinned folder offers Unpin.
+
+### Look of the menus
+
+"Every kind" is: "Все программы" with a subfolder, a pinned folder, right-click on a program, a folder, the bin and Браузер, "Выключение", the footer with both submenus, the tray icon.
+
+| # | Do | Expect |
+|---|---|---|
+| L1 | Open every kind of menu over a colourful window | Blurred and translucent like the panel, four round corners; lists begin flush with their row; every text is whole |
+| L2 | Move over the rows with the mouse and with the arrow keys, fast as well | One highlight, over the whole row with square corners, also on an unavailable item; no traces on the rows left behind |
+| L3 | Over a white window: a list, an empty folder, "Выше" of the first program | All of it is readable; "Выше" is clearly dimmer than the other items |
+| L4 | With another program in front open the tray menu ten times: left click, right click, Enter | Blurred each time, never flat grey. A click elsewhere closes it, after Esc the earlier window is in front |
+| L5 | Right-click a program inside "Все программы", press Esc | Only the small menu closes, the list goes on working |
+| L6 | Open a folder for the first time after the start and rest on a row | Icons appear; the text gets no bolder, nothing flashes |
+| L7 | Turn a contrast theme on, open every kind; turn it off | On: opaque, only the theme's colours, the selected row in its selection colour. Off: translucent again at the next opening |
+| L8 | Turn "Эффекты прозрачности" off, open a list with a submenu and a right-click menu; turn it on | Off: one even dark colour, no black or see-through areas. On: blurred again |
+| L9 | Text size of Windows at 150%, then scaling at 100% and 150% | Text and rows grow with both, nothing is cut. Where "Все программы" would be wider than the screen, its text is just small enough to show every column |
+| L10 | Two monitors with different scaling: the panel on one, the tray menu on the other | Text and rows fit the monitor the menu is on |
+| L11 | Tray icon > "Простые меню"; open every kind; restart TrueStart; choose it again | Marked, and all menus opaque, dark and square at once and after the restart; then unmarked and translucent again |
+| L12 | The same while switched to the system Start, and with `config.toml` read-only | It works; read-only, a box says that the settings were not saved |
+| L13 | In a contrast theme go to a grey item with the arrow keys | A frame in the selection colour around it, the text stays grey on the background |
 
 ## Search
 
@@ -166,7 +186,7 @@ renderer" means: footer, right click, "Отрисовка", "Процессор 
 
 ## Footer menu, rendering switch
 
-- Right-click on the footer row (and Shift+F10 / the Menu key on it) opens a dark popup: "Отрисовка" with the submenu "Видеокарта (GPU)" / "Процессор (CPU)", and "Язык / Language" (below); the current choices are marked. Left-click on the footer still opens the power menu.
+- Right-click on the footer row (and Shift+F10 / the Menu key on it) opens a menu: "Отрисовка" with the submenu "Видеокарта (GPU)" / "Процессор (CPU)", and "Язык / Language" (below); the current choices are marked. Left-click on the footer still opens the power menu.
 - Picking the other choice switches the rendering at once, without a restart, and the panel redraws correctly.
 - After a restart the saved choice is used (config.toml `render` matches).
 - Picking "Видеокарта (GPU)" while it is already selected is harmless.
@@ -233,6 +253,7 @@ Build: `cargo build --release`, then `ISCC.exe installer\truestart.iss`. Run the
 
 - "Переключиться на стандартный Пуск", then Win, Ctrl+Esc, a click and a finger tap on Start, ten times each: the system Start opens every time, TrueStart never. "Вернуть TrueStart": the other way round. UAC asks only where Start is or was blocked, also right after signing in.
 - Decline UAC at the switch, at "Выход" and at the return: nothing changes, no box.
+- The icon's menu has three items: the switch, "Простые меню", "Выход".
 - Open the icon's menu, press Esc, then Down, Down, Enter; the same after "Переключиться на стандартный Пуск": no program starts.
 - Switched from a blocked Start: choose "Вернуть TrueStart", let UAC wait, end Explorer and start it again, then decline: the icon is grey again and Win does not open TrueStart.
 - "Выход": the icon and both processes are gone within 5 s and stay away for three minutes; Win opens the system Start. After signing out and in, after a restart, and after shutting down and starting: TrueStart is back, nothing asks.

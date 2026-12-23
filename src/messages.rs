@@ -35,6 +35,9 @@ pub const WM_APP_LANGUAGE: u32 = WM_APP + 11;
 /// From the tray icon (`tray::on_message`).
 pub const WM_APP_TRAY: u32 = WM_APP + 12;
 
+/// "Simple menus" chosen in the tray menu: the app turns it on or off and saves it.
+pub const WM_APP_MENUS: u32 = WM_APP + 15;
+
 /// The saved `away::Mode` changed: the app takes it over.
 pub const WM_APP_MODE: u32 = WM_APP + 13;
 

@@ -78,8 +78,8 @@ TrueStart too.
 
 ## Tray icon
 
-Both mouse buttons open the same two items: "Switch to the Windows Start menu" or, while that is in use, "Return to
-TrueStart"; and "Exit". The icon is grey while the system Start is in use. It is added again when a new taskbar appears.
+Both mouse buttons open the same three items: "Switch to the Windows Start menu" or, while that is in use, "Return to
+TrueStart"; "Simple menus", a mark for the look of all menus (see "Look of the menus"); and "Exit". The icon is grey while the system Start is in use. It is added again when a new taskbar appears.
 
 Switching keeps the menu running, but its hooks let everything pass. Both choices hold until the next sign-in, also after a
 crash; a start by hand ends an exit, an install or a new block ends both
@@ -128,8 +128,25 @@ share, a new worker goes on with the rest; the late icon still shows when it com
 The top level of "All apps" is requested as soon as the panel is shown and waits behind everything else. Folders there are
 merged from two places and have no path of their own, so they share the plain folder icon. Icons stay cached while hidden,
 512 at most. A folder cascade shows the cached ones and extracts them again for the next opening; the first open after a
-new scan empties the cache, because an update may have changed an icon. Dark menus use two undocumented `uxtheme`
-functions; without them menus are light.
+new scan empties the cache, because an update may have changed an icon.
+
+### Look of the menus
+
+Every popup menu, also those of the footer and the tray icon, is the system's own menu dressed by `ui/menulook.rs`. So keys,
+submenus and screen readers work as in any Windows menu, and each item keeps its text as the item's string for them.
+
+- While a `Dressed` lives, a hook catches each new menu window and gives it the panel's acrylic and round corners. The window
+  counts as inactive, for which Windows would draw a flat grey: it is told once that it is active.
+- Rows are drawn with Direct2D into one 32-bit buffer and copied, because the menu's own DC has no transparency. The wash
+  is the panel's. The highlight, 14% white, fills the whole row, unavailable items are 50% white.
+- Drawing is on the CPU and through a WIC bitmap: "All apps" with 54 rows opens in 29 ms (worst of 20: 33). On the GPU it took
+  102 ms, on the CPU straight into a DC 37 ms.
+- In a contrast theme, and with `menus = "simple"`, the menus are opaque with square corners: in the theme's colours, or as
+  they were up to 0.2.0. A theme's grey is made for its background, so a selected unavailable item gets a frame there.
+- Text and rows follow the scaling of the monitor the menu opens on and the text size set in Windows. A menu does not
+  scroll sideways, so "All apps" gets smaller text, 100% at the least, where its columns would not fit on the screen. The panel follows
+  neither the text size nor contrast themes.
+- The frame of the menus is dark thanks to two undocumented `uxtheme` functions; without them it is light.
 
 ## Program list
 
@@ -161,6 +178,7 @@ version = 3
 folder_cascade_cap = 30
 render = "hardware"   # or "software"
 language = "auto"     # as Windows; or "ru", "en"
+menus = "glass"       # or "simple"
 ```
 
 Pins and usage counts follow in the same file.

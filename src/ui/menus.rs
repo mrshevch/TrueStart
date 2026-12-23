@@ -15,11 +15,11 @@ use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Storage::FileSystem::{FILE_ATTRIBUTE_HIDDEN, FILE_ATTRIBUTE_SYSTEM};
 use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryW};
 use windows::Win32::System::Threading::GetCurrentThreadId;
-use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_SELECTED, ODT_MENU};
-use windows::Win32::UI::HiDpi::{GetDpiForWindow, SystemParametersInfoForDpi};
+use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODT_MENU};
+use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::Shell::FOLDERID_Windows;
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{BOOL, PCSTR, PCWSTR, PWSTR, w};
+use windows::core::{BOOL, PCSTR, w};
 
 use super::strings as s;
 use crate::catalog::{App, Folder, Launch};
@@ -27,6 +27,7 @@ use crate::config::{Config, PinnedFolder, PinnedProgram};
 use crate::catalog::folders::{self, DirEntry};
 use crate::input::hooks;
 use crate::ui::icons::{self, Key};
+use crate::ui::menulook::{self, Item};
 use crate::config::pins::{self, Dir};
 use crate::win::known_folder;
 
@@ -76,9 +77,6 @@ struct Model {
     tree: Option<Rc<Folder>>,
     cap: usize,
     px: u32,
-    /// Owner-drawn items (itemData = index + 1): native dark menus cannot wrap into columns.
-    items: Vec<Item>,
-    look: Look,
     /// Submenu handle → its node and whether it was filled.
     subs: HashMap<isize, (Node, bool)>,
     /// Command id n is cmds[n - 1].
@@ -218,125 +216,16 @@ pub fn apply_pin(cfg: &mut Config, t: &ContextTarget, a: ContextAction) -> bool 
     }
 }
 
-/// Menu text: `&` would otherwise underline the next letter.
-fn text(t: &str) -> Vec<u16> {
-    t.replace('&', "&&").encode_utf16().chain(Some(0)).collect()
-}
-
-/// One owner-drawn cascade item.
-struct Item {
-    label: Vec<u16>,
-    icon: Option<Key>,
-    popup: bool,
-    grayed: bool,
-    separator: bool,
-}
-
-/// Fonts, brushes and metrics of one open cascade chain (dark, XP-style columns).
-struct Look {
-    font: HFONT,
-    bg: HBRUSH,
-    hot: HBRUSH,
-    /// Item height, px, and the monitor DPI that scales every other size.
-    item_h: i32,
-    dpi: i32,
-    /// Items per column: a longer menu wraps into a new column instead of scrolling.
-    per_col: i32,
-    /// Widest item, px: a longer name ends with an ellipsis.
-    max_w: i32,
-}
-
-const BG: COLORREF = COLORREF(0x002C2C2C);
-const HOT: COLORREF = COLORREF(0x00454545);
-const FG: COLORREF = COLORREF(0x00FFFFFF);
-const DIM: COLORREF = COLORREF(0x00888888);
-
-impl Look {
-    fn new(owner: HWND) -> Look {
-        // SAFETY: plain metric, monitor and GDI creation calls; the objects are deleted in `drop`.
-        unsafe {
-            let dpi = GetDpiForWindow(owner).max(96);
-            let mut ncm = NONCLIENTMETRICSW { cbSize: size_of::<NONCLIENTMETRICSW>() as u32, ..Default::default() };
-            let _ = SystemParametersInfoForDpi(SPI_GETNONCLIENTMETRICS.0, ncm.cbSize, Some(&mut ncm as *mut _ as *mut c_void), 0, dpi);
-            let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
-            let u = |n: i32| n * dpi as i32 / 96;
-            let found = GetMonitorInfoW(MonitorFromWindow(owner, MONITOR_DEFAULTTONEAREST), &mut mi).as_bool();
-            let (work_w, work_h) = if found { (mi.rcWork.right - mi.rcWork.left, mi.rcWork.bottom - mi.rcWork.top) } else { (u(1920), u(1080)) };
-            let item_h = u(28);
-            Look {
-                font: CreateFontIndirectW(&ncm.lfMenuFont),
-                bg: CreateSolidBrush(BG),
-                hot: CreateSolidBrush(HOT),
-                item_h,
-                dpi: dpi as i32,
-                // Room for the menu border.
-                per_col: ((work_h - u(8)) / item_h).max(8),
-                max_w: u(480).min(work_w - u(32)),
-            }
-        }
-    }
-}
-
-impl Drop for Look {
-    fn drop(&mut self) {
-        // SAFETY: objects created in `new`, no longer selected anywhere once the menus are destroyed.
-        unsafe {
-            let _ = DeleteObject(self.font.into());
-            let _ = DeleteObject(self.bg.into());
-            let _ = DeleteObject(self.hot.into());
-        }
-    }
-}
-
-/// Dark background for a cascade menu (the parts items do not cover).
-fn paint_bg(menu: HMENU, bg: HBRUSH) {
-    let mi = MENUINFO { cbSize: size_of::<MENUINFO>() as u32, fMask: MIM_BACKGROUND, hbrBack: bg, ..Default::default() };
-    // SAFETY: a menu of ours; the brush outlives the menu.
-    unsafe {
-        let _ = SetMenuInfo(menu, &mi);
-    }
-}
-
 impl Model {
-    /// Appends an owner-drawn item; a full column starts a new one. The label is kept as the item's
-    /// string too, for screen readers and letter-key navigation.
-    fn add(&mut self, menu: HMENU, id: usize, sub: Option<HMENU>, item: Item) -> bool {
-        // SAFETY: a menu of ours; InsertMenuItemW copies the string.
-        unsafe {
-            let n = GetMenuItemCount(Some(menu));
-            let mut f = MFT_OWNERDRAW;
-            if n > 0 && n % self.look.per_col == 0 {
-                f |= MFT_MENUBREAK;
-            }
-            if item.separator {
-                f |= MFT_SEPARATOR;
-            }
-            let mut label = text(&String::from_utf16_lossy(&item.label));
-            let mii = MENUITEMINFOW {
-                cbSize: size_of::<MENUITEMINFOW>() as u32,
-                fMask: MIIM_FTYPE | MIIM_STRING | MIIM_DATA | MIIM_ID | MIIM_STATE | if sub.is_some() { MIIM_SUBMENU } else { MENU_ITEM_MASK(0) },
-                fType: f,
-                fState: if item.grayed { MFS_GRAYED } else { MFS_ENABLED },
-                wID: id as u32,
-                hSubMenu: sub.unwrap_or_default(),
-                dwItemData: self.items.len() + 1,
-                dwTypeData: PWSTR(label.as_mut_ptr()),
-                ..Default::default()
-            };
-            self.items.push(item);
-            InsertMenuItemW(menu, n as u32, true, &mii).is_ok()
-        }
-    }
-
     fn entry(label: &str, icon: Option<Key>) -> Item {
-        Item { label: label.encode_utf16().collect(), icon, popup: false, grayed: false, separator: false }
+        Item { label: label.into(), icon, indent: true, ..Default::default() }
     }
 
     fn item(&mut self, menu: HMENU, label: &str, p: Picked, icon: Option<String>) {
         self.cmds.push(p);
         let k = self.icon(menu, icon);
         let id = self.cmds.len();
-        self.add(menu, id, None, Model::entry(label, k));
+        menulook::add(menu, id, None, Model::entry(label, k));
     }
 
     fn submenu(&mut self, menu: HMENU, label: &str, node: Node, icon: Option<String>) {
@@ -344,11 +233,10 @@ impl Model {
         unsafe {
             let Ok(sub) = CreatePopupMenu() else { return };
             let k = self.icon(menu, icon);
-            if !self.add(menu, 0, Some(sub), Item { popup: true, ..Model::entry(label, k) }) {
+            if !menulook::add(menu, 0, Some(sub), Model::entry(label, k)) {
                 let _ = DestroyMenu(sub);
                 return;
             }
-            paint_bg(sub, self.look.bg);
             self.subs.insert(sub.0 as isize, (node, false));
         }
     }
@@ -370,6 +258,9 @@ impl Model {
             Node::Catalog(path) => {
                 let Some(tree) = self.tree.clone() else { return self.empty(menu) };
                 let Some(f) = path.iter().try_fold(&*tree, |f, &i| f.folders.get(i)) else { return self.empty(menu) };
+                if path.is_empty() {
+                    menulook::fit(f.folders.iter().map(|x| &*x.name).chain(f.apps.iter().map(|a| &*a.name)));
+                }
                 let icon = folder_icon();
                 for (i, sub) in f.folders.iter().enumerate() {
                     let mut p = path.clone();
@@ -396,7 +287,7 @@ impl Model {
                     self.item(menu, &f.name, Picked::Open(p), Some(icon));
                 }
                 if l.truncated {
-                    self.add(menu, 0, None, Item { separator: true, ..Model::entry("", None) });
+                    menulook::add(menu, 0, None, Item { separator: true, ..Model::entry("", None) });
                     self.item(menu, s::OPEN_FOLDER.get(), Picked::Open(dir.clone()), None);
                 }
             }
@@ -408,73 +299,10 @@ impl Model {
     fn empty(&mut self, menu: HMENU) {
         // SAFETY: a menu of ours.
         if unsafe { GetMenuItemCount(Some(menu)) } == 0 {
-            self.add(menu, 0, None, Item { grayed: true, ..Model::entry(s::EMPTY.get(), None) });
+            menulook::add(menu, 0, None, Item { grayed: true, ..Model::entry(s::EMPTY.get(), None) });
         }
     }
 
-    fn measure(&self, mis: &mut MEASUREITEMSTRUCT) {
-        let Some(it) = self.items.get(mis.itemData.wrapping_sub(1)) else { return };
-        let dpi = self.look.dpi;
-        let u = |n: i32| n * dpi / 96;
-        if it.separator {
-            mis.itemHeight = (u(9)) as u32;
-            return;
-        }
-        let mut sz = SIZE::default();
-        // SAFETY: a screen DC released below; our font.
-        unsafe {
-            let dc = GetDC(None);
-            let old = SelectObject(dc, self.look.font.into());
-            let _ = GetTextExtentPoint32W(dc, &it.label, &mut sz);
-            SelectObject(dc, old);
-            ReleaseDC(None, dc);
-        }
-        // pad | icon | gap | text | gap | arrow | pad
-        mis.itemWidth = (u(8) + self.px as i32 + u(10) + sz.cx + u(16) + u(12)).min(self.look.max_w) as u32;
-        mis.itemHeight = self.look.item_h as u32;
-    }
-
-    fn draw(&self, dis: &DRAWITEMSTRUCT) {
-        let Some(it) = self.items.get(dis.itemData.wrapping_sub(1)) else { return };
-        let dpi = self.look.dpi;
-        let u = |n: i32| n * dpi / 96;
-        let (r, dc) = (dis.rcItem, dis.hDC);
-        let selected = dis.itemState.0 & ODS_SELECTED.0 != 0 && !it.grayed;
-        // SAFETY: the DC and rectangle the menu gave us for this item; GDI objects are restored.
-        unsafe {
-            FillRect(dc, &r, if selected { self.look.hot } else { self.look.bg });
-            if it.separator {
-                let y = (r.top + r.bottom) / 2;
-                let line = RECT { left: r.left + u(8), top: y, right: r.right - u(8), bottom: y + u(1).max(1) };
-                FillRect(dc, &line, self.look.hot);
-                return;
-            }
-            let px = self.px as i32;
-            let ix = r.left + u(8);
-            if let Some(h) = it.icon.as_ref().and_then(icons::cached) {
-                let mem = CreateCompatibleDC(Some(dc));
-                let old = SelectObject(mem, h.into());
-                let bf = BLENDFUNCTION { BlendOp: AC_SRC_OVER as u8, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
-                let _ = AlphaBlend(dc, ix, (r.top + r.bottom - px) / 2, px, px, mem, 0, 0, px, px, bf);
-                SelectObject(mem, old);
-                let _ = DeleteDC(mem);
-            }
-            SetBkMode(dc, TRANSPARENT);
-            SetTextColor(dc, if it.grayed { DIM } else { FG });
-            let old = SelectObject(dc, self.look.font.into());
-            let mut tr = RECT { left: ix + px + u(10), right: r.right - u(28), ..r };
-            let mut label = it.label.clone();
-            DrawTextW(dc, &mut label, &mut tr, DT_SINGLELINE | DT_VCENTER | DT_LEFT | DT_END_ELLIPSIS | DT_NOPREFIX);
-            if it.popup {
-                let mut ar = RECT { left: r.right - u(22), right: r.right - u(8), ..r };
-                let mut arrow: Vec<u16> = "\u{203A}".encode_utf16().collect();
-                DrawTextW(dc, &mut arrow, &mut ar, DT_SINGLELINE | DT_VCENTER | DT_RIGHT | DT_NOPREFIX);
-                // The menu draws its own (light) submenu arrow after us; keep it off this item.
-                let _ = ExcludeClipRect(dc, r.left, r.top, r.right, r.bottom);
-            }
-            SelectObject(dc, old);
-        }
-    }
 }
 
 /// A fresh listing for a folder cascade; unreadable entries are skipped.
@@ -520,6 +348,7 @@ pub fn prefetch(owner: HWND) {
 /// Shows the cascade at `at` (screen px) and returns what was chosen. Submenus fill as they open.
 pub fn open_cascade(owner: HWND, at: POINT, anchor: RECT, root: CascadeRoot) -> Option<Picked> {
     ANCHOR.set(anchor);
+    let _dressed = menulook::dress(at)?;
     // SAFETY: menu, hook and tracking calls on the UI thread that owns `owner`; all are undone below.
     unsafe {
         let menu = CreatePopupMenu().ok()?;
@@ -533,8 +362,6 @@ pub fn open_cascade(owner: HWND, at: POINT, anchor: RECT, root: CascadeRoot) -> 
             tree: CATALOG.with(|c| c.borrow().clone()),
             cap: CAP.get(),
             px: 16 * GetDpiForWindow(owner).max(96) / 96,
-            items: Vec::new(),
-            look: Look::new(owner),
             subs: HashMap::new(),
             cmds: Vec::new(),
             slots: Vec::new(),
@@ -542,7 +369,6 @@ pub fn open_cascade(owner: HWND, at: POINT, anchor: RECT, root: CascadeRoot) -> 
         };
         // The root fills on its own WM_INITMENUPOPUP, like every submenu.
         m.subs.insert(menu.0 as isize, (node, false));
-        paint_bg(menu, m.look.bg);
         MENU.with(|x| *x.borrow_mut() = Some(m));
         let hook = SetWindowsHookExW(WH_MSGFILTER, Some(filter), None, GetCurrentThreadId()).ok();
         TRACKING.set(true);
@@ -582,33 +408,9 @@ pub fn on_message(owner: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESU
             })
         }
         WM_MENURBUTTONUP => context_in_cascade(owner, HMENU(lp.0 as _), wp.0 as i32),
-        // Owner-drawn items get no built-in letter navigation: select the next item starting with the letter.
-        WM_MENUCHAR => with_model(|m| {
-            let menu = HMENU(lp.0 as _);
-            let ch = char::from_u32((wp.0 & 0xFFFF) as u32)?.to_lowercase().next()?;
-            m.subs.contains_key(&(menu.0 as isize)).then_some(())?;
-            // SAFETY: plain queries on a menu of ours.
-            let n = unsafe { GetMenuItemCount(Some(menu)) };
-            let cur = (0..n).find(|&i| unsafe { GetMenuState(menu, i as u32, MF_BYPOSITION) } & MF_HILITE.0 != 0).unwrap_or(-1);
-            let hit = (1..=n).map(|k| (cur + k).rem_euclid(n)).find(|&i| {
-                let mut mii = MENUITEMINFOW { cbSize: size_of::<MENUITEMINFOW>() as u32, fMask: MIIM_DATA, ..Default::default() };
-                // SAFETY: a menu of ours and a struct that outlives the call.
-                unsafe { GetMenuItemInfoW(menu, i as u32, true, &mut mii) }.is_ok()
-                    && m.items.get(mii.dwItemData.wrapping_sub(1)).is_some_and(|it| {
-                        !it.separator && String::from_utf16_lossy(&it.label).chars().next().and_then(|c| c.to_lowercase().next()) == Some(ch)
-                    })
-            })?;
-            Some(LRESULT(((MNC_SELECT as isize) << 16) | hit as isize))
-        }),
         // SAFETY (both): for ODT_MENU, lParam points at the struct the menu passes for this item.
-        WM_MEASUREITEM if unsafe { (*(lp.0 as *const MEASUREITEMSTRUCT)).CtlType } == ODT_MENU => with_model(|m| {
-            m.measure(unsafe { &mut *(lp.0 as *mut MEASUREITEMSTRUCT) });
-            Some(LRESULT(1))
-        }),
-        WM_DRAWITEM if unsafe { (*(lp.0 as *const DRAWITEMSTRUCT)).CtlType } == ODT_MENU => with_model(|m| {
-            m.draw(unsafe { &*(lp.0 as *const DRAWITEMSTRUCT) });
-            Some(LRESULT(1))
-        }),
+        WM_MEASUREITEM if unsafe { (*(lp.0 as *const MEASUREITEMSTRUCT)).CtlType } == ODT_MENU => menulook::measure(unsafe { &mut *(lp.0 as *mut MEASUREITEMSTRUCT) }),
+        WM_DRAWITEM if unsafe { (*(lp.0 as *const DRAWITEMSTRUCT)).CtlType } == ODT_MENU => menulook::draw(unsafe { &*(lp.0 as *const DRAWITEMSTRUCT) }),
         WM_TIMER if wp.0 == LEAVE_TIMER => {
             let mut pt = POINT::default();
             // SAFETY: our own timer; valid out pointer; EndMenu closes the cascade being tracked.
@@ -797,19 +599,19 @@ pub fn item_context_menu(owner: HWND, at: POINT, target: &ContextTarget) -> Opti
         items.push((MoveUp, s::MOVE_UP.get(), up));
         items.push((MoveDown, s::MOVE_DOWN.get(), down));
     }
-    let labels: Vec<_> = items.iter().map(|&(_, label, on)| (label, on)).collect();
-    popup(owner, &labels, TPM_LEFTALIGN, at).map(|n| items[n].0)
+    let shown = items.iter().map(|&(_, label, on)| Item { label: label.into(), grayed: !on, ..Default::default() }).collect();
+    popup(owner, shown, TPM_LEFTALIGN, at).map(|n| items[n].0)
 }
 
-/// A flat popup menu of (label, enabled) items at `at` (screen px), also on top of an open cascade; the index of the chosen one.
-pub fn popup(owner: HWND, items: &[(&str, bool)], align: TRACK_POPUP_MENU_FLAGS, at: POINT) -> Option<usize> {
-    let nested = TRACKING.get();
-    // SAFETY: a menu we own, destroyed before return; AppendMenuW copies the strings.
+/// A flat popup menu at `at` (screen px), also on top of an open cascade; the index of the chosen one.
+pub fn popup(owner: HWND, items: Vec<Item>, align: TRACK_POPUP_MENU_FLAGS, at: POINT) -> Option<usize> {
+    let (nested, count) = (TRACKING.get(), items.len());
+    let _dressed = menulook::dress(at)?;
+    // SAFETY: a menu we own, destroyed before return.
     let cmd = unsafe {
         let menu = CreatePopupMenu().ok()?;
-        for (n, (label, on)) in items.iter().enumerate() {
-            let flags = if *on { MF_STRING } else { MF_STRING | MF_GRAYED };
-            let _ = AppendMenuW(menu, flags, n + 1, PCWSTR(text(label).as_ptr()));
+        for (n, item) in items.into_iter().enumerate() {
+            menulook::add(menu, n + 1, None, item);
         }
         let flags = TPM_RETURNCMD | TPM_RIGHTBUTTON | align | if nested { TPM_RECURSE } else { Default::default() };
         hooks::set_popup_open(true);
@@ -818,7 +620,7 @@ pub fn popup(owner: HWND, items: &[(&str, bool)], align: TRACK_POPUP_MENU_FLAGS,
         let _ = DestroyMenu(menu);
         cmd
     };
-    (cmd as usize).checked_sub(1).filter(|&n| n < items.len())
+    (cmd as usize).checked_sub(1).filter(|&n| n < count)
 }
 
 #[cfg(test)]
