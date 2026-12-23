@@ -53,7 +53,7 @@ Run on the installed copy. Its hooks ignore injected input, so an agent can chec
 ## Panel regression checks
 
 Run all of them after any change in `src/ui/`. Expected results describe the panel as of 2026-12-21. "Repeat with the CPU
-renderer" means: footer, right click, "Отрисовка", "Процессор (CPU)".
+renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 
 ### Opening and closing
 
@@ -135,7 +135,7 @@ renderer" means: footer, right click, "Отрисовка", "Процессор 
 | P36 | Right-click Корзина | "Открыть" and "Очистить корзину", the latter grey when the bin is empty |
 | P37 | "Запуск от имени администратора", then decline UAC | Nothing starts |
 | P38 | Click "Выключение" | "Завершение работы", "Перезагрузка", "Выход"; Esc closes only this menu |
-| P39 | Right-click the footer | "Отрисовка" with the GPU/CPU choice and "Язык / Language", the current ones marked; a choice applies at once |
+| P39 | Right-click Lock, Sleep and "Выключение"; select each with the arrows and press Shift+F10 | No menu, the panel stays open |
 | P40 | Open any of these menus, click another window | The menu and the panel both close |
 | P41 | Click Lock; Sleep; an item of "Выключение" | The panel closes and the action follows. Last, as they interrupt the session |
 | P42 | Open, press Alt+F4 | The panel closes; `truestart.exe` keeps running |
@@ -158,7 +158,7 @@ renderer" means: footer, right click, "Отрисовка", "Процессор 
 
 ### Look of the menus
 
-"Every kind" is: "Все программы" with a subfolder, a pinned folder, right-click on a program, a folder, the bin and Браузер, "Выключение", the footer with both submenus, the tray icon.
+"Every kind" is: "Все программы" with a subfolder, a pinned folder, right-click on a program, a folder, the bin and Браузер, "Выключение", the tray icon with both submenus.
 
 | # | Do | Expect |
 |---|---|---|
@@ -184,17 +184,18 @@ renderer" means: footer, right click, "Отрисовка", "Процессор 
 - "vd" finds Virtual Desktop and "сеть" finds the network settings page, "учетные" the "Учётные записи" pages. On the Russian layout, pressing P, A finds Paint.
 - The Explorer row opens Explorer search.
 
-## Footer menu, rendering switch
+## Rendering switch
 
-- Right-click on the footer row (and Shift+F10 / the Menu key on it) opens a menu: "Отрисовка" with the submenu "Видеокарта (GPU)" / "Процессор (CPU)", and "Язык / Language" (below); the current choices are marked. Left-click on the footer still opens the power menu.
+- Tray icon > "Отрисовка" has "Видеокарта (GPU)" and "Процессор (CPU)", the current one marked.
 - Picking the other choice switches the rendering at once, without a restart, and the panel redraws correctly.
 - After a restart the saved choice is used (config.toml `render` matches).
 - Picking "Видеокарта (GPU)" while it is already selected is harmless.
+- Change the rendering 20 times without opening the menu: the private memory of `truestart.exe` stops growing after the first few changes.
 
 ## Languages
 
 - With no `language` in config.toml: Russian on a Russian Windows, English on any other.
-- Right-click on the footer > "Язык / Language" > the other language: every row, caption, folder name and popup changes at once, without a restart, and the current choice is marked. After a restart the choice stays.
+- Tray icon > "Язык / Language" > the other language: every row, caption, folder name and popup, the icon's tooltip too, changes at once, without a restart, and the current choice is marked. After a restart the choice stays.
 - In English: "All apps", "File Explorer", "Recycle Bin", "Power" and the search hint are not cut off, also at 200% and on a low screen; P7-P9, P23, P31 and P38 show the English texts.
 - In both languages "звук" and "sound" find the sound settings page.
 - `--nope` and `--status` show their box in the chosen language, with the menu running or not.
@@ -251,10 +252,12 @@ Build: `cargo build --release`, then `ISCC.exe installer\truestart.iss`. Run the
 
 "Switched" means: the icon is grey, its menu begins with "Вернуть TrueStart". Do the first three with the system Start blocked and not blocked.
 
-- "Переключиться на стандартный Пуск", then Win, Ctrl+Esc, a click and a finger tap on Start, ten times each: the system Start opens every time, TrueStart never. "Вернуть TrueStart": the other way round. UAC asks only where Start is or was blocked, also right after signing in.
+- "Стандартный Пуск", then Win, Ctrl+Esc, a click and a finger tap on Start, ten times each: the system Start opens every time, TrueStart never. "Вернуть TrueStart": the other way round. UAC asks only where Start is or was blocked, also right after signing in.
 - Decline UAC at the switch, at "Выход" and at the return: nothing changes, no box.
-- The icon's menu has three items: the switch, "Простые меню", "Выход".
-- Open the icon's menu, press Esc, then Down, Down, Enter; the same after "Переключиться на стандартный Пуск": no program starts.
+- The icon's menu: the switch, a line, "Отрисовка ▸", "Язык / Language ▸", "Простые меню", a line, "Выход". The text begins as close to the edge as in the right-click menu of a program; the mark of "Простые меню" is on the right, under the arrows, and moves nothing.
+- With another program in front choose a rendering, a language and "Простые меню": that program is in front again each time, also after Esc. In a submenu the first Esc closes only the submenu.
+- Without the mouse: Win+B, to the icon, Enter, arrows, Right, Enter: a rendering can be chosen.
+- Open the icon's menu, press Esc, then Down, Down, Enter; the same after "Стандартный Пуск": no program starts.
 - Switched from a blocked Start: choose "Вернуть TrueStart", let UAC wait, end Explorer and start it again, then decline: the icon is grey again and Win does not open TrueStart.
 - "Выход": the icon and both processes are gone within 5 s and stay away for three minutes; Win opens the system Start. After signing out and in, after a restart, and after shutting down and starting: TrueStart is back, nothing asks.
 - "Выход", then start `truestart.exe` by hand: Win opens TrueStart at once, `truestart-helper.exe` follows within a minute.

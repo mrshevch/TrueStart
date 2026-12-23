@@ -1,4 +1,5 @@
-//! The icon in the notification area and its menu: stepping aside for the system Start, coming back, exit (ADR 0006).
+//! The icon in the notification area and its menu: stepping aside for the system Start, coming back, exit (ADR 0006), and
+//! every setting of the program.
 
 use std::cell::Cell;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
@@ -12,8 +13,9 @@ use windows::core::{PCWSTR, w};
 
 use super::menulook::{self, Item};
 use super::{menus, strings as s};
+use crate::config::{Language, Render};
 use crate::input::hooks;
-use crate::messages::{WM_APP_MENUS, WM_APP_MODE, WM_APP_TRAY};
+use crate::messages::{WM_APP_LANGUAGE, WM_APP_MENUS, WM_APP_MODE, WM_APP_RENDER, WM_APP_TRAY};
 use crate::system::away::{self, Mode};
 use crate::system::stage2;
 use crate::win::message;
@@ -60,8 +62,41 @@ pub fn remove(hwnd: HWND) {
     }
 }
 
-/// WM_APP_TRAY: the event is in the low word of lParam, the point in wParam.
-pub fn on_message(hwnd: HWND, wp: WPARAM, lp: LPARAM) {
+/// `popup` counts these lines: 0 the switch, 2 and 3 the renderer, 4 and 5 the language, 6 the simple menus, 8 the exit.
+fn items(first: s::Text, render: Render) -> Vec<Item> {
+    let line = || Item { separator: true, ..Default::default() };
+    let item = |text: s::Text, checked| Item { label: text.get().into(), checked, ..Default::default() };
+    let group = |title: &str, sub: [(&str, bool); 2]| Item {
+        label: title.into(),
+        sub: sub.map(|(label, checked)| Item { label: label.into(), checked, indent: true, ..Default::default() }).into(),
+        ..Default::default()
+    };
+    let (gpu, ru) = (render == Render::Hardware, s::russian());
+    vec![
+        item(first, false),
+        line(),
+        group(s::RENDERING.get(), [(s::RENDER_GPU.get(), gpu), (s::RENDER_CPU.get(), !gpu)]),
+        group(s::LANGUAGE, [(s::LANGUAGE_RU, ru), (s::LANGUAGE_EN, !ru)]),
+        item(s::TRAY_SIMPLE, menulook::simple()),
+        line(),
+        item(s::TRAY_EXIT, false),
+    ]
+}
+
+/// The message that carries out a chosen setting; `None` for the other lines.
+fn setting(n: usize) -> Option<(u32, usize)> {
+    Some(match n {
+        2 => (WM_APP_RENDER, Render::Hardware as usize),
+        3 => (WM_APP_RENDER, Render::Software as usize),
+        4 => (WM_APP_LANGUAGE, Language::Ru as usize),
+        5 => (WM_APP_LANGUAGE, Language::En as usize),
+        6 => (WM_APP_MENUS, 0),
+        _ => return None,
+    })
+}
+
+/// WM_APP_TRAY: the event is in the low word of lParam, the point in wParam. `render` is the current choice.
+pub fn on_message(hwnd: HWND, wp: WPARAM, lp: LPARAM, render: Render) {
     if ![WM_CONTEXTMENU, NIN_SELECT, NIN_SELECT | NINF_KEY].contains(&(lp.0 as u32 & 0xFFFF)) || OPEN.replace(true) {
         return;
     }
@@ -72,12 +107,10 @@ pub fn on_message(hwnd: HWND, wp: WPARAM, lp: LPARAM) {
         // Without the foreground a click elsewhere would not close the menu.
         let front = GetForegroundWindow();
         let _ = SetForegroundWindow(hwnd);
-        let item = |text: s::Text, checked| Item { label: text.get().into(), checked, indent: true, ..Default::default() };
-        let items = vec![item(first, false), item(s::TRAY_SIMPLE, menulook::simple()), item(s::TRAY_EXIT, false)];
-        let n = menus::popup(hwnd, items, TPM_RIGHTALIGN | TPM_BOTTOMALIGN, at);
+        let n = menus::popup(hwnd, items(first, render), TPM_RIGHTALIGN | TPM_BOTTOMALIGN, at);
         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
         // Not after a choice that may ask: UAC comes to the front only for the program that is there.
-        if matches!(n, None | Some(1)) && GetForegroundWindow() == hwnd {
+        if n.is_none_or(|n| setting(n).is_some()) && GetForegroundWindow() == hwnd {
             let _ = SetForegroundWindow(front);
         }
         n
@@ -86,12 +119,13 @@ pub fn on_message(hwnd: HWND, wp: WPARAM, lp: LPARAM) {
     match chosen {
         Some(0) if hooks::away() => go(hwnd, || change(Mode::Active)),
         Some(0) => go(hwnd, || change(Mode::Switched { blocked: false })),
-        Some(1) => {
-            // SAFETY: posting to our own window.
-            let _ = unsafe { PostMessageW(Some(hwnd), WM_APP_MENUS, WPARAM(0), LPARAM(0)) };
+        Some(8) => go(hwnd, || change(Mode::Exited)),
+        n => {
+            if let Some((msg, choice)) = n.and_then(setting) {
+                // SAFETY: posting to our own window.
+                let _ = unsafe { PostMessageW(Some(hwnd), msg, WPARAM(choice), LPARAM(0)) };
+            }
         }
-        Some(_) => go(hwnd, || change(Mode::Exited)),
-        None => {}
     }
 }
 
@@ -137,6 +171,24 @@ fn change(to: Mode) -> std::io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_line_of_the_menu_does_what_it_says() {
+        let lines: Vec<Item> = items(s::TRAY_SWITCH, Render::Software).into_iter().flat_map(|mut i| if i.sub.is_empty() { vec![i] } else { std::mem::take(&mut i.sub) }).collect();
+        let at = |label: &str| lines.iter().position(|i| i.label == label).unwrap();
+        assert_eq!((at(s::TRAY_SWITCH.get()), at(s::TRAY_EXIT.get()), lines.len()), (0, 8, 9));
+        for (label, msg, choice) in [
+            (s::RENDER_GPU.get(), WM_APP_RENDER, Render::Hardware as usize),
+            (s::RENDER_CPU.get(), WM_APP_RENDER, Render::Software as usize),
+            (s::LANGUAGE_RU, WM_APP_LANGUAGE, Language::Ru as usize),
+            (s::LANGUAGE_EN, WM_APP_LANGUAGE, Language::En as usize),
+            (s::TRAY_SIMPLE.get(), WM_APP_MENUS, 0),
+        ] {
+            assert_eq!(setting(at(label)), Some((msg, choice)), "{label}");
+        }
+        assert!(lines[at(s::RENDER_CPU.get())].checked && !lines[at(s::RENDER_GPU.get())].checked);
+        assert_eq!([0, 8].map(setting), [None, None]);
+    }
 
     #[test]
     fn a_declined_change_brings_the_saved_mode_back() {

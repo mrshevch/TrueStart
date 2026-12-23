@@ -76,7 +76,7 @@ pub const OTHERS_SIGNED_IN: Text = Text(
     "На этом компьютере работают другие пользователи. Их несохранённые данные пропадут. Продолжить?",
     "Other users are signed in to this PC. Their unsaved work will be lost. Continue?",
 );
-pub const TRAY_SWITCH: Text = Text("Переключиться на стандартный Пуск", "Switch to the Windows Start menu");
+pub const TRAY_SWITCH: Text = Text("Стандартный Пуск", "Windows Start menu");
 pub const TRAY_RETURN: Text = Text("Вернуть TrueStart", "Return to TrueStart");
 pub const TRAY_SIMPLE: Text = Text("Простые меню", "Simple menus");
 pub const TRAY_EXIT: Text = Text("Выход", "Exit");
@@ -116,12 +116,12 @@ pub const INSTALLED: Text = Text(
 );
 pub const UNINSTALLED: Text = Text("TrueStart удалён. Ваши настройки сохранены.", "TrueStart is uninstalled. Your settings were kept.");
 pub const START_BLOCKED: Text = Text(
-    concat!("Стандартный Пуск заблокирован и не занимает память.\n\nОткрыть его на время: «Переключиться на стандартный Пуск» у значка TrueStart возле часов. Снять блокировку совсем, команда для окна Win+R:\n", installed!("--restore-system-start")),
-    concat!("The Windows Start menu is blocked and uses no memory.\n\nTo use it for a while, click the TrueStart icon near the clock and choose Switch to the Windows Start menu. To unblock it for good, press Win+R and enter:\n", installed!("--restore-system-start")),
+    concat!("Стандартный Пуск заблокирован и не занимает память.\n\nОткрыть его на время: «Стандартный Пуск» у значка TrueStart возле часов. Снять блокировку совсем, команда для окна Win+R:\n", installed!("--restore-system-start")),
+    concat!("The Windows Start menu is blocked and uses no memory.\n\nTo use it for a while, click the TrueStart icon near the clock and choose Windows Start menu. To unblock it for good, press Win+R and enter:\n", installed!("--restore-system-start")),
 );
 pub const START_RESTORED: Text = Text(
-    "Стандартный Пуск больше не заблокирован.\n\nПока TrueStart установлен, клавиша Win открывает его. Чтобы она открывала стандартный Пуск, нажмите на значок TrueStart возле часов и выберите «Переключиться на стандартный Пуск».",
-    "The Windows Start menu is no longer blocked.\n\nWhile TrueStart is installed, the Win key opens TrueStart. To open the Windows Start menu with it, click the TrueStart icon near the clock and choose Switch to the Windows Start menu.",
+    "Стандартный Пуск больше не заблокирован.\n\nПока TrueStart установлен, клавиша Win открывает его. Чтобы она открывала стандартный Пуск, нажмите на значок TrueStart возле часов и выберите «Стандартный Пуск».",
+    "The Windows Start menu is no longer blocked.\n\nWhile TrueStart is installed, the Win key opens TrueStart. To open the Windows Start menu with it, click the TrueStart icon near the clock and choose Windows Start menu.",
 );
 pub const START_OFF: Text = Text(
     concat!("Стандартный Пуск не заблокирован.\n\nЗаблокировать его при установленном TrueStart, команда для окна Win+R:\n", installed!("--block-system-start")),
@@ -185,7 +185,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_restored_box_names_the_tray_item() {
-        assert!(START_RESTORED.0.contains(TRAY_SWITCH.0) && START_RESTORED.1.contains(TRAY_SWITCH.1));
+    fn the_boxes_name_the_tray_item() {
+        for t in [START_BLOCKED, START_RESTORED] {
+            assert!(t.0.contains(&format!("«{}»", TRAY_SWITCH.0)) && t.1.contains(&format!("choose {}.", TRAY_SWITCH.1)));
+        }
     }
 }

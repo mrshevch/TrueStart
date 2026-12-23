@@ -603,16 +603,34 @@ pub fn item_context_menu(owner: HWND, at: POINT, target: &ContextTarget) -> Opti
     popup(owner, shown, TPM_LEFTALIGN, at).map(|n| items[n].0)
 }
 
-/// A flat popup menu at `at` (screen px), also on top of an open cascade; the index of the chosen one.
+/// Appends `items` with their submenus. `n` counts the lines in the order they are read, without those that open a submenu.
+fn append(menu: HMENU, items: Vec<Item>, n: &mut usize) {
+    for mut item in items {
+        let sub = std::mem::take(&mut item.sub);
+        if sub.is_empty() {
+            *n += 1;
+            menulook::add(menu, *n, None, item);
+            continue;
+        }
+        // SAFETY: a menu of ours; the parent owns and destroys it, unless it was not taken.
+        unsafe {
+            let Ok(h) = CreatePopupMenu() else { continue };
+            append(h, sub, n);
+            if !menulook::add(menu, 0, Some(h), item) {
+                let _ = DestroyMenu(h);
+            }
+        }
+    }
+}
+
+/// A popup menu at `at` (screen px), also on top of an open cascade; the index of the chosen one, counted as in `append`.
 pub fn popup(owner: HWND, items: Vec<Item>, align: TRACK_POPUP_MENU_FLAGS, at: POINT) -> Option<usize> {
-    let (nested, count) = (TRACKING.get(), items.len());
+    let nested = TRACKING.get();
     let _dressed = menulook::dress(at)?;
     // SAFETY: a menu we own, destroyed before return.
     let cmd = unsafe {
         let menu = CreatePopupMenu().ok()?;
-        for (n, item) in items.into_iter().enumerate() {
-            menulook::add(menu, n + 1, None, item);
-        }
+        append(menu, items, &mut 0);
         let flags = TPM_RETURNCMD | TPM_RIGHTBUTTON | align | if nested { TPM_RECURSE } else { Default::default() };
         hooks::set_popup_open(true);
         let cmd = TrackPopupMenuEx(menu, flags.0, at.x, at.y, owner, None).0;
@@ -620,7 +638,7 @@ pub fn popup(owner: HWND, items: Vec<Item>, align: TRACK_POPUP_MENU_FLAGS, at: P
         let _ = DestroyMenu(menu);
         cmd
     };
-    (cmd as usize).checked_sub(1).filter(|&n| n < count)
+    (cmd as usize).checked_sub(1)
 }
 
 #[cfg(test)]

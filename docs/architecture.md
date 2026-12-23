@@ -78,8 +78,13 @@ TrueStart too.
 
 ## Tray icon
 
-Both mouse buttons open the same three items: "Switch to the Windows Start menu" or, while that is in use, "Return to
-TrueStart"; "Simple menus", a mark for the look of all menus (see "Look of the menus"); and "Exit". The icon is grey while the system Start is in use. It is added again when a new taskbar appears.
+Both mouse buttons open the same menu: "Windows Start menu", which switches to it, or, while that is in use, "Return to
+TrueStart"; the settings; and "Exit". The icon is grey while the system Start is in use. It is added again when a new taskbar
+appears.
+
+Every setting is in this menu, none in the panel: "Rendering" (GPU or CPU) and "Язык / Language", a submenu each, and "Simple
+menus", a mark for the look of all menus (see "Look of the menus"). A choice applies at once and is saved, also while the
+system Start is in use. Without a taskbar there is no icon, so the settings then wait for Explorer.
 
 Switching keeps the menu running, but its hooks let everything pass. Both choices hold until the next sign-in, also after a
 crash; a start by hand ends an exit, an install or a new block ends both
@@ -132,7 +137,7 @@ new scan empties the cache, because an update may have changed an icon.
 
 ### Look of the menus
 
-Every popup menu, also those of the footer and the tray icon, is the system's own menu dressed by `ui/menulook.rs`. So keys,
+Every popup menu, also that of the tray icon, is the system's own menu dressed by `ui/menulook.rs`. So keys,
 submenus and screen readers work as in any Windows menu, and each item keeps its text as the item's string for them.
 
 - While a `Dressed` lives, a hook catches each new menu window and gives it the panel's acrylic and round corners. The window
