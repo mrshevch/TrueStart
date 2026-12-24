@@ -33,6 +33,8 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 - "All apps" appears after about 0.025 s and is complete after about 0.045 s, instead of 0.013 s, and lists are a little wider. With a large text size and very
   many programs its text is smaller than elsewhere, so that all of them are on the screen.
 - About 5 MB more memory while the menu is open; hidden, no more than before.
+- The [website](https://mrshevch.github.io/TrueStart/) looks like Windows 11: frosted glass, a taskbar to move between the sections, always
+  dark, and the same on 1080p, 2K and 4K screens.
 
 ## [0.2.0] - 2026-12-23
 

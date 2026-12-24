@@ -272,6 +272,16 @@ Build: `cargo build --release`, then `ISCC.exe installer\truestart.iss`. Run the
 - Two people signed in, Start was blocked, one returns: no UAC, and the other one's system Start still opens.
 - The icon at 100%, 150% and 200% scaling is sharp.
 
+## Site
+
+Copy `assets/` into a copy of `site/` and serve that folder. Both languages.
+
+- SITE-1: Browser window 1920x950, 2560x1310, 3840x2030: menu, headline and windows take the same share of the width, nothing scrolls sideways.
+- SITE-2: 390 and 320 px wide, and text at 200%: nothing is cut, the labels of the taskbar do not touch.
+- SITE-3: The lowest row of pixels of the taskbar: every item can be clicked there, and the right one is lit after the jump.
+- SITE-4: Scroll a little: the pictures below appear and nothing moves. The same page printed, and with JavaScript blocked, shows them too.
+- SITE-5: With a contrast theme, with transparency off and with animations off in Windows: everything is readable, jumps do not glide.
+
 ## Blocking the system Start
 
 Install the build first (`--install`): an older installed copy's `--uninstall` does not lift the block.

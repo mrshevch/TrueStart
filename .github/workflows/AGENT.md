@@ -2,7 +2,7 @@
 
 | File | Runs on | Does |
 |---|---|---|
-| `ci.yml` | a push to `main`, a pull request, `release.yml` | Tests, clippy, release build |
+| `ci.yml` | a push to `main`, a pull request, `release.yml` | Tests of the program and the site, clippy, release build |
 | `pages.yml` | a push to `main` that touches `site/` or `assets/` | Publishes the site |
 | `release.yml` | a tag `v*` | Runs `ci.yml`, builds the setup and its checksum, publishes the release |
 

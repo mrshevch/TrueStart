@@ -17,58 +17,80 @@
 <meta property="og:image" content="https://mrshevch.github.io/TrueStart/assets/screenshots/menu-en.png">
 <meta property="og:image:alt" content="Меню TrueStart">
 <meta name="twitter:card" content="summary_large_image">
-<link rel="icon" href="../assets/logo.svg" type="image/svg+xml">
+<link rel="icon" href="../assets/logo.svg">
+<meta name="color-scheme" content="dark">
+<script src="../nav.js" defer></script>
 <link rel="stylesheet" href="../style.css">
 </head>
 <body>
-<header class="wrap top">
-  <span class="brand"><img src="../assets/logo.svg" alt="" width="36" height="36">TrueStart</span>
-  <a href="../" hreflang="en" lang="en">English</a>
-</header>
+<nav class="taskbar glass" aria-label="Разделы">
+  <a href="#start"><img src="../assets/logo.svg" alt="" width="24" height="24">Пуск</a>
+  <a href="#features"><svg aria-hidden="true"><use href="../icons.svg#list"/></svg>Что умеет</a>
+  <a href="#compare"><svg aria-hidden="true"><use href="../icons.svg#bars"/></svg>Сравнение</a>
+  <a href="#install"><svg aria-hidden="true"><use href="../icons.svg#down"/></svg>Установка</a>
+  <a href="#questions"><svg aria-hidden="true"><use href="../icons.svg#ask"/></svg>Вопросы</a>
+  <a class="away" href="https://github.com/MrShevch/TrueStart/blob/main/LICENSE">Лицензия MIT</a>
+  <a class="away" href="https://github.com/MrShevch/TrueStart/issues"><svg aria-hidden="true"><use href="../icons.svg#flag"/></svg>Сообщить о проблеме</a>
+  <a class="away" href="https://github.com/MrShevch/TrueStart"><svg aria-hidden="true"><use href="../icons.svg#code"/></svg>GitHub</a>
+  <a class="away" href="../" hreflang="en" lang="en">English</a>
+</nav>
 
 <main>
-<section class="hero"><div class="wrap split">
-  <div>
+<div class="start" id="start">
+  <div class="intro">
     <h1>Тот самый «Пуск», который у нас отняли</h1>
-    <p>В 2012 году его убрали из Windows 8. Windows 10 и 11 вернули название, но не само меню: вместо него плитки, рекомендации и результаты из интернета.</p>
-    <p>TrueStart и есть то самое меню, сделанное для Windows 11: слева программы, справа папки и инструменты. Маленькое, быстрое, ничего лишнего.</p>
-    <p><a class="button" href="https://github.com/MrShevch/TrueStart/releases/latest/download/TrueStart-Setup.exe">Скачать TrueStart</a></p>
+    <p>В 2012 году его убрали из Windows 8. TrueStart возвращает его в Windows 11: слева программы, справа папки и инструменты.</p>
+    <p><a class="button" href="https://github.com/MrShevch/TrueStart/releases/latest/download/TrueStart-Setup.exe"><svg aria-hidden="true"><use href="../icons.svg#down"/></svg>Скачать TrueStart</a></p>
     <p class="note">Windows 11 24H2 или новее, 64-разрядный Intel или AMD. Бесплатно, лицензия MIT.</p>
   </div>
-  <figure><img src="../assets/screenshots/menu-ru.png" alt="Меню TrueStart: слева закреплённые и недавние программы, справа папки, браузер, параметры и другие места; поле поиска и кнопки выключения."></figure>
-</div></section>
+  <div class="menu"><img src="../assets/screenshots/menu-ru.png" width="1170" height="1438" alt="Меню TrueStart: слева закреплённые и недавние программы, справа папки, браузер, параметры и другие места; поле поиска и кнопки выключения."></div>
+</div>
 
-<section><div class="wrap">
-  <h2>Что умеет</h2>
-  <div class="split">
+<section class="window glass" id="features">
+  <h2><svg aria-hidden="true"><use href="../icons.svg#list"/></svg>Что умеет</h2>
+  <div class="columns">
     <ul>
-      <li>Открывается клавишей Win или кнопкой «Пуск» вместо меню Windows.</li>
-      <li>Хранит закреплённые программы и папки. Наведите указатель на закреплённую папку, и рядом откроется её содержимое.</li>
-      <li>Показывает все программы раскрывающимся списком, а те, что вы запускаете чаще, держит под рукой.</li>
-      <li>Находит программы и параметры Windows, как только вы начинаете печатать.</li>
-      <li>Не показывает рекламу и результаты из интернета.</li>
-      <li>Говорит по-русски и по-английски.</li>
+      <li class="card with-icon"><svg aria-hidden="true"><use href="../icons.svg#key"/></svg><div><h3>Клавиша Win и кнопка «Пуск»</h3><p>Открывают TrueStart вместо меню Windows.</p></div></li>
+      <li class="card with-icon"><svg aria-hidden="true"><use href="../icons.svg#pin"/></svg><div><h3>Закреплённые программы и папки</h3><p>Наведите указатель на закреплённую папку, и рядом откроется её содержимое.</p></div></li>
+      <li class="card with-icon"><svg aria-hidden="true"><use href="../icons.svg#list"/></svg><div><h3>Все программы</h3><p>Раскрывающийся список. Те, что вы запускаете чаще, всегда под рукой.</p></div></li>
+      <li class="card with-icon"><svg aria-hidden="true"><use href="../icons.svg#search"/></svg><div><h3>Поиск с первой буквы</h3><p>Находит программы и параметры Windows. Файлы ищутся в Проводнике.</p></div></li>
+      <li class="card with-icon"><svg aria-hidden="true"><use href="../icons.svg#shield"/></svg><div><h3>Ничего лишнего</h3><p>Нет рекламы и результатов из интернета. Ничего не отправляет в сеть.</p></div></li>
+      <li class="card with-icon"><svg aria-hidden="true"><use href="../icons.svg#globe"/></svg><div><h3>Два языка</h3><p>Русский и английский.</p></div></li>
     </ul>
-    <figure><img src="../assets/screenshots/programs-ru.png" loading="lazy" alt="Список всех программ, открытый рядом с меню TrueStart."><figcaption>Все программы</figcaption></figure>
+    <div class="stack">
+      <figure><div style="aspect-ratio:1703/1438"><noscript><img src="../assets/screenshots/programs-ru.png" alt="Список всех программ, открытый рядом с меню TrueStart."></noscript></div><figcaption>Все программы</figcaption></figure>
+      <figure><div style="aspect-ratio:1170/470"><noscript><img src="../assets/screenshots/search-ru.png" alt="Результаты поиска в меню TrueStart."></noscript></div><figcaption>Поиск: откройте меню и печатайте</figcaption></figure>
+    </div>
   </div>
-</div></section>
+</section>
 
-<section><div class="wrap">
-  <h2>Сравнение со стандартным «Пуском»</h2>
-  <p>Измерено на одном компьютере 21 декабря 2026 года. На вашем числа будут другими.</p>
-  <div class="table" role="region" aria-label="Измерения" tabindex="0"><table>
-    <thead><tr><td></td><th scope="col">TrueStart</th><th scope="col">«Пуск» и поиск Windows</th></tr></thead>
-    <tbody>
-      <tr><th scope="row">Память</th><td>около 15 МБ в работе, около 3 МБ в скрытом виде</td><td>около 194 МБ</td></tr>
-      <tr><th scope="row">Процессы</th><td>2</td><td>8</td></tr>
-      <tr><th scope="row">От буквы до результатов</th><td>8 мс</td><td>50 мс</td></tr>
-      <tr><th scope="row">Время процессора на одно открытие</th><td>около 30 мс</td><td>около 145 мс</td></tr>
-    </tbody>
-  </table></div>
-  <p><strong>Сама установка TrueStart эту память не освобождает.</strong> Стандартный «Пуск» продолжает работать рядом, если не отметить при установке «Отключить стандартный Пуск». Тогда освободится только память «Пуска». Поиск Windows всё равно работает: отключать его TrueStart пока не умеет.</p>
-  <div class="table" role="region" aria-label="Возможности" tabindex="0"><table>
-    <thead><tr><td></td><th scope="col">TrueStart</th><th scope="col">«Пуск» Windows</th></tr></thead>
-    <tbody>
+<section class="window glass" id="compare">
+  <h2><svg aria-hidden="true"><use href="../icons.svg#bars"/></svg>Сравнение со стандартным «Пуском»</h2>
+  <div class="stack">
+    <p>Windows 10 и 11 вернули название, но не само меню: вместо него плитки, рекомендации и результаты из интернета.</p>
+    <div class="bars">
+      <div class="card"><h3>Память <small>в работе; около 3 МБ в скрытом виде</small></h3>
+      <div class="bar"><span>TrueStart</span><i><b style="width: 7.7%"></b></i><strong>около 15 МБ</strong></div>
+      <div class="bar"><span>«Пуск» и поиск</span><i><b></b></i><strong>около 194 МБ</strong></div>
+      </div>
+      <div class="card"><h3>Процессы</h3>
+      <div class="bar"><span>TrueStart</span><i><b style="width: 25%"></b></i><strong>2</strong></div>
+      <div class="bar"><span>«Пуск» и поиск</span><i><b></b></i><strong>8</strong></div>
+      </div>
+      <div class="card"><h3>От буквы до результатов</h3>
+      <div class="bar"><span>TrueStart</span><i><b style="width: 16%"></b></i><strong>8 мс</strong></div>
+      <div class="bar"><span>«Пуск» и поиск</span><i><b></b></i><strong>50 мс</strong></div>
+      </div>
+      <div class="card"><h3>Время процессора на одно открытие</h3>
+      <div class="bar"><span>TrueStart</span><i><b style="width: 20.7%"></b></i><strong>около 30 мс</strong></div>
+      <div class="bar"><span>«Пуск» и поиск</span><i><b></b></i><strong>около 145 мс</strong></div>
+      </div>
+    </div>
+    <p class="note">Измерено на одном компьютере 21 декабря 2026 года, в сравнении с «Пуском» и поиском Windows вместе. На вашем числа будут другими.</p>
+    <div class="card with-icon"><svg aria-hidden="true"><use href="../icons.svg#info"/></svg><div><strong>Сама установка TrueStart эту память не освобождает.</strong> Стандартный «Пуск» продолжает работать рядом, если не отметить при установке «Отключить стандартный Пуск». Тогда освободится только память «Пуска». Поиск Windows всё равно работает: отключать его TrueStart пока не умеет.</div></div>
+    <details class="card">
+      <summary>Сравнить возможности<svg aria-hidden="true"><use href="../icons.svg#chevron"/></svg></summary>
+      <table><thead><tr><td></td><th scope="col">TrueStart</th><th scope="col">«Пуск» Windows</th></tr></thead><tbody>
       <tr><th scope="row">Закреплённые программы</th><td>список с описаниями</td><td>сетка значков</td></tr>
       <tr><th scope="row">Раскрывающиеся закреплённые папки</th><td>да</td><td>нет, ряд ярлыков папок</td></tr>
       <tr><th scope="row">Все программы</th><td>раскрывающееся меню</td><td>список на всю страницу</td></tr>
@@ -76,32 +98,42 @@
       <tr><th scope="row">Реклама и результаты из интернета</th><td>нет</td><td>возможны</td></tr>
       <tr><th scope="row">Корзина, Терминал, «Выполнить»</th><td>в меню</td><td>не в меню</td></tr>
       <tr><th scope="row">Недавние файлы, списки переходов, вид для касаний, панели учётной записи и телефона</th><td>нет</td><td>да</td></tr>
-    </tbody>
-  </table></div>
-</div></section>
-
-<section><div class="wrap">
-  <h2>Как установить</h2>
-  <div class="split">
-    <ol>
-      <li><strong>Скачайте и откройте</strong> <a href="https://github.com/MrShevch/TrueStart/releases/latest/download/TrueStart-Setup.exe">TrueStart-Setup.exe</a>.</li>
-      <li><strong>Пройдите предупреждение.</strong> Windows сообщит, что издатель неизвестен: программа не подписана. Нажмите <strong>Подробнее</strong>, затем <strong>Выполнить в любом случае</strong> и согласитесь, когда Windows спросит права администратора. Если хотите сначала проверить программу, <a href="https://github.com/MrShevch/TrueStart">весь её исходный код открыт</a>.</li>
-      <li><strong>Нажмите «Установить»</strong>, а потом клавишу Win. TrueStart устанавливается для всех, кто пользуется компьютером. Отключение стандартного «Пуска» тоже действует для всех, и его можно отменить: нажмите на значок TrueStart возле часов и выберите первый пункт его меню.</li>
-    </ol>
-    <figure><img src="../assets/screenshots/search-ru.png" loading="lazy" alt="Результаты поиска в меню TrueStart."><figcaption>Поиск: откройте меню и печатайте</figcaption></figure>
+      </tbody></table>
+    </details>
   </div>
-</div></section>
+</section>
 
-<section><div class="wrap">
-  <h2>Как удалить</h2>
-  <p>Откройте Параметры, затем «Приложения» и «Установленные приложения». Найдите TrueStart и нажмите «Удалить». Стандартный «Пуск» вернётся, даже если вы его отключали.</p>
-</div></section>
+<section class="window glass" id="install">
+  <h2><svg aria-hidden="true"><use href="../icons.svg#down"/></svg>Как установить</h2>
+  <div class="stack">
+    <ol class="steps">
+      <li class="card with-icon"><div><h3>Скачайте и откройте</h3><p><a href="https://github.com/MrShevch/TrueStart/releases/latest/download/TrueStart-Setup.exe">TrueStart-Setup.exe</a></p></div></li>
+      <li class="card with-icon"><div><h3>Пройдите предупреждение</h3><p>Windows сообщит, что издатель неизвестен: программа не подписана. Нажмите <strong>Подробнее</strong>, затем <strong>Выполнить в любом случае</strong> и согласитесь, когда Windows спросит права администратора. Если хотите сначала проверить программу, <a href="https://github.com/MrShevch/TrueStart">весь её исходный код открыт</a>.</p></div></li>
+      <li class="card with-icon"><div><h3>Нажмите «Установить», а потом клавишу Win</h3><p>TrueStart устанавливается для всех, кто пользуется компьютером.</p></div></li>
+    </ol>
+    <p><a class="button" href="https://github.com/MrShevch/TrueStart/releases/latest/download/TrueStart-Setup.exe"><svg aria-hidden="true"><use href="../icons.svg#down"/></svg>Скачать TrueStart</a></p>
+  </div>
+</section>
+
+<div class="last">
+<section class="window glass" id="questions">
+  <h2><svg aria-hidden="true"><use href="../icons.svg#ask"/></svg>Вопросы</h2>
+  <div>
+    <details class="card" open><summary>Как вернуть стандартный «Пуск»?<svg aria-hidden="true"><use href="../icons.svg#chevron"/></svg></summary><p>Нажмите на значок TrueStart возле часов и выберите первый пункт его меню.</p></details>
+    <details class="card"><summary>Можно ли отключить стандартный «Пуск» совсем?<svg aria-hidden="true"><use href="../icons.svg#chevron"/></svg></summary><p>Да: отметьте при установке «Отключить стандартный Пуск». Он отключится для всех, кто пользуется компьютером. Это можно отменить: нажмите на значок TrueStart возле часов и выберите первый пункт его меню.</p></details>
+    <details class="card"><summary>Как удалить TrueStart?<svg aria-hidden="true"><use href="../icons.svg#chevron"/></svg></summary><p>Откройте Параметры, затем «Приложения» и «Установленные приложения». Найдите TrueStart и нажмите «Удалить». Стандартный «Пуск» вернётся, даже если вы его отключали.</p></details>
+    <details class="card"><summary>Почему в диспетчере задач два процесса?<svg aria-hidden="true"><use href="../icons.svg#chevron"/></svg></summary><p>Один показывает меню. Второй ловит клавишу Win и нажатия на «Пуск», пока впереди окно администратора, например диспетчер задач. У пользователей без прав администратора он этого не может.</p></details>
+    <details class="card"><summary>Отправляет ли программа что-нибудь в сеть?<svg aria-hidden="true"><use href="../icons.svg#chevron"/></svg></summary><p>Нет. Ни рекламы, ни результатов из интернета, ни телеметрии.</p></details>
+  </div>
+</section>
+
+<div class="links glass">
+  <a href="https://github.com/MrShevch/TrueStart/blob/main/LICENSE"><svg aria-hidden="true"><use href="../icons.svg#doc"/></svg>Лицензия MIT</a>
+  <a href="https://github.com/MrShevch/TrueStart/issues"><svg aria-hidden="true"><use href="../icons.svg#flag"/></svg>Сообщить о проблеме</a>
+  <a href="https://github.com/MrShevch/TrueStart"><svg aria-hidden="true"><use href="../icons.svg#code"/></svg>GitHub</a>
+  <a href="../" hreflang="en" lang="en"><svg aria-hidden="true"><use href="../icons.svg#globe"/></svg>English</a>
+</div>
+</div>
 </main>
-
-<footer><div class="wrap">
-  <a href="https://github.com/MrShevch/TrueStart">GitHub</a>
-  <a href="https://github.com/MrShevch/TrueStart/issues">Сообщить о проблеме</a>
-  <a href="https://github.com/MrShevch/TrueStart/blob/main/LICENSE">Лицензия MIT</a>
-</div></footer>
 </body>
 </html>
