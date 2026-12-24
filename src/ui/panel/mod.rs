@@ -35,7 +35,7 @@ use super::menus;
 use super::searchbox::SearchBox;
 use super::strings as s;
 use crate::catalog::defaults::Handler;
-use crate::catalog::{self, Launch};
+use crate::catalog::{self, Launch, recent};
 use crate::config::{self, Render};
 use crate::input::hooks;
 use crate::search::{EntryKind, Index};
@@ -188,19 +188,25 @@ fn standard_label(f: &config::PinnedFolder) -> Option<String> {
     Some(name.to_string())
 }
 
-/// Shell names and existence of the pinned folders, posted as `WM_APP_FOLDERS`. On a worker: a dead share takes 20 s to answer.
+/// As the panel names it, or as Windows does.
+fn shell_label(f: &config::PinnedFolder) -> String {
+    standard_label(f).unwrap_or_else(|| {
+        // SAFETY: the path outlives the call.
+        let item = unsafe { SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(&f.path).as_ptr()), None).and_then(|i| i.GetDisplayName(SIGDN_NORMALDISPLAY)) };
+        item.map_or_else(|_| folder_label(f), pwstr_to_string)
+    })
+}
+
+/// Shell names and existence of the pinned folders, posted as `WM_APP_FOLDERS`, and a new search for their recent files.
+/// On workers: a dead share takes 20 s to answer.
 pub fn check_folders(ui: HWND, folders: Vec<config::PinnedFolder>) {
+    recent::refresh(folders.clone(), shell_label);
     let ui = ui.0 as isize;
     let (network, local): (Vec<_>, Vec<_>) = folders.into_iter().partition(|f| is_network(&f.path));
     // Each share on its own: a dead one must not hold up the others.
     for folders in network.into_iter().map(|f| vec![f]).chain([local]) {
         com_thread(move || {
-            let shell_name = |f: &config::PinnedFolder| {
-                // SAFETY: the path outlives the call.
-                let item = unsafe { SHCreateItemFromParsingName::<_, _, IShellItem>(PCWSTR(wide(&f.path).as_ptr()), None).and_then(|i| i.GetDisplayName(SIGDN_NORMALDISPLAY)) };
-                item.map_or_else(|_| folder_label(f), pwstr_to_string)
-            };
-            let found: Vec<_> = folders.iter().map(|f| (f.path.clone(), (standard_label(f).unwrap_or_else(|| shell_name(f)), f.path.is_dir()))).collect();
+            let found: Vec<_> = folders.iter().map(|f| (f.path.clone(), (shell_label(f), f.path.is_dir()))).collect();
             let _ = post_box(HWND(ui as _), WM_APP_FOLDERS, found);
         });
     }
@@ -406,7 +412,7 @@ impl Panel {
         let ap = rows.iter().find(|r| r.kind == RowKind::AllPrograms).map_or((h, h), |r| (r.y, r.y + r.h));
         rows.retain(|r| match r.kind {
             RowKind::PinnedProgram(_) | RowKind::Frequent(_) => r.y + r.h <= ap.0 + 0.5,
-            RowKind::PinnedFolder(_) | RowKind::Place(_) => r.y + r.h <= ap.1 + 0.5,
+            RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_) => r.y + r.h <= ap.1 + 0.5,
             _ => true,
         });
         self.rows = rows;

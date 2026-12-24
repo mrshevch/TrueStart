@@ -40,7 +40,7 @@ One menu runs per session, held by a mutex. A second start with `--show`, `--pin
 | `app.rs`, `messages.rs` | Start-up, the window's message handler, shared state; the private messages |
 | `win.rs` | Small Win32 helpers |
 | `config/` | `config.toml`, pins, ranking by use |
-| `catalog/` | The program list, pinned-folder contents, the default browser and editor |
+| `catalog/` | The program list, pinned-folder contents, recent files, the default browser and editor |
 | `search/` | Index and matching, the table of Windows settings pages |
 | `input/` | The hooks around a pure Win-key state machine |
 | `taskbar/` | Where the Start buttons are, where the menu opens |
@@ -129,6 +129,17 @@ Popup menus are native and owner-drawn, filled when they open. A pinned folder s
 ones. A name wider than 480 px (at 100%) ends with an ellipsis. A cascade opens after the system menu delay. Over other
 rows it stays open only while the pointer moves towards it, and closes 60 ms after that; the row the pointer went to then
 opens its own cascade at once. None opens while the left button is down: it would swallow the click.
+
+"Recent files" lists the 15 newest files of the pinned folders and of the folders right inside them (`catalog/recent.rs`). Windows' own
+history is not used: it is off for people who do not want it, and TrueStart must not need it.
+
+- A file counts from the later of its two dates, created or changed, so a download with an old date is new. A date more than a minute
+  ahead does not count. Hidden and system files, unfinished downloads (`UNFINISHED`) and links are left out.
+- A worker searches at the start and at each opening, one search at a time; what is asked for meanwhile gives one more. The list waits
+  100 ms at most, then shows what the last search found: with 50,000 files in a folder it is there after 141 ms (worst of 20).
+- Nothing on the network is read, also not where a pinned folder is a link to a share or lies behind one: one dead share would hold up
+  the files of all folders for 20 s.
+- The row stands above the folders. On a low screen the folders go first, then this row, never the rows below.
 
 Icons are extracted on a worker, the last asked for first, and appear when ready. If one takes over a second, as on a dead
 share, a new worker goes on with the rest; the late icon still shows when it comes, and is not asked for twice meanwhile.

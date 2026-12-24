@@ -225,6 +225,8 @@ impl Panel {
         let (name, px) = match k {
             RowKind::PinnedProgram(i) => (self.model.pinned[i].target.clone(), 24.0),
             RowKind::Frequent(i) => (menus::launch_target(&self.model.frequent[i].launch), 24.0),
+            // Windows' own folder of recent files, for its icon only.
+            RowKind::Recent => ("shell:Recent".into(), 20.0),
             RowKind::PinnedFolder(i) => (self.model.folders[i].path.to_string_lossy().into_owned(), 20.0),
             // The row opens This PC but shows Explorer's own icon.
             RowKind::Place(Place::Explorer) | RowKind::Explorer => (std::env::var("WINDIR").ok()? + r"\explorer.exe", 20.0),
@@ -293,6 +295,7 @@ impl Panel {
             RowKind::PinnedProgram(i) => &self.model.pinned[i].name,
             RowKind::Frequent(i) => &self.model.frequent[i].name,
             RowKind::AllPrograms => s::ALL_PROGRAMS.get(),
+            RowKind::Recent => s::RECENT_FILES.get(),
             RowKind::PinnedFolder(i) => &self.model.folder_info[i].0,
             RowKind::Place(Place::Explorer) => s::EXPLORER.get(),
             RowKind::Place(Place::Browser) => s::BROWSER.get(),
@@ -357,14 +360,14 @@ impl Panel {
             };
             let button = |r: D2D_RECT_F, hot: bool| if hot { light(r) } else { control(r, &face, &edge) };
             // Content padding from a container's edge; right rows already sit layout::I inside their block.
-            let pad = |k: RowKind| if matches!(k, RowKind::PinnedFolder(_) | RowKind::Place(_)) { PAD - layout::I } else { PAD } * sc;
+            let pad = |k: RowKind| if matches!(k, RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_)) { PAD - layout::I } else { PAD } * sc;
             let hline = |x0: f32, x1: f32, y: f32| t.DrawLine(Vector2 { x: x0, y }, Vector2 { x: x1, y }, &line, 1.0, None);
 
             // A light dark wash keeps white text readable over bright wallpapers.
             let wash = t.CreateSolidColorBrush(&rgba(0.0, 0.0, 0.0, WASH), None)?;
             t.FillRectangle(&rect(0.0, 0.0, self.size.0 as f32, self.size.1 as f32), &wash);
             // The right column sits on a block as tall as the left column (down to "All programs").
-            let first_right = self.rows.iter().find(|r| matches!(r.kind, RowKind::PinnedFolder(_) | RowKind::Place(_)));
+            let first_right = self.rows.iter().find(|r| matches!(r.kind, RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_)));
             let all = self.rows.iter().find(|r| r.kind == RowKind::AllPrograms);
             if let (Some(f), Some(a)) = (first_right, all) {
                 let i = (layout::I * sc).round();
@@ -415,7 +418,7 @@ impl Panel {
                 // Rows with an icon column: the icon at the left edge, the text after it.
                 let shift = match r.kind {
                     RowKind::PinnedProgram(_) | RowKind::Frequent(_) => 36.0 * sc,
-                    RowKind::PinnedFolder(_) | RowKind::Place(_) | RowKind::Result(_) | RowKind::Explorer => 32.0 * sc,
+                    RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_) | RowKind::Result(_) | RowKind::Explorer => 32.0 * sc,
                     _ => 0.0,
                 };
                 // Dimmed text would be too faint on a highlight.
@@ -493,7 +496,7 @@ impl Panel {
                         text(&format!("{} {}", self.model.folder_info[f].0, s::NOT_FOUND.get()), &self.fonts.text, label, quiet);
                     }
                     k => {
-                        let arrow = matches!(k, RowKind::AllPrograms | RowKind::PinnedFolder(_));
+                        let arrow = matches!(k, RowKind::AllPrograms | RowKind::Recent | RowKind::PinnedFolder(_));
                         match self.sub_label(k) {
                             // Two lines: the name, and what it is dimmed beneath it.
                             Some(sub) => {

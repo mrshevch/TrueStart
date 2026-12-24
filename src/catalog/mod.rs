@@ -2,6 +2,7 @@
 
 pub mod defaults;
 pub mod folders;
+pub mod recent;
 pub mod scan;
 
 use std::collections::{HashMap, HashSet};

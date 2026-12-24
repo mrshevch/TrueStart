@@ -24,6 +24,7 @@ It is a native program: Rust, Win32 and Direct2D, no WebView, no XAML. It opens 
 English or Russian.
 
 - **Pin programs and folders.** A pinned folder opens as a cascade, so a file is two clicks away.
+- **Recent files.** The 15 newest files of your pinned folders, without the history of Windows.
 - **All programs in one cascading menu**, and the ones you use most right in front of you.
 - **Type to search** installed programs and Windows settings. Files are handed to File Explorer.
 - **Light.** About 3 MB of memory once hidden for a minute.
@@ -73,10 +74,11 @@ setup or with `--block-system-start`; Search cannot yet. Without that, TrueStart
 | Pinned folders that open as a cascade | yes | no; a row of folder shortcuts |
 | All programs | cascading menu, folders and Store apps | full-page list |
 | Used programs | yes, by how often you launch them from the menu | "Recommended": recent apps and files |
+| Recent files | yes, new and changed ones in the pinned folders | "Recommended", from the history of Windows |
 | Search | installed programs and Windows settings; files go to Explorer | programs, settings, files and the web |
 | Ads and web results | none | possible |
 | Recycle Bin with "Empty", Terminal, Run | in the menu | not in the menu |
-| Recent files, jump lists, touch layout, account and phone panels | no | yes |
+| Jump lists, touch layout, account and phone panels | no | yes |
 | Works without the Windows Search index | yes | partly |
 
 ## Use
