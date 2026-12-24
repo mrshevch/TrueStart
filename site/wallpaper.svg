@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1920 1200" preserveAspectRatio="none">
+<defs><linearGradient id="b" x1="0" y1="1" x2="1" y2="0"><stop offset="0" stop-color="#0d1e22"/><stop offset="0.5" stop-color="#0f1722"/><stop offset="1" stop-color="#15131f"/></linearGradient>
+<linearGradient id="h" x1="0" x2="1" y1="0" y2="0"><stop offset="0.00" stop-color="#1f5b5c"/><stop offset="0.33" stop-color="#24507c"/><stop offset="0.67" stop-color="#3b3f8c"/><stop offset="1.00" stop-color="#6d4470"/></linearGradient>
+<linearGradient id="f" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity="0.13"/><stop offset=".45" stop-color="#fff" stop-opacity="0"/></linearGradient>
+<path id="p0" d="M-20 260 C 330 760, 1050 1180, 1940 430 L 1940 1220 L -20 1220 Z"/>
+<path id="p1" d="M-20 388 C 318 826, 1074 1188, 1940 550 L 1940 1220 L -20 1220 Z"/>
+<path id="p2" d="M-20 516 C 306 892, 1098 1196, 1940 670 L 1940 1220 L -20 1220 Z"/>
+<path id="p3" d="M-20 644 C 294 958, 1122 1204, 1940 790 L 1940 1220 L -20 1220 Z"/>
+<path id="p4" d="M-20 772 C 282 1024, 1146 1212, 1940 910 L 1940 1220 L -20 1220 Z"/>
+<path id="p5" d="M-20 900 C 270 1090, 1170 1220, 1940 1030 L 1940 1220 L -20 1220 Z"/></defs>
+<rect width="1920" height="1200" fill="url(#b)"/>
+<use href="#p0" fill="url(#h)" fill-opacity="0.35"/><use href="#p0" fill="url(#f)"/>
+<use href="#p1" fill="url(#h)" fill-opacity="0.47"/><use href="#p1" fill="url(#f)"/>
+<use href="#p2" fill="url(#h)" fill-opacity="0.59"/><use href="#p2" fill="url(#f)"/>
+<use href="#p3" fill="url(#h)" fill-opacity="0.71"/><use href="#p3" fill="url(#f)"/>
+<use href="#p4" fill="url(#h)" fill-opacity="0.83"/><use href="#p4" fill="url(#f)"/>
+<use href="#p5" fill="url(#h)" fill-opacity="0.95"/><use href="#p5" fill="url(#f)"/>
+</svg>

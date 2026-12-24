@@ -14,9 +14,10 @@ What it does and how to use it: [README.md](README.md). Working on the code: [sr
 | `docs/architecture.md` | How it works now and what must stay true. Keep it true when the code changes |
 | `docs/manual-checks.md` | Checks on the real screen that no test covers |
 | `docs/adr/` | Decisions that are hard to reverse, with their reasons |
+| `site/`, `tests/` | The public page and the test that keeps both its languages alike |
 | `installer/truestart.iss` | The setup for ordinary people; it only wraps `--install` and `--uninstall` |
 
-Every folder has its own `AGENT.md` with what is easy to break there; `CLAUDE.md` beside it only loads it. A new folder gets
+Every folder has its own `AGENT.md` (`AGENTS.md` in `tests/`) with what is easy to break there; `CLAUDE.md` beside it only loads it. A new folder gets
 both.
 
 `specs/`, `spikes/`, `tools/` and `TODOS.md` are git-ignored: the author's working notes, present only on
