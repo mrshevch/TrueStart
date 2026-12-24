@@ -69,6 +69,23 @@ fn menu_says_what_the_program_says() {
 }
 
 #[test]
+fn ocean_moves_only_with_its_button() {
+    let css = include_str!("../site/style.css").replace("\r\n", "\n");
+    let start = "@media (forced-colors: none) and (min-width: 79.01rem) and (min-aspect-ratio: 5/4) {\n";
+    let block = css.split_once(start).unwrap().1.split_once("\n}").unwrap().0;
+    let moving: Vec<_> = block.lines().filter(|line| line.contains("animation:")).collect();
+    assert_eq!(moving.len(), css.matches("animation:").count());
+    assert!(moving.iter().all(|line| line.starts_with("  .alive ")) && block.contains(".alive .still {"));
+    assert!(css.contains("\n.still { display: none; }"));
+    // A cached page without the button stops the script before the motion starts
+    let nav = include_str!("../site/nav.js");
+    assert!(nav.find("still.onclick").unwrap() < nav.find("classList.add(\"alive\")").unwrap());
+    for page in [EN, RU] {
+        assert!(page.contains("<button class=\"still\">"));
+    }
+}
+
+#[test]
 fn first_screen_stays_small() {
     let shared = [
         include_str!("../site/style.css"),
@@ -78,11 +95,14 @@ fn first_screen_stays_small() {
         include_str!("../site/menu.svg"),
         include_str!("../site/icons.svg"),
         include_str!("../site/wallpaper.svg"),
+        include_str!("../site/fish.svg"),
         include_str!("../assets/logo-small.svg"),
         include_str!("../assets/screenshots/avatar.svg"),
     ];
-    let bytes = EN.len().max(RU.len()) + shared.map(str::len).iter().sum::<usize>();
-    assert!(bytes <= 90_000, "{bytes} bytes");
+    // As it is published: without the line ends that Git adds on Windows.
+    let size = |text: &str| text.len() - text.matches('\r').count();
+    let bytes = size(EN).max(size(RU)) + shared.map(size).iter().sum::<usize>();
+    assert!(bytes <= 95_000, "{bytes} bytes");
     // The picture stands in for the menu only where scripts are off.
     for page in [EN, RU] {
         assert!(page.contains("<div class=\"menu\"><noscript><img "));

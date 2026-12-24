@@ -100,9 +100,13 @@
 
 .keys:not(:has(.hot)) .field, .keys .row.hot::before { outline: 2px solid #fff; outline-offset: -1px; }
 
-.tray { display: grid; place-items: center; align-self: stretch; width: 2.25rem; margin-left: .25rem; padding: 0; border: 0; background: none; }
+.tray, .still { align-self: stretch; width: 2.25rem; padding: 0; border: 0; background: none; color: inherit; place-items: center; }
+.tray { display: grid; margin-left: .25rem; }
+.still { flex: none; }
+.still svg:last-child, .paused .still svg:first-child { display: none; }
+.paused .still svg:last-child { display: block; }
 .tray img { width: 1.4rem; height: 1.4rem; }
-.tray:hover { background: var(--card); }
+.tray:hover, .still:hover { background: var(--card); }
 .off img { filter: grayscale(1); }
 .taskbar .gone { visibility: hidden; }
 .clock { flex: none; width: 4.4rem; margin: 0 .5rem 0 0; font-size: .75rem; line-height: 1.25; text-align: right; }

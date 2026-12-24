@@ -5,17 +5,24 @@ The public page in the style of Windows 11: `index.html` in English, `ru/index.h
 | File | What it is |
 |---|---|
 | `style.css` | The whole look. One dark look only, whatever the system is set to |
-| `nav.js` | Marks the section on the screen in the taskbar and loads the pictures below on scrolling. Without it the page still works |
+| `nav.js` | Marks the section on the screen in the taskbar and loads the pictures below on scrolling, and starts and stops the ocean. Without it the page still works |
 | `menu.js`, `menu.css` | The working copy of the menu on the first screen. It starts nothing: a notification says what would open |
 | `menu.svg` | Drawings of the copy. Our own: Microsoft's icons may not be used on a site |
 | `icons.svg` | The icons of the page, used as `icons.svg#name`. The copy takes a few of them |
-| `wallpaper.svg` | The background behind the glass |
+| `wallpaper.svg` | The still ocean behind the glass, 1920 x 1000 |
+| `fish.svg` | What moves in front of it: bubbles, the big fish and the school on one sheet. `style.css` cuts out three layers |
 
 - Change both languages together, and keep the facts the same as in the READMEs.
 - `assets/` is copied in only when the site is published. Opened from the disk, the page shows no pictures.
 - Sizes are in `rem`, not `px` (lines of 1 or 2 px excepted): on 1080p, 2K and 4K the font size of `html` grows with the window and
   everything with it. A size in `px` would stay small there.
-- The first screen loads no picture and stays within 90,000 bytes in all (`cargo test --test site`).
+- The first screen loads no picture and stays within 95,000 bytes in all (`cargo test --test site`).
+- The ocean moves whatever the animation setting of Windows says. That was decided on purpose, so the button beside the fish of the
+  taskbar must be there wherever something moves, and nowhere else: both stand in one `@media` block, behind `.alive` of `nav.js`.
+- Only `transform` is animated, and the three layers step on the same 30 ticks a second. A tempo that does not fit draws more frames
+  and costs half as much again on the graphics card.
+- No fish, bubble or pale disc may lie behind a line of text or be cut by the window. The rules above the `@media` block move or hide
+  the layers for that: after a change in the first screen look at many window sizes (SITE-13).
 - A change in the look, the sizes, the delays or the rules of `src/ui` is repeated by hand in `menu.js` and `menu.css`; the test
   compares only the texts. Sizes there are px of the program times `--u`, and lists are put on whole pixels of the screen.
 - The lists stand beside the panel in the page, not in it: glass inside glass would not blur what is behind both.

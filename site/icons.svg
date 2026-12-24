@@ -13,4 +13,6 @@
   <symbol id="doc" viewBox="0 0 20 20"><path d="M5 2.5h6.5L15 6v11.5H5zM8 10h4M8 13h4"/></symbol>
   <symbol id="globe" viewBox="0 0 20 20"><path d="M10 2.5a7.5 7.5 0 1 0 0 15 7.5 7.5 0 0 0 0-15M2.5 10h15M10 2.5c5 4.5 5 10.5 0 15M10 2.5c-5 4.5-5 10.5 0 15"/></symbol>
   <symbol id="chevron" viewBox="0 0 20 20"><path d="M4 7l6 6 6-6"/></symbol>
+  <symbol id="pause" viewBox="0 0 20 20"><path d="M7.5 5v10M12.5 5v10"/></symbol>
+  <symbol id="play" viewBox="0 0 20 20"><path d="M7 4.8v10.4l8-5.2z"/></symbol>
 </svg>
