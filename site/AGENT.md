@@ -5,12 +5,13 @@ The public page in the style of Windows 11: `index.html` in English, `ru/index.h
 | File | What it is |
 |---|---|
 | `style.css` | The whole look. One dark look only, whatever the system is set to |
-| `nav.js` | Marks the section on the screen in the taskbar and loads the pictures below on scrolling, starts and stops the ocean, and pops the bubbles. Without it the page still works |
+| `nav.js` | Marks the section on the screen in the taskbar and loads the pictures below on scrolling. Without it the page still works |
+| `ocean.js` | The ocean: water, bubbles and fish on two canvases, the pointer, the presses and the button. Until it has loaded, and without it, the still ocean of `style.css` stands |
 | `menu.js`, `menu.css` | The working copy of the menu on the first screen. It starts nothing, and says nothing about it: a click only closes the open lists |
 | `menu.svg` | Drawings of the copy. Our own: Microsoft's icons may not be used on a site |
 | `icons.svg` | The icons of the page, used as `icons.svg#name`. The copy takes a few of them |
 | `wallpaper.svg` | The still ocean behind the glass, 1920 x 1000 |
-| `fish.svg` | What moves in front of it: bubbles, the big fish and the school on one sheet. `style.css` cuts out three layers |
+| `fish.svg` | What is in front of it: bubbles, the big fish and the school on one sheet. `style.css` cuts out three layers for the still ocean, `ocean.js` takes its fish and bubbles from it |
 
 - Change both languages together, and keep the facts the same as in the READMEs.
 - The texts tell one story: after Windows 7 Start was built like a phone's screen, TrueStart is a menu made for a PC. Short, about what
@@ -18,16 +19,21 @@ The public page in the style of Windows 11: `index.html` in English, `ru/index.h
 - `assets/` is copied in only when the site is published. Opened from the disk, the page shows no pictures.
 - Sizes are in `rem`, not `px` (lines of 1 or 2 px excepted): on 1080p, 2K and 4K the font size of `html` grows with the window and
   everything with it. A size in `px` would stay small there.
-- The first screen loads no picture and stays within 95,000 bytes in all (`cargo test --test site`).
+- The first screen loads no picture and stays within 105,000 bytes in all, of which hardly any are left (`cargo test --test site`).
 - The ocean moves whatever the animation setting of Windows says. That was decided on purpose, so the button beside the fish of the
-  taskbar must be there wherever something moves, and nowhere else: both stand in one `@media` block, behind `.alive` of `nav.js`.
-- Only `transform` is animated, and the three layers step on the same 30 ticks a second. A tempo that does not fit draws more frames
-  and costs half as much again on the graphics card.
-- A popped bubble is a hole in the mask of its layer, so the drawing itself stays as it is; only the small ones that fly are elements.
-  `nav.js` repeats the places of the bubbles in `fish.svg`, and the test compares them. A press counts, not a click: they move.
-- What waits to come back (`id: "wait"`) stops with the ocean. A rising bubble is back when its lap ends.
-- No fish, bubble or pale disc may lie behind a line of text or be cut by the window. The rules above the `@media` block move or hide
-  the layers for that: after a change in the first screen look at many window sizes (SITE-13).
+  taskbar must be there wherever something moves, and nowhere else: `style.css` shows the button, and `ocean.js` moves only where it is
+  shown.
+- `ocean.js` sets the class `ocean` on `html` when everything has loaded; only then do the canvases replace the still ocean. Do not call
+  the class `live`: that is the menu's, and it makes the text of the page impossible to select.
+- Lengths in `ocean.js` are units of a picture of 1920 x 1000. Everything goes through `paint(dt, rest)`: `dt` is 0 while stopped, `rest`
+  is not, for the small bubbles of what is pressed then.
+- The costs come from the number of frames, not from what is drawn: each one makes the browser blur the glass again. So at most 64 a
+  second.
+- The canvases let every press through (`pointer-events: none`); `ocean.js` finds the bubble or the fish by its place. It repeats the
+  places of the bubbles by reading `fish.svg`, and the test checks that they are found. A press counts, not a click: they move.
+- No fish, bubble or pale disc may lie behind a line of text or be cut by the window. `measure` finds the free water, and the big fish
+  gets smaller where there is little under the text (1080p at 150%). After a change look at many window sizes (SITE-13).
+- A turn is finished before the next one starts (`hold`), or a frightened fish twitches at the edge.
 - A change in the look, the sizes, the delays or the rules of `src/ui` is repeated by hand in `menu.js` and `menu.css`; the test
   compares only the texts. Sizes there are px of the program times `--u`, and lists are put on whole pixels of the screen.
 - The lists stand beside the panel in the page, not in it: glass inside glass would not blur what is behind both.

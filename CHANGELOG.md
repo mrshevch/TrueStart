@@ -16,8 +16,10 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
   brings up notifications.
 - TrueStart has a new icon: a goldfish on blue water, near the clock, on the program and its setup, and on the website. It is still grey
   while the Windows Start menu is in use.
-- The website shows an ocean behind the glass instead of the dark wallpaper: light from above, a school of goldfish and slowly rising
-  bubbles. In wide windows it moves, and a button in the taskbar of the page stops it. A click pops a bubble; a new one comes later.
+- The website shows a living ocean behind the glass instead of the dark wallpaper: light and currents move, bubbles rise, and goldfish
+  swim about freely. The school darts away from the pointer, and the big fish comes to look at it. A click on the big fish sends it off,
+  and it is back after a while; a click pops a bubble. In wide windows it moves, and a button in the taskbar of the page stops it.
+- The Russian website has a shorter headline.
 - A list is one shape with what opened it, as Power's already was: "All apps", the pinned folders and the folders inside a list open
   without a gap, a line or a round corner between them, and the row stays lit while its list is open. A list always touches its row,
   also at the edge of the screen.
