@@ -13,3 +13,8 @@ addEventListener("scroll", mark, { passive: true });
 addEventListener("resize", mark);
 addEventListener("beforeprint", load);
 mark();
+
+const page = document.documentElement, still = document.querySelector(".still");
+still.onclick = () => page.classList.toggle("paused");
+still.onmousedown = (e) => e.preventDefault(); // no focus: letters go to the search
+page.classList.add("alive");

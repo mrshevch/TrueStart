@@ -230,7 +230,8 @@ elevated half and the Explorer entry follow that administrator's language.
 - Publish only what GitHub built: a local build carries the path of your user folder, and so your account name, inside the exe.
 - `pages.yml` publishes `site/` together with `assets/`. The pages find the pictures only in that published folder.
 - The page has one dark look and the same proportions on 1080p, 2K and 4K. It loads nothing from other sites, and works without
-  scripts. `tests/site.rs` keeps both languages alike and the pages free of other sites.
+  scripts. Behind the glass lies an ocean that moves slowly in wide windows for everybody, whatever the animation setting of the
+  system; a button in the taskbar of the page stops it. `tests/site.rs` keeps both languages alike and the pages free of other sites.
 - The menu on the first screen is a working copy in JavaScript with made-up folders. It starts nothing and stores nothing. It is kept
   by hand: whoever changes the look or the behaviour of the menu changes `site/menu.js` and `site/menu.css` too. Its texts are compared with
   `strings.rs`. Without scripts a picture takes its place.

@@ -12,6 +12,10 @@
   --link: #8adbff;
   --shadow: 0 1rem 2.5rem rgb(0 0 0 / .45), 0 2px .375rem rgb(0 0 0 / .3);
   --bar: 3rem;
+  /* The ocean, 1920 x 1000: its unit and its corner */
+  --sea: max(100vw / 1920, 100vh / 1000);
+  --sea-x: calc(50vw - 960 * var(--sea));
+  --sea-y: calc(50vh - 500 * var(--sea));
 }
 
 * { box-sizing: border-box; }
@@ -34,7 +38,40 @@ body::before {
   position: fixed;
   inset: 0;
   z-index: -1;
-  background: url(wallpaper.svg) center / 100% 100%;
+  background: url(wallpaper.svg) var(--sea-x) var(--sea-y) / calc(1920 * var(--sea));
+}
+/* Bubbles, big fish, school: 1em is 100 of the ocean */
+body::after, main::before, main::after {
+  content: "";
+  position: fixed;
+  z-index: -1;
+  background: url(fish.svg) 0 0 / 9em;
+  font-size: calc(100 * var(--sea));
+}
+/* The bubbles stay right of the text: menu, gap and .intro of .start. Where they do not fit, * 9999 takes them out of the window */
+body::after { --menu: min(100vh - var(--bar) - 1.5rem, 47.5rem); --text: 36rem; --left: max(var(--sea-x) + 15.4em, var(--menu) * 1070 / 1338 + clamp(2rem, 6vw, 6rem) + var(--text) - .4em); top: var(--sea-y); left: calc(var(--left) + max(0px, var(--left) + 2em + 1rem - 100vw) * 9999); width: 2.2em; height: 20em; background-position: -6.8em 0; }
+/* Never cut and never behind the text: moved, or absent */
+main::after { top: min(var(--sea-y) + 7.4em, 100vh - var(--bar) - 1.65em); left: calc(var(--sea-x) + 8.6em); width: 6.8em; height: 1.7em; }
+main::before { top: max(.5rem, var(--sea-y) + 1.15em); left: calc(var(--sea-x) + 13.4em); width: 3.4em; height: 1.55em; background-position: 0 -3em; }
+@media (max-aspect-ratio: 19/12), (max-height: 40rem), (max-width: 84rem) { main::before { display: none; } }
+@media (max-aspect-ratio: 6/5), (min-aspect-ratio: 9/4), (max-height: 40rem) { main::after { display: none; } }
+
+/* .alive: nav.js runs, so the button works */
+.still { display: none; }
+@media (forced-colors: none) and (min-width: 79.01rem) and (min-aspect-ratio: 5/4) {
+  .alive .still { display: grid; }
+  /* No prefers-reduced-motion here, on purpose: it moves for everybody, the button stops it */
+  /* All three step on the same 30 ticks a second: another tempo draws more frames */
+  .alive body::after { animation: rise 60s steps(1800) infinite; }
+  .alive main::before { animation: sway 12s steps(90) infinite alternate; }
+  .alive main::after { animation: sway 8s steps(60) infinite alternate; }
+  .paused ::before, .paused ::after { animation-play-state: paused !important; }
+}
+@keyframes rise { to { transform: translateY(-50%); } }
+@keyframes sway { /* slow at both ends: steps() allows no easing */
+  25% { transform: translate(-.03em, .01em); }
+  75% { transform: translate(-.15em, .06em); }
+  to { transform: translate(-.18em, .07em); }
 }
 
 h1, h2, h3, p, ul, ol, figure { margin: 0; padding: 0; }
@@ -82,6 +119,7 @@ svg {
   border-radius: .25rem;
   background: var(--accent);
   color: #00263a;
+  text-shadow: none;
   font-weight: 600;
   text-decoration: none;
 }
@@ -150,7 +188,7 @@ svg {
   .mouse { display: none; }
   .finger { display: inline; }
 }
-.intro { align-self: center; max-width: 36rem; padding-right: 1.5rem; }
+.intro { align-self: center; max-width: 36rem; padding-right: 1.5rem; text-shadow: 0 1px 3px rgb(0 32 64 / .55), 0 0 1.25rem rgb(0 32 64 / .45); }
 .intro p { margin-top: 1rem; font-size: 1.125rem; }
 .intro .button { margin-top: .75rem; }
 .intro .note { color: var(--text); font-size: .9375rem; text-wrap: balance; }
@@ -158,6 +196,7 @@ svg {
 @media (min-width: 112rem) {
   h1 { font-size: 4.75rem; }
   .intro { max-width: 43rem; }
+  body::after { --text: 43rem; }
   .intro p { font-size: 1.35rem; }
   .intro .note { font-size: 1.05rem; }
   .intro .button { min-height: 3.25rem; font-size: 1.125rem; }
@@ -236,12 +275,15 @@ tbody th { width: 36%; color: var(--muted); font-weight: 400; }
   html { scroll-behavior: smooth; }
 }
 
-@media (max-width: 76rem) {
+@media (max-width: 79rem) {
   .taskbar .away { display: none; }
   .links { display: flex; }
 }
 
 @media (max-width: 64rem) {
+  /* No bright surface behind the text */
+  :root { --sea: max(100vw / 1920, .135vh, .05rem); --sea-x: calc(.63 * (100vw - 1920 * var(--sea))); --sea-y: calc(-259 * var(--sea)); }
+  main::after { display: none; }
   .start { grid-template-columns: 1fr; gap: 2rem; padding: 2rem 1rem 1.5rem; }
   .menu { order: 0; width: 100%; max-width: 33.4375rem; height: auto; margin: auto; }
   .intro { padding: 0; }
@@ -250,7 +292,6 @@ tbody th { width: 36%; color: var(--muted); font-weight: 400; }
 }
 
 @media (max-width: 52rem) {
-  body::before { background-size: cover; }
   main { padding: 0 .75rem; }
   .start { padding-inline: .25rem; }
   .window { margin-bottom: 2rem; }
@@ -292,7 +333,7 @@ tbody th { width: 36%; color: var(--muted); font-weight: 400; }
 }
 
 @media (forced-colors: active) {
-  body::before { display: none; }
+  body::before, body::after, main::before, main::after { display: none; }
   .taskbar [aria-current] { forced-color-adjust: none; background: Highlight; color: HighlightText; }
   .taskbar [aria-current]::after { background: HighlightText; }
   .bar i { outline: 1px solid; }
@@ -310,7 +351,8 @@ tbody th { width: 36%; color: var(--muted); font-weight: 400; }
     --link: #000;
   }
   body { padding: 0; background: #fff; }
-  body::before, .taskbar, .links { display: none; }
+  body::before, body::after, main::before, main::after, .taskbar, .links { display: none; }
+  .intro { text-shadow: none; }
   .start, .last { min-height: 0; }
   .menu { width: 9cm; height: auto; }
   .glass { box-shadow: none; }
