@@ -48,6 +48,11 @@ body::after, main::before, main::after {
   background: url(fish.svg) 0 0 / 9em;
   font-size: calc(100 * var(--sea));
 }
+/* Holes where nav.js popped a bubble */
+body::after { mask: var(--rising); mask-composite: intersect; }
+main::after { mask: var(--by-fish); mask-composite: intersect; }
+/* The biggest bubble of the sheet, for what nav.js draws */
+.bubble { position: fixed; z-index: -1; width: .66em; height: .66em; margin: -.33em; background: url(fish.svg) -7.97em -3.87em / 9em; }
 /* The bubbles stay right of the text: menu, gap and .intro of .start. Where they do not fit, * 9999 takes them out of the window */
 body::after { --menu: min(100vh - var(--bar) - 1.5rem, 47.5rem); --text: 36rem; --left: max(var(--sea-x) + 15.4em, var(--menu) * 1070 / 1338 + clamp(2rem, 6vw, 6rem) + var(--text) - .4em); top: var(--sea-y); left: calc(var(--left) + max(0px, var(--left) + 2em + 1rem - 100vw) * 9999); width: 2.2em; height: 20em; background-position: -6.8em 0; }
 /* Never cut and never behind the text: moved, or absent */
@@ -64,7 +69,7 @@ main::before { top: max(.5rem, var(--sea-y) + 1.15em); left: calc(var(--sea-x) +
   /* All three step on the same 30 ticks a second: another tempo draws more frames */
   .alive body::after { animation: rise 60s steps(1800) infinite; }
   .alive main::before { animation: sway 12s steps(90) infinite alternate; }
-  .alive main::after { animation: sway 8s steps(60) infinite alternate; }
+  .alive main::after, .alive .sway { animation: sway 8s steps(60) infinite alternate; }
   .paused ::before, .paused ::after { animation-play-state: paused !important; }
 }
 @keyframes rise { to { transform: translateY(-50%); } }

@@ -290,6 +290,7 @@ Copy `assets/` into a copy of `site/` and serve that folder. Both languages.
 - SITE-11: With JavaScript blocked the picture fills the place of the menu, wide and on a phone.
 - SITE-12: In a window of 1440x900 watch the ocean for a minute, also with animations off in Windows: bubbles rise and fish sway without a jump. The two bars beside the fish in the taskbar stop everything where it is, also from further down the page, and start it again from there; mouse, Tab with Enter and Space work, and letters typed afterwards go to the search. With JavaScript blocked nothing moves and there is no button.
 - SITE-13: Drag the window from 1025 to 2000 px wide and make it low: no fish, bubble or pale disc is cut by the edge or lies behind a line of text, and the button is there only where something moves. At 390 and 844 px wide only calm water lies behind the text.
+- SITE-14: In a wide window press on bubbles, big and small, rising and beside the big fish: each breaks into seven small ones that rise and fade, nothing else moves. A rising one comes again from below, one beside the fish grows after 10 s; with the ocean stopped neither comes back. Pop one beside the fish, make the window low at once and high again after 10 s: it is back. The pointer stays an arrow. Right button, a drag from the menu that ends over a bubble, and a press on a window or on text pop nothing; an open list closes as before.
 
 ## Blocking the system Start
 

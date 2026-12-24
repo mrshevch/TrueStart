@@ -5,7 +5,7 @@ The public page in the style of Windows 11: `index.html` in English, `ru/index.h
 | File | What it is |
 |---|---|
 | `style.css` | The whole look. One dark look only, whatever the system is set to |
-| `nav.js` | Marks the section on the screen in the taskbar and loads the pictures below on scrolling, and starts and stops the ocean. Without it the page still works |
+| `nav.js` | Marks the section on the screen in the taskbar and loads the pictures below on scrolling, starts and stops the ocean, and pops the bubbles. Without it the page still works |
 | `menu.js`, `menu.css` | The working copy of the menu on the first screen. It starts nothing, and says nothing about it: a click only closes the open lists |
 | `menu.svg` | Drawings of the copy. Our own: Microsoft's icons may not be used on a site |
 | `icons.svg` | The icons of the page, used as `icons.svg#name`. The copy takes a few of them |
@@ -23,6 +23,9 @@ The public page in the style of Windows 11: `index.html` in English, `ru/index.h
   taskbar must be there wherever something moves, and nowhere else: both stand in one `@media` block, behind `.alive` of `nav.js`.
 - Only `transform` is animated, and the three layers step on the same 30 ticks a second. A tempo that does not fit draws more frames
   and costs half as much again on the graphics card.
+- A popped bubble is a hole in the mask of its layer, so the drawing itself stays as it is; only the small ones that fly are elements.
+  `nav.js` repeats the places of the bubbles in `fish.svg`, and the test compares them. A press counts, not a click: they move.
+- What waits to come back (`id: "wait"`) stops with the ocean. A rising bubble is back when its lap ends.
 - No fish, bubble or pale disc may lie behind a line of text or be cut by the window. The rules above the `@media` block move or hide
   the layers for that: after a change in the first screen look at many window sizes (SITE-13).
 - A change in the look, the sizes, the delays or the rules of `src/ui` is repeated by hand in `menu.js` and `menu.css`; the test
