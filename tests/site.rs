@@ -115,3 +115,12 @@ fn first_screen_stays_small() {
         assert!(page.contains("<div class=\"menu\"><noscript><img "));
     }
 }
+
+#[test]
+fn every_bubble_of_the_drawing_can_pop() {
+    let sheet = include_str!("../site/fish.svg");
+    let drawn: Vec<_> = sheet.split("<use href=\"#b\" transform=\"translate(").skip(1).map(|rest| rest.split_once(")\"").unwrap().0.replace([' ', '('], ", ").replace(")scale", "")).collect();
+    let nav = include_str!("../site/nav.js");
+    let list = |name: &str| nav.split_once(&format!("const {name} = [[")).unwrap().1.split_once("]];").unwrap().0.split("], [").map(String::from).collect::<Vec<_>>();
+    assert_eq!(drawn, [list("RISING"), list("BY_FISH")].concat());
+}
