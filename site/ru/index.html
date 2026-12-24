@@ -20,7 +20,9 @@
 <link rel="icon" href="../assets/logo-small.svg">
 <meta name="color-scheme" content="dark">
 <script src="../nav.js" defer></script>
+<script src="../menu.js" type="module"></script>
 <link rel="stylesheet" href="../style.css">
+<link rel="stylesheet" href="../menu.css">
 </head>
 <body>
 <nav class="taskbar glass" aria-label="Разделы">
@@ -33,6 +35,8 @@
   <a class="away" href="https://github.com/MrShevch/TrueStart/issues"><svg aria-hidden="true"><use href="../icons.svg#flag"/></svg>Сообщить о проблеме</a>
   <a class="away" href="https://github.com/MrShevch/TrueStart"><svg aria-hidden="true"><use href="../icons.svg#code"/></svg>GitHub</a>
   <a class="away" href="../" hreflang="en" lang="en">English</a>
+  <button class="tray" aria-haspopup="menu" aria-label="TrueStart"><img src="../assets/logo-small.svg" alt=""></button>
+  <span class="clock"></span>
 </nav>
 
 <main>
@@ -42,8 +46,9 @@
     <p>В 2012 году его убрали из Windows 8. TrueStart возвращает его в Windows 11: слева программы, справа папки и инструменты.</p>
     <p><a class="button" href="https://github.com/MrShevch/TrueStart/releases/latest/download/TrueStart-Setup.exe"><svg aria-hidden="true"><use href="../icons.svg#down"/></svg>Скачать TrueStart</a></p>
     <p class="note">Windows 11 24H2 или новее, 64-разрядный Intel или AMD. Бесплатно, лицензия MIT.</p>
+    <p class="note hint"><strong>Меню <span class="beside">слева</span><span class="below">ниже</span> работает.</strong> <span class="mouse">Наведите на папку, перетащите программу, нажмите правую кнопку или начните печатать.</span><span class="finger">Нажмите на папку или удерживайте программу.</span></p>
   </div>
-  <div class="menu"><img src="../assets/screenshots/menu-ru.png" width="1170" height="1438" alt="Меню TrueStart: слева закреплённые и недавние программы, справа папки, браузер, параметры и другие места; поле поиска и кнопки выключения."></div>
+  <div class="menu"><noscript><img src="../assets/screenshots/menu-ru.png" width="1170" height="1438" alt="Меню TrueStart: слева закреплённые и недавние программы, справа папки, браузер, параметры и другие места; поле поиска и кнопки выключения."></noscript></div>
 </div>
 
 <section class="window glass" id="features">

@@ -3,4 +3,4 @@
 Tests of what is not Rust. The program's own tests stand beside its code in `src/`.
 
 - `site.rs`: both language pages have the same structure, every link of the taskbar has its section, nothing is loaded
-  from other sites, and the first screen without the screenshot keeps its size limit. Run it with `cargo test --test site`; CI runs it too.
+  from other sites, the copy of the menu uses the texts of the program, and the first screen keeps its size limit. Run it with `cargo test --test site`; CI runs it too.

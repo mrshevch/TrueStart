@@ -2,6 +2,7 @@
 
 const EN: &str = include_str!("../site/index.html");
 const RU: &str = include_str!("../site/ru/index.html");
+const MENU: &str = include_str!("../site/menu.js");
 
 fn values<'a>(page: &'a str, attribute: &str) -> Vec<&'a str> {
     let start = format!(" {attribute}=\"");
@@ -31,7 +32,8 @@ fn pages_load_nothing_from_other_sites() {
         let files: Vec<_> = page.split('<').filter(loads).flat_map(|tag| values(tag, "href")).collect();
         assert!(files.len() > 2 && files.iter().all(|file| !file.contains("//")), "{files:?}");
     }
-    assert!(!include_str!("../site/style.css").contains("//"));
+    assert!(!include_str!("../site/style.css").contains("//") && !include_str!("../site/menu.css").contains("//"));
+    assert!(!MENU.contains("http"));
 }
 
 #[test]
@@ -44,14 +46,45 @@ fn taskbar_links_lead_to_a_section() {
 }
 
 #[test]
-fn first_screen_without_the_screenshot_stays_small() {
+fn menu_says_what_the_program_says() {
+    let strings = include_str!("../src/ui/strings.rs");
+    let pages = include_str!("../src/search/settings_pages.rs");
+    let block = |start: &str, end: &str| MENU.split_once(start).unwrap().1.split_once(end).unwrap().0.lines().map(str::trim).filter(|line| !line.is_empty());
+    let texts: Vec<_> = block("const T = {", "};").collect();
+    assert!(texts.len() > 30);
+    for line in texts {
+        let (name, pair) = line.strip_suffix("],").unwrap().split_once(": [").unwrap();
+        assert!(strings.contains(&format!("pub const {name}: Text = Text({pair});")), "{line}");
+    }
+    let settings: Vec<_> = block("const PAGES = [", "];").collect();
+    assert!(settings.len() > 10);
+    for line in settings {
+        let pair = line.strip_prefix('[').unwrap().strip_suffix("],").unwrap();
+        assert!(pages.contains(&format!("\", {pair}, &[")), "{line}");
+    }
+    for name in ["DOCUMENTS", "DOWNLOADS", "PICTURES", "VIDEOS", "MUSIC"] {
+        let pair = strings.split_once(&format!("pub const {name}: Text = Text(")).unwrap().1.split_once(')').unwrap().0;
+        assert!(MENU.contains(&format!(", {pair},")), "{pair}");
+    }
+}
+
+#[test]
+fn first_screen_stays_small() {
     let shared = [
         include_str!("../site/style.css"),
+        include_str!("../site/menu.css"),
         include_str!("../site/nav.js"),
+        MENU,
+        include_str!("../site/menu.svg"),
         include_str!("../site/icons.svg"),
         include_str!("../site/wallpaper.svg"),
         include_str!("../assets/logo-small.svg"),
+        include_str!("../assets/screenshots/avatar.svg"),
     ];
     let bytes = EN.len().max(RU.len()) + shared.map(str::len).iter().sum::<usize>();
-    assert!(bytes <= 30_200, "{bytes} bytes");
+    assert!(bytes <= 90_000, "{bytes} bytes");
+    // The picture stands in for the menu only where scripts are off.
+    for page in [EN, RU] {
+        assert!(page.contains("<div class=\"menu\"><noscript><img "));
+    }
 }

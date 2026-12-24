@@ -90,7 +90,7 @@ svg {
 .taskbar {
   position: fixed;
   inset: auto 0 0;
-  z-index: 1;
+  z-index: 2;
   display: flex;
   align-items: center;
   gap: .25rem;
@@ -140,17 +140,16 @@ svg {
   min-height: calc(100vh - var(--bar));
   padding: .75rem;
 }
-/* Cuts off the 50 px around the menu */
 .menu {
   order: -1; /* read aloud and on a phone the text is first */
-  position: relative;
   height: min(calc(100vh - var(--bar) - 1.5rem), 47.5rem);
   aspect-ratio: 1070 / 1338;
-  overflow: hidden;
-  border-radius: .5rem;
-  box-shadow: var(--shadow);
 }
-.menu img { position: absolute; top: -3.74%; left: -4.67%; width: 109.35%; max-width: none; }
+.below, .finger { display: none; }
+@media (pointer: coarse) {
+  .mouse { display: none; }
+  .finger { display: inline; }
+}
 .intro { align-self: center; max-width: 36rem; padding-right: 1.5rem; }
 .intro p { margin-top: 1rem; font-size: 1.125rem; }
 .intro .button { margin-top: .75rem; }
@@ -237,15 +236,17 @@ tbody th { width: 36%; color: var(--muted); font-weight: 400; }
   html { scroll-behavior: smooth; }
 }
 
-@media (max-width: 72rem) {
+@media (max-width: 76rem) {
   .taskbar .away { display: none; }
   .links { display: flex; }
 }
 
 @media (max-width: 64rem) {
   .start { grid-template-columns: 1fr; gap: 2rem; padding: 2rem 1rem 1.5rem; }
-  .menu { order: 0; width: 100%; max-width: 26rem; height: auto; margin: auto; }
+  .menu { order: 0; width: 100%; max-width: 33.4375rem; height: auto; margin: auto; }
   .intro { padding: 0; }
+  .beside { display: none; }
+  .below { display: inline; }
 }
 
 @media (max-width: 52rem) {
@@ -262,12 +263,23 @@ tbody th { width: 36%; color: var(--muted); font-weight: 400; }
 @media (max-width: 40rem) {
   :root { --bar: 3.5rem; }
   .taskbar { gap: 0; padding: 0 .25rem; }
+  .menu { height: calc(669 * min(.0625rem, (100vw - 2rem) / 286)); aspect-ratio: auto; }
   .taskbar a { flex: 1 0 auto; flex-direction: column; justify-content: center; gap: 2px; height: 3.25rem; padding: 0; font-size: .75rem; }
   .bar { grid-template-columns: 6.5rem 1fr 5.75rem; }
 }
 @media (max-width: 24rem) {
   .bar { grid-template-columns: 1fr auto; row-gap: 0; }
   .bar i { grid-row: 2; grid-column: 1 / -1; margin-bottom: .5rem; }
+}
+
+/* Without scripts a picture stands in for the menu; its file has 50 px more on each side */
+@media (scripting: none) {
+  .hint { display: none; }
+  .menu { aspect-ratio: 1070 / 1338; overflow: hidden; border-radius: .5rem; box-shadow: var(--shadow); }
+  .menu img { position: absolute; top: -3.74%; left: -4.67%; width: 109.35%; max-width: none; }
+}
+@media (scripting: none) and (max-width: 64rem) {
+  .menu { height: auto; max-width: 26rem; }
 }
 
 /* Very large text */
