@@ -2,7 +2,7 @@
 // Without this script the links and the pictures still work.
 const links = [...document.querySelectorAll('.taskbar a[href^="#"]')];
 const load = () => {
-  for (const picture of document.querySelectorAll("noscript")) picture.outerHTML = picture.textContent;
+  for (const picture of document.querySelectorAll("noscript:not(.menu *)")) picture.outerHTML = picture.textContent;
 };
 const mark = () => {
   const here = links.findLast((link) => document.querySelector(link.hash).getBoundingClientRect().top < innerHeight / 4);

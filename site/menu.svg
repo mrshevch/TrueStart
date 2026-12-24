@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg">
+<g id="i-dir"><path d="M2 6a2 2 0 0 1 2-2h5l2 2.5h9a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z" fill="currentColor"/><path d="M2 9h20v9a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z"/></g>
+<g id="i-page"><path d="M5 2h9l5 5v13a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2z" fill="#eef2f7"/><path d="M14 2l5 5h-5z" fill="#b9c4d2"/></g>
+<g id="i-photos"><rect x="2" y="2" width="20" height="20" rx="4.5" fill="#1f6fd6"/><circle cx="16" cy="8" r="2.2" fill="#ffe08a"/><path d="M2 18l6.5-7 5 5.2 2.5-2.4 6 6V18a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4z" fill="#9ad8ff"/></g>
+<g id="i-calc"><rect x="3.5" y="2" width="17" height="20" rx="3.5" fill="#3d4654"/><rect x="6.2" y="4.8" width="11.6" height="4.4" rx="1.2" fill="#7fe0d0"/><g fill="#dfe6ee"><circle cx="8" cy="13" r="1.4"/><circle cx="12" cy="13" r="1.4"/><circle cx="8" cy="17.6" r="1.4"/><circle cx="12" cy="17.6" r="1.4"/></g><rect x="14.7" y="11.6" width="2.8" height="7.4" rx="1.4" fill="#ff9d42"/></g>
+<g id="i-terminal"><rect x="2" y="3.5" width="20" height="17" rx="3" fill="#1b1f27"/><path d="M2 6.5a3 3 0 0 1 3-3h14a3 3 0 0 1 3 3v1H2z" fill="#4a5262"/><path d="M6 11l3 2.7-3 2.7M11.5 16.6H17" stroke="#fff" stroke-width="1.6"/></g>
+<g id="i-paint"><path d="M12 2.5c5.6 0 9.5 3.6 9.5 8.2 0 3-2.2 4.6-4.6 4.6h-1.7c-1.6 0-2.1 1.2-1.4 2.5.8 1.6 0 3.7-2.2 3.7-5 0-9.1-4.2-9.1-9.5s4.2-9.5 9.5-9.5z" fill="#f3d9b1"/><circle cx="7.5" cy="8.5" r="1.8" fill="#e5484d"/><circle cx="12.3" cy="6.3" r="1.8" fill="#f5b400"/><circle cx="17" cy="9" r="1.8" fill="#30a46c"/><circle cx="6.5" cy="13.5" r="1.8" fill="#3b82f6"/></g>
+<g id="i-snip"><path d="M4 9V4h5M15 4h5v5M4 15v5h5" stroke="#ff8a5c" stroke-width="2.2"/><g stroke="#7fc8ff" stroke-width="1.9"><circle cx="14" cy="19" r="2.2"/><circle cx="19" cy="14" r="2.2"/><path d="M8.5 8.5l8.8 4.2M8.5 8.5l4.2 8.8"/></g></g>
+<g id="i-media"><circle cx="12" cy="12" r="10" fill="#e2558f"/><circle cx="12" cy="12" r="7.6" fill="#2a1f33"/><path d="M10 8.2l6 3.8-6 3.8z" fill="#fff"/></g>
+<g id="i-edge"><circle cx="12" cy="12" r="10" fill="#1583c7"/><path d="M12 2a10 10 0 0 1 9.7 7.6c-2.5 2.6-6.5 3-9.7 1.8S5 9.4 2.3 14.4A10 10 0 0 1 12 2z" fill="#43d3b0"/><path d="M3 16.5c3.5 1.9 9 2.3 13.5-.3" stroke="#c9f1ff" stroke-width="1.5"/></g>
+<g id="i-store"><path d="M8 7V5.5a4 4 0 0 1 8 0V7" stroke="#7fc8ff" stroke-width="1.9"/><path d="M3 7h18l-1 12.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 19.5z" fill="#2f7de1"/><path d="M8.5 14.5l2.5 2.5 4.5-5" stroke="#fff" stroke-width="1.6"/></g>
+<g id="i-notepad"><rect x="4" y="3.5" width="16" height="18.5" rx="2.5" fill="#6cc3f2"/><path d="M4 18h16v1.5a2.5 2.5 0 0 1-2.5 2.5h-11A2.5 2.5 0 0 1 4 19.5z" fill="#e0803a"/><path d="M8 2v3M12 2v3M16 2v3" stroke="#1f5d86" stroke-width="1.6"/><path d="M7.5 9h9M7.5 12h9M7.5 15h6" stroke="#114a70" stroke-width="1.6"/></g>
+<g id="i-help"><rect x="2" y="4" width="14" height="10.5" rx="2" fill="#2b6fc9"/><rect x="8" y="8.5" width="14" height="10.5" rx="2" fill="#62d0ff"/><path d="M12.5 13.8l2 2 3.5-4" stroke="#0b3a63" stroke-width="1.7"/></g>
+<use id="i-folder" href="#i-dir" fill="#ffd163" color="#d9992b"/>
+<g id="i-explorer"><use href="#i-dir" fill="#ffd163" color="#d9992b"/><path d="M7 20v-3.5A1.5 1.5 0 0 1 8.5 15h7a1.5 1.5 0 0 1 1.5 1.5V20z" fill="#2f7de1"/></g>
+<g id="i-docs"><use href="#i-dir" fill="#8fb0cc" color="#5b7690"/><path d="M8 12.5h8M8 16h5" stroke="#fff" stroke-width="1.6"/></g>
+<g id="i-down"><use href="#i-dir" fill="#28b894" color="#0f7f68"/><path d="M12 11v6M9.3 14.6L12 17.2l2.7-2.6" stroke="#fff" stroke-width="1.6"/></g>
+<g id="i-pics"><use href="#i-dir" fill="#4aa3f0" color="#1a5fb4"/><path d="M6.5 17.5l3.7-4 2.6 2.7 1.6-1.5 3 2.8z" fill="#fff"/></g>
+<g id="i-video"><use href="#i-dir" fill="#a56be8" color="#6d37b5"/><path d="M10.2 11.6l5 2.9-5 2.9z" fill="#fff"/></g>
+<g id="i-music"><use href="#i-dir" fill="#f08a5d" color="#c04a3f"/><path d="M10.5 16.5v-5l4-.8v4.8" stroke="#fff" stroke-width="1.6"/><circle cx="9.3" cy="16.6" r="1.4" fill="#fff"/><circle cx="13.3" cy="15.7" r="1.4" fill="#fff"/></g>
+<g id="i-bin"><path d="M5 7h14l-1.3 13a2.2 2.2 0 0 1-2.2 2h-7a2.2 2.2 0 0 1-2.2-2z" fill="#dbe7f2"/><path d="M4 5.5h16" stroke="#9db4c9" stroke-width="2.2"/><path d="M9.5 3.5h5" stroke="#9db4c9" stroke-width="2"/><path d="M9.7 11v7M14.3 11v7" stroke="#3b82c4" stroke-width="1.7"/></g>
+<g id="i-settings"><path d="M12 2l2 3 3.5-.9.9 3.5 3 2-1.6 2.4L21.4 15l-3 1.7-.9 3.5-3.5-.9L12 22l-2-2.7-3.5.9-.9-3.5-3-1.7L4.2 12 2.6 9.6l3-2 .9-3.5L10 5z" fill="#8a97a8"/><circle cx="12" cy="12" r="4.6" fill="#1f6fd6"/><circle cx="12" cy="12" r="2" fill="#dbe7f2"/></g>
+<g id="i-run"><rect x="3" y="5" width="18" height="14" rx="2.5" fill="#35b4e8"/><rect x="6" y="9" width="12" height="6.5" rx="1.2" fill="#eefaff"/><path d="M8 12.2h5" stroke="#1777a5" stroke-width="1.7"/></g>
+<g id="i-gauge"><circle cx="12" cy="12" r="10" fill="#dfe6ee"/><path d="M6 15a7 7 0 1 1 12 0" stroke="#6b7a8c" stroke-width="1.7"/><path d="M12 13l4-5" stroke="#d33" stroke-width="2"/></g>
+<use id="i-perf" href="#i-gauge"/>
+<g id="i-clean"><path d="M4 20h16v-5a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4z" fill="#e9b44c"/><path d="M12 11V3" stroke="#a8763e" stroke-width="2.6"/><path d="M8 20v-4M12 20v-4M16 20v-4" stroke="#8f6420" stroke-width="1.4"/></g>
+<g id="i-clock"><circle cx="12" cy="12" r="10" fill="#dfe6ee"/><circle cx="12" cy="12" r="8" fill="#fff"/><path d="M12 7v5l3.5 2" stroke="#2f5f9e" stroke-width="1.9"/></g>
+<g id="i-log"><use href="#i-page"/><g stroke="#c2413b" stroke-width="1.7"><path d="M12 11v4.5M12 18.3v.1"/></g></g>
+<g id="i-info"><use href="#i-page"/><g stroke="#2f7de1" stroke-width="1.7"><path d="M12 14v4.5M12 11v.1"/></g></g>
+<g id="i-services"><circle cx="9" cy="10" r="6" fill="#8a97a8"/><circle cx="9" cy="10" r="2.3" fill="#2b313c"/><circle cx="17" cy="17" r="4.6" fill="#b9c4d2"/><circle cx="17" cy="17" r="1.7" fill="#2b313c"/></g>
+<g id="i-pc"><rect x="2" y="3.5" width="20" height="13" rx="2" fill="#4a5262"/><rect x="4" y="5.5" width="16" height="9" rx="1" fill="#62d0ff"/><path d="M8 20.5h8M12 17v3" stroke="#9aa7b8" stroke-width="2"/></g>
+<g id="i-file"><use href="#i-page"/><g stroke="#5b7690" stroke-width="1.7"><path d="M8.5 11h7M8.5 14.5h7M8.5 18h4"/></g></g>
+<g id="i-magnifier"><circle cx="10" cy="10" r="6.5" fill="#cfeaff" stroke="#3b82c4" stroke-width="2.2"/><path d="M15 15l6 6" stroke="#4a5262" stroke-width="3"/><path d="M10 7.2v5.6M7.2 10h5.6" stroke="#1f5d86" stroke-width="1.6"/></g>
+<g id="i-narrator"><rect x="2" y="3.5" width="20" height="13" rx="2" fill="#2b6fc9"/><path d="M7 8.5v3h2l3 2.5V6L9 8.5z" fill="#fff"/><path d="M14.5 8a3 3 0 0 1 0 4M16.5 6.3a5.6 5.6 0 0 1 0 7.4M8 20.5h8" stroke="#fff" stroke-width="1.6"/></g>
+<path id="i-lock" d="M5 9h10v8H5zM7 9V6.5a3 3 0 0 1 6 0V9M10 12.5v1"/>
+<path id="i-moon" d="M12.5 3a7 7 0 1 1-9 9.5A7.5 7.5 0 0 0 12.5 3z"/>
+<path id="i-power" d="M10 2.5v7M6 5a7 7 0 1 0 8 0"/>
+<path id="i-right" d="M7.5 4l6 6-6 6"/>
+<path id="i-open" d="M4 7l6 6 6-6"/>
+<path id="i-up" d="M4 13l6-6 6 6"/>
+<path id="i-restart" d="M16.5 10a6.5 6.5 0 1 1-2-4.7M15 2.5v3.3h-3.3"/>
+<path id="i-out" d="M8 3H4v14h4M8 10h9M13.5 6.5L17 10l-3.5 3.5"/>
+<path id="i-win" d="M3 5.5h10v10H3zM7 5.5V3h10v10h-4"/>
+<path id="i-loc" d="M2.5 16V4.5h5l1.5 2h6.5V9M2.5 16l2.5-7h13l-2.5 7z"/>
+<path id="i-admin" d="M10 2.5l6 2.2v4.6c0 3.8-2.5 6.6-6 8.2-3.5-1.6-6-4.4-6-8.2V4.7zM10 2.5v15M4 10h12"/>
+<path id="i-unpin" d="M7 3h6l-.7 5 2.7 3H5l2.7-3zM10 11v6M3 3l14 14"/>
+<path id="i-aup" d="M10 17V3.5M4.5 9L10 3.5 15.5 9"/>
+<path id="i-adown" d="M10 3v13.5M4.5 11l5.5 5.5 5.5-5.5"/>
+<path id="i-tick" d="M4 10.5l4 4 8-9"/>
+<path id="i-trash" d="M4 5.5h12M8 5.5V3h4v2.5M5.5 5.5l.8 11.5h7.4l.8-11.5M8.5 8.5v5.5M11.5 8.5v5.5"/>
+<path id="i-swap" d="M4 7h12l-3-3.5M16 13H4l3 3.5"/>
+<path id="i-screen" d="M2.5 4h15v10h-15zM7 17h6M10 14v3"/>
+<path id="i-cross" d="M4.5 4.5l11 11M15.5 4.5l-11 11"/>
+</svg>

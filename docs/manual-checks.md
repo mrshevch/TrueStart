@@ -282,6 +282,12 @@ Copy `assets/` into a copy of `site/` and serve that folder. Both languages.
 - SITE-3: The lowest row of pixels of the taskbar: every item can be clicked there, and the right one is lit after the jump.
 - SITE-4: Scroll a little: the pictures below appear and nothing moves. The same page printed, and with JavaScript blocked, shows them too.
 - SITE-5: With a contrast theme, with transparency off and with animations off in Windows: everything is readable, jumps do not glide.
+- SITE-6: The copy of the menu, in a wide window: rest on "All apps" and on a folder in it, go diagonally into the list, then straight down the rows. The list opens after 0.4 s without a gap or line at its row, stays on the diagonal and closes on the way down. A click on a folder opens its list at once. Turn the wheel with the pointer on a row: the row now under it is lit.
+- SITE-7: In the copy pin, unpin and move by right-click, drag a pinned program and a recent one, unpin all and drag one up, press Esc during a drag. Rows and drop zone behave as in the program; during a drag nothing else reacts.
+- SITE-8: In the copy type "pa", "зф", "display", `<b>`. Paint comes first for the first two, markup appears as text. Without a click in the field the first letter goes in once.
+- SITE-9: The fish in the taskbar, with both buttons: every line of the settings works, also while a notification is shown; Lock, Sleep and Power each say their own name, in both languages; after "Exit" Start offers the way back.
+- SITE-10: On a phone, or emulated at 390 and 320 px: a tap opens a folder, holding opens the context menu, a swipe scrolls, the field does not zoom the page, which is as wide as the window. In Russian the arrow of Power stands in its button, and beside the word in the open list.
+- SITE-11: With JavaScript blocked the picture fills the place of the menu, wide and on a phone.
 
 ## Blocking the system Start
 

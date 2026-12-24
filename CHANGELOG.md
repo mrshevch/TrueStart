@@ -7,6 +7,8 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 ### Added
 
 - "Simple menus" in the menu of the icon near the clock brings back opaque, dark menus with square corners. The choice is kept.
+- The website has a menu to try instead of a picture: a working copy in both languages, with its lists, pinning, dragging, search, Power
+  and settings. It starts nothing.
 
 ### Changed
 
