@@ -21,8 +21,8 @@ use crate::system::stage2;
 use crate::win::message;
 
 /// Resource ids in truestart.rc.
-const ICON: usize = 2;
-const ICON_AWAY: usize = 3;
+const ICON: usize = 1;
+const ICON_AWAY: usize = 2;
 
 thread_local! {
     /// Enter on the icon sends its message twice: the second one comes while the menu is open.

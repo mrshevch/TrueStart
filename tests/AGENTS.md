@@ -2,5 +2,5 @@
 
 Tests of what is not Rust. The program's own tests stand beside its code in `src/`.
 
-- `site.rs`: both language pages have the same structure, every link of the taskbar has its section, and nothing is loaded
-  from other sites. Run it with `cargo test --test site`; CI runs it too.
+- `site.rs`: both language pages have the same structure, every link of the taskbar has its section, nothing is loaded
+  from other sites, and the first screen without the screenshot keeps its size limit. Run it with `cargo test --test site`; CI runs it too.

@@ -42,3 +42,16 @@ fn taskbar_links_lead_to_a_section() {
         assert_eq!(targets, ids);
     }
 }
+
+#[test]
+fn first_screen_without_the_screenshot_stays_small() {
+    let shared = [
+        include_str!("../site/style.css"),
+        include_str!("../site/nav.js"),
+        include_str!("../site/icons.svg"),
+        include_str!("../site/wallpaper.svg"),
+        include_str!("../assets/logo-small.svg"),
+    ];
+    let bytes = EN.len().max(RU.len()) + shared.map(str::len).iter().sum::<usize>();
+    assert!(bytes <= 30_200, "{bytes} bytes");
+}
