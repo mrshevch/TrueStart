@@ -69,6 +69,13 @@ fn menu_says_what_the_program_says() {
 }
 
 #[test]
+fn copy_of_the_menu_brings_no_notifications() {
+    for text in [MENU, include_str!("../site/menu.css"), EN, RU] {
+        assert!(!text.contains("toast") && !text.contains("role=\"status\""));
+    }
+}
+
+#[test]
 fn ocean_moves_only_with_its_button() {
     let css = include_str!("../site/style.css").replace("\r\n", "\n");
     let start = "@media (forced-colors: none) and (min-width: 79.01rem) and (min-aspect-ratio: 5/4) {\n";

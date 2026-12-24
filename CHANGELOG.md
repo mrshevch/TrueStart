@@ -12,6 +12,8 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 
 ### Changed
 
+- The website says in fewer words why TrueStart exists: a Start menu made for a PC, not for a phone. The copy of the menu there no longer
+  brings up notifications.
 - TrueStart has a new icon: a goldfish on blue water, near the clock, on the program and its setup, and on the website. It is still grey
   while the Windows Start menu is in use.
 - The website shows an ocean behind the glass instead of the dark wallpaper: light from above, a school of goldfish and slowly rising

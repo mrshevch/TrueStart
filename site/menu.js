@@ -67,28 +67,28 @@ const PAGES = [
   ["Центр обновления Windows", "Windows Update"],
 ];
 
-// Names, the ending of "открыл", and whether it is a shortcut: only those have a file and an administrator.
+// Names, and whether it is a shortcut: only those have a file and an administrator.
 const APPS = {
-  photos: ["Фотографии", "Photos", "ись"],
+  photos: ["Фотографии", "Photos"],
   calc: ["Калькулятор", "Calculator"],
   terminal: ["Терминал", "Terminal"],
   paint: ["Paint", "Paint"],
-  snip: ["Ножницы", "Snipping Tool", "ись"],
+  snip: ["Ножницы", "Snipping Tool"],
   media: ["Медиаплеер", "Media Player"],
-  edge: ["Microsoft Edge", "Microsoft Edge", "ся", 1],
+  edge: ["Microsoft Edge", "Microsoft Edge", 1],
   store: ["Microsoft Store", "Microsoft Store"],
   notepad: ["Блокнот", "Notepad"],
-  help: ["Быстрая помощь", "Quick Assist", "ась"],
-  magnifier: ["Экранная лупа", "Magnifier", "ась", 1],
-  narrator: ["Экранный диктор", "Narrator", "ся", 1],
-  gauge: ["Монитор ресурсов", "Resource Monitor", "ся", 1],
-  clean: ["Очистка диска", "Disk Cleanup", "ась", 1],
-  clock: ["Планировщик заданий", "Task Scheduler", "ся", 1],
-  log: ["Просмотр событий", "Event Viewer", "ся", 1],
-  info: ["Сведения о системе", "System Information", "ись", 1],
-  perf: ["Системный монитор", "Performance Monitor", "ся", 1],
-  services: ["Службы", "Services", "ись", 1],
-  pc: ["Управление компьютером", "Computer Management", "ось", 1],
+  help: ["Быстрая помощь", "Quick Assist"],
+  magnifier: ["Экранная лупа", "Magnifier", 1],
+  narrator: ["Экранный диктор", "Narrator", 1],
+  gauge: ["Монитор ресурсов", "Resource Monitor", 1],
+  clean: ["Очистка диска", "Disk Cleanup", 1],
+  clock: ["Планировщик заданий", "Task Scheduler", 1],
+  log: ["Просмотр событий", "Event Viewer", 1],
+  info: ["Сведения о системе", "System Information", 1],
+  perf: ["Системный монитор", "Performance Monitor", 1],
+  services: ["Службы", "Services", 1],
+  pc: ["Управление компьютером", "Computer Management", 1],
 };
 const SHOWN = ["paint", "snip", "media", "edge", "store", "notepad", "help", "photos", "calc", "terminal"];
 const GROUPS = [
@@ -156,10 +156,10 @@ const box = document.querySelector(".menu"), fish = document.querySelector(".tra
 const live = make(`<div class="live"><div class="panel acrylic"><img src="${base}assets/screenshots/avatar.svg" alt=""><p>TrueStart</p>
 <div class="field"><input maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${T.SEARCH_PLACEHOLDER}" aria-label="${T.SEARCH_PLACEHOLDER}"
 role="combobox" aria-haspopup="tree" aria-expanded="true" aria-controls="rows"></div><div id="rows" role="tree" aria-label="TrueStart"></div></div></div>`);
-const layer = make("<div></div>"), toast = make('<div class="toast glass" role="status"></div>');
+const layer = make("<div></div>");
 const panel = live.firstChild, field = live.querySelector("input"), rowsBox = panel.lastChild;
 box.append(live);
-document.body.append(layer, toast);
+document.body.append(layer);
 fetch(base + "menu.svg").then((r) => r.text()).then((svg) => {
   const icons = make(svg);
   icons.style.display = "none";
@@ -185,38 +185,19 @@ const visible = () => {
 };
 const query = () => field.value.trim();
 
-/* What a choice does: a notification */
-
-const say = (en, rus, back) => {
-  toast.innerHTML = `<img src="${base}assets/logo-small.svg" alt=""><p>${esc(pick([rus, en]))}</p>${back ? `<button class="back">${T.TRAY_RETURN}</button>` : ""}<button aria-label="${pick(["Закрыть", "Close"])}">${line("cross", 12)}</button>`;
-};
-toast.addEventListener("click", (e) => {
-  const button = e.target.closest("button");
-  if (!button) return;
-  toast.textContent = "";
-  if (button.className) setAway("");
-});
-const would = (en, rus) => say(`On your PC, ${en} now.`, `На вашем ПК сейчас ${rus}.`);
 const name = (id) => pick(APPS[id]);
-const quoted = (s) => (/[а-яё]/i.test(s) ? `«${s}»` : s);
-const opens = (what, end = "ся") => would(`${what} would open`, `открыл${end} бы ${quoted(what)}`);
-const launch = (id) => opens(name(id), APPS[id][2]);
-const openDir = (d) => would(`the folder ${d.name} would open`, `открылась бы папка «${d.name}»`);
-/** What every line does that has nothing else to do. */
-const works = (text) => would(`“${text}” would work`, `сработало бы «${text}»`);
 
 /* The context menus: src/ui/menus.rs */
 
-const pin = (all, x, most) => {
+const pin = (all, x) => {
   if (all.includes(x)) return;
-  if (all.length === most) return say("There is no room for more pins in this copy.", "Больше закреплений в эту копию не помещается.");
   all.push(x);
   render();
 };
 /** `inList`: a list does not know what is pinned; "Pin" stands there also at a pinned program and does nothing. */
 const pinLines = (all, x, most, inList) => {
   const i = all.indexOf(x);
-  if (i < 0 || inList) return [{ glyph: "icons.svg#pin", text: T.PIN, act: () => pin(all, x, most) }];
+  if (i < 0 || inList) return [{ glyph: "icons.svg#pin", text: T.PIN, off: all.length === most, act: () => pin(all, x) }];
   const to = (at) => () => {
     all.splice(i, 1);
     if (at >= 0) all.splice(at, 0, x);
@@ -231,18 +212,18 @@ const pinLines = (all, x, most, inList) => {
 const newWindow = { glyph: "win", text: T.NEW_WINDOW };
 const appMenu = (id, inList) => [
   newWindow,
-  ...(APPS[id][3] ? [
+  ...(APPS[id][2] ? [
     { glyph: "loc", text: T.OPEN_LOCATION },
     { glyph: "admin", text: T.RUN_AS_ADMIN },
   ] : []),
   ...pinLines(pins, id, 11, inList),
 ];
-const dirMenu = (d, inList) => [{ glyph: "loc", text: T.OPEN, act: () => openDir(d) }, ...pinLines(folders, d, 6, inList)];
+const dirMenu = (d, inList) => [{ glyph: "loc", text: T.OPEN }, ...pinLines(folders, d, 6, inList)];
 
-const appItem = (id) => ({ icon: id, text: name(id), act: () => launch(id), menu: () => appMenu(id, true) });
+const appItem = (id) => ({ icon: id, text: name(id), menu: () => appMenu(id, true) });
 const dirItem = (d) => d.kids
-  ? { icon: "folder", text: d.name, sub: () => d.kids.map(dirItem), act: () => openDir(d), menu: () => dirMenu(d, true) }
-  : { icon: d.icon, text: d.name, act: () => opens(d.name) };
+  ? { icon: "folder", text: d.name, sub: () => d.kids.map(dirItem), menu: () => dirMenu(d, true) }
+  : { icon: d.icon, text: d.name };
 const allApps = () => [
   ...GROUPS.map(([text, ids]) => ({ icon: "folder", text: pick(text), sub: () => ids.map(appItem).sort(byName) })),
   ...SHOWN.map(appItem).sort(byName),
@@ -254,8 +235,8 @@ function layout() {
   const q = query(), rows = [];
   if (q) {
     const found = search(q).map((e) => e.id
-      ? { icon: e.id, text: e.text, act: () => launch(e.id), menu: () => appMenu(e.id) }
-      : { icon: "settings", text: e.text, tag: T.SETTING_TAG, act: () => opens(T.SETTINGS + ": " + e.text, "ись") });
+      ? { icon: e.id, text: e.text, menu: () => appMenu(e.id) }
+      : { icon: "settings", text: e.text, tag: T.SETTING_TAG });
     found.push({ icon: "explorer", text: pick([`Искать «${q}» в Проводнике`, `Search for “${q}” in File Explorer`]) });
     return found.map((r, i) => ({ ...r, cls: "wide", x: 12, y: 104 + 36 * i, w: W - 24, h: 36 }));
   }
@@ -263,7 +244,7 @@ function layout() {
   let y = pins.length ? FIRST : 104;
   const app = (id) => {
     if (y + ROW > all) return;
-    rows.push({ cls: "left", id, icon: id, size: 24, text: name(id), x: 12, y, w: left, h: ROW, act: () => launch(id), menu: () => appMenu(id) });
+    rows.push({ cls: "left", id, icon: id, size: 24, text: name(id), x: 12, y, w: left, h: ROW, menu: () => appMenu(id) });
     y += ROW;
   };
   pins.forEach(app);
@@ -271,25 +252,20 @@ function layout() {
   SHOWN.filter((id) => !pins.includes(id)).forEach(app);
   rows.push({ cls: "left face", text: T.ALL_PROGRAMS, sub: allApps, x: 12, y: all, w: left, h: ROW });
   y = 108;
-  const right = (icon, text, act, more) => {
-    const r = { cls: "right", icon, text, act, x: rx + 4, y, w: rw - 8, h: 32, ...more };
+  const right = (icon, text, more) => {
+    const r = { cls: "right", icon, text, x: rx + 4, y, w: rw - 8, h: 32, ...more };
     rows.push(r);
     y += r.h;
   };
-  const tool = (id, text, second) => right(id, text, () => launch(id), { menu: () => [newWindow], ...(second && { cls: "right two", second: name(id), size: 24, h: 44 }) });
-  const bin = () => opens(T.RECYCLE_BIN, "ась");
-  for (const d of folders) right(d.icon, d.name, () => openDir(d), { sub: () => d.kids.map(dirItem), menu: () => dirMenu(d) });
-  right("explorer", T.EXPLORER, () => opens(T.EXPLORER));
-  right("bin", T.RECYCLE_BIN, bin, { menu: () => [{ glyph: "loc", text: T.OPEN, act: bin }, {
-    glyph: "trash", text: T.EMPTY_BIN, off: emptied, act() {
-      emptied = true;
-      works(T.EMPTY_BIN);
-    } }] });
+  const tool = (id, text, second) => right(id, text, { menu: () => [newWindow], ...(second && { cls: "right two", second: name(id), size: 24, h: 44 }) });
+  for (const d of folders) right(d.icon, d.name, { sub: () => d.kids.map(dirItem), menu: () => dirMenu(d) });
+  right("explorer", T.EXPLORER);
+  right("bin", T.RECYCLE_BIN, { menu: () => [{ glyph: "loc", text: T.OPEN }, { glyph: "trash", text: T.EMPTY_BIN, off: emptied, act: () => { emptied = true; } }] });
   y += 9;
   tool("edge", T.BROWSER, true);
   tool("notepad", T.EDITOR, true);
   y += 9;
-  right("settings", T.SETTINGS, () => opens(T.SETTINGS, "ись"));
+  right("settings", T.SETTINGS);
   tool("terminal", T.TERMINAL);
   tool("snip", T.SCREENSHOT);
   right("run", T.RUN);
@@ -472,7 +448,7 @@ function powerList(keys) {
     { glyph: "restart", text: T.RESTART, cls: "green" },
     { glyph: "out", text: T.SIGN_OUT, cls: "amber" },
     // The second click of a double-click lands here and must not close the list.
-    { glyph: "power", text: T.POWER, label: T.CLOSE_LIST, cls: "base", end: "up", stays: () => Date.now() - opened < 500, act() {} },
+    { glyph: "power", text: T.POWER, label: T.CLOSE_LIST, cls: "base", end: "up", stays: () => Date.now() - opened < 500 },
   ], button, (w, h) => ({ x: r.right - Math.max(w, r.width), y: r.bottom - h, width: Math.max(w, r.width) }), { cls: "small powers", keys });
 }
 
@@ -507,10 +483,9 @@ fish.addEventListener("contextmenu", settings);
 
 start.addEventListener("click", (e) => {
   if (e.ctrlKey || e.metaKey || e.shiftKey || e.altKey) return;
-  if (away) return say("On your PC, the Windows Start menu would open now.", "На вашем ПК сейчас открылся бы стандартный Пуск.", true);
   e.preventDefault();
   if (visible()) return setOpen(false);
-  if (!open) setOpen(true);
+  if (!open) setAway("");
   if (!touch) focus(field);
   // In one column the text stands above the menu and fills the first screen.
   if (rect(box).top - rect(box.parentNode).top > innerHeight / 3) box.scrollIntoView({ block: "end" });
@@ -662,12 +637,10 @@ function choose(el, keys) {
   if (it.sub) {
     if (levels[n + 1]?.from !== el) cascade(el, keys);
     else if (touch) close(n + 1);
-    // There is no File Explorer here: a click says what would open, and shows what is in the folder.
-    if (!touch && !keys) it.act?.();
     return;
   }
   close(1);
-  it.act ? it.act(keys) : works(it.text);
+  it.act?.(keys);
 }
 for (const part of [panel, layer]) {
   part.addEventListener("mousedown", (e) => {

@@ -6,13 +6,15 @@ The public page in the style of Windows 11: `index.html` in English, `ru/index.h
 |---|---|
 | `style.css` | The whole look. One dark look only, whatever the system is set to |
 | `nav.js` | Marks the section on the screen in the taskbar and loads the pictures below on scrolling, and starts and stops the ocean. Without it the page still works |
-| `menu.js`, `menu.css` | The working copy of the menu on the first screen. It starts nothing: a notification says what would open |
+| `menu.js`, `menu.css` | The working copy of the menu on the first screen. It starts nothing, and says nothing about it: a click only closes the open lists |
 | `menu.svg` | Drawings of the copy. Our own: Microsoft's icons may not be used on a site |
 | `icons.svg` | The icons of the page, used as `icons.svg#name`. The copy takes a few of them |
 | `wallpaper.svg` | The still ocean behind the glass, 1920 x 1000 |
 | `fish.svg` | What moves in front of it: bubbles, the big fish and the school on one sheet. `style.css` cuts out three layers |
 
 - Change both languages together, and keep the facts the same as in the READMEs.
+- The texts tell one story: after Windows 7 Start was built like a phone's screen, TrueStart is a menu made for a PC. Short, about what
+  people get; figures only that they feel. What speaks against us (no signature, memory that is not freed by itself) stays on the page.
 - `assets/` is copied in only when the site is published. Opened from the disk, the page shows no pictures.
 - Sizes are in `rem`, not `px` (lines of 1 or 2 px excepted): on 1080p, 2K and 4K the font size of `html` grows with the window and
   everything with it. A size in `px` would stay small there.

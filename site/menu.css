@@ -110,14 +110,6 @@
 .off img { filter: grayscale(1); }
 .taskbar .gone { visibility: hidden; }
 .clock { flex: none; width: 4.4rem; margin: 0 .5rem 0 0; font-size: .75rem; line-height: 1.25; text-align: right; }
-.toast { position: fixed; right: .75rem; bottom: calc(var(--bar) + .75rem); display: flex; align-items: center; gap: .75rem; max-width: min(26rem, 100vw - 1.5rem); padding: .75rem; }
-.toast:empty { display: none; }
-.toast p { overflow-wrap: anywhere; }
-.toast img { width: 1.5rem; }
-.toast button { min-width: 2rem; min-height: 2rem; border: 1px solid transparent; border-radius: .25rem; background: none; color: inherit; font: inherit; }
-.toast .back { padding: 0 .75rem; background: var(--hot); }
-.toast button:hover { background: var(--hot); }
-.toast svg { width: .75rem; height: .75rem; }
 @media (max-width: 40rem) { .tray, .clock { display: none; } }
 
 @media (prefers-reduced-transparency: reduce) {
@@ -129,7 +121,7 @@
 @media (forced-colors: active) {
   .acrylic, .item, .list .rule, .row.held::before { background: Canvas !important; backdrop-filter: none; }
   .row::before { border-color: Canvas; }
-  .face::before, .field, .block, .toast button { border-color: ButtonBorder; }
+  .face::before, .field, .block { border-color: ButtonBorder; }
   .row.hot, .row.open, .item.hot, .item.open { forced-color-adjust: none; color: HighlightText; }
   .row.hot::before, .row.open::before, .item.hot, .item.open { background: Highlight !important; }
   .row.hot :is(small, i), .row.open small { color: HighlightText; }
@@ -137,7 +129,7 @@
   .panel { outline: 1px solid; }
 }
 @media print {
-  .list, .toast { display: none; }
+  .list { display: none; }
   .live { zoom: .56; }
   .acrylic { background-color: #23262d; backdrop-filter: none; print-color-adjust: exact; }
 }
