@@ -268,9 +268,10 @@ Build: `cargo build --release`, then `ISCC.exe installer\truestart.iss`. Run the
 - Switched, with Task Manager opened from Ctrl+Alt+Del in front: Win and a click on Start open the system Start.
 - Switched, end `truestart.exe`: the grey icon is back within a minute, and the return blocks Start again if it was blocked.
 - End Explorer and start it again, in both states: one icon within 5 s, with the right colour and menu.
-- "Выход" or switched, then run Setup again: no error, green icon, Win opens TrueStart.
+- "Выход" or switched, then run Setup again: no error, the icon in colour, Win opens TrueStart.
 - Two people signed in, Start was blocked, one returns: no UAC, and the other one's system Start still opens.
-- The icon at 100%, 150% and 200% scaling is sharp.
+- ICON-1: The icon at 100%, 150% and 200% scaling is sharp: a goldfish on a blue tile, on a grey one while switched. Its corners are transparent on a dark and on a light taskbar.
+- ICON-2: `truestart.exe`, `truestart-helper.exe`, `TrueStart-Setup.exe` in Explorer and TrueStart in Settings > Installed apps show the same goldfish at every icon size.
 
 ## Site
 

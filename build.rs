@@ -10,7 +10,7 @@ fn main() {
     println!("cargo:rustc-link-arg-bins=/MANIFESTUAC:NO");
 
     println!("cargo:rerun-if-changed=truestart.rc");
-    for icon in ["truestart", "tray", "tray-away"] {
+    for icon in ["truestart", "tray-away"] {
         println!("cargo:rerun-if-changed=assets/{icon}.ico");
     }
     let res = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("truestart.res");

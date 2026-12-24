@@ -13,8 +13,8 @@ The public page in the style of Windows 11: `index.html` in English, `ru/index.h
 - `assets/` is copied in only when the site is published. Opened from the disk, the page shows no pictures.
 - Sizes are in `rem`, not `px` (lines of 1 or 2 px excepted): on 1080p, 2K and 4K the font size of `html` grows with the window and
   everything with it. A size in `px` would stay small there.
-- The first screen loads one picture, up to 300 KB, and everything else together stays under 30,000 bytes. The Russian page is
-  a few bytes below that.
+- The first screen loads one picture, up to 300 KB, and everything else together stays within 30,200 bytes. The Russian page is
+  a few bytes below that (`cargo test --test site`).
 - The pictures below stand in `<noscript>`, and `nav.js` takes them out. The `aspect-ratio` around each is the size of its file:
   after a retake change it, or the page jumps.
 - Glass needs a solid colour where the browser or the user has no transparency, and a border for contrast themes. Both are there.
