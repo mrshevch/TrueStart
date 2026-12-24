@@ -16,6 +16,7 @@ The public page in the style of Windows 11: `index.html` in English, `ru/index.h
 - Change both languages together, and keep the facts the same as in the READMEs.
 - The texts tell one story: after Windows 7 Start was built like a phone's screen, TrueStart is a menu made for a PC. Short, about what
   people get; figures only that they feel. What speaks against us (no signature, memory that is not freed by itself) stays on the page.
+- A line in `menu.svg` without a `stroke-width` is 1.6 wide: `menu.css` says so, to save bytes.
 - `assets/` is copied in only when the site is published. Opened from the disk, the page shows no pictures.
 - Sizes are in `rem`, not `px` (lines of 1 or 2 px excepted): on 1080p, 2K and 4K the font size of `html` grows with the window and
   everything with it. A size in `px` would stay small there.

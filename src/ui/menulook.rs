@@ -20,7 +20,7 @@ use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_CHECKE
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
-use windows::core::{Interface, PWSTR, Result, w};
+use windows::core::{Interface, PCWSTR, PWSTR, Result, w};
 
 use super::icons::{self, Key};
 use super::panel::{CORNER, DIM, EDGE, LIT, SMALL, TEXT, WASH, dwm_set};
@@ -31,6 +31,10 @@ use super::strings as s;
 #[derive(Default)]
 pub struct Item {
     pub label: String,
+    /// Dimmed at the right end: the folder of a recent file.
+    pub note: String,
+    /// A line of text alone in its list, with no room for an icon or an arrow.
+    pub bare: bool,
     pub icon: Option<Key>,
     /// In a small menu: its line icon, or "" for text alone. The rows are as high as those of Power.
     pub glyph: Option<&'static str>,
@@ -70,6 +74,10 @@ const BUTTON: (f32, f32) = (0.22, 0.30);
 /// The rows of a list, as high as the folders in the panel. Those of small menus have 36 px, like Power.
 const ROW: f32 = 32.0;
 
+/// The space before a note, and the most a note takes.
+const NOTE_GAP: f32 = 24.0;
+const NOTE: f32 = 160.0;
+
 struct Row {
     item: Item,
     /// Its menu and place there, and the submenu it opens.
@@ -77,6 +85,9 @@ struct Row {
     pos: u32,
     popup: Option<HMENU>,
     text: IDWriteTextLayout,
+    /// The note and the room it takes, with the space before it.
+    note: Option<(IDWriteTextLayout, f32)>,
+    /// Of the text and the note.
     width: f32,
 }
 
@@ -206,6 +217,7 @@ impl Drop for Canvas {
 struct Look {
     dw: IDWriteFactory,
     font: IDWriteTextFormat,
+    small: IDWriteTextFormat,
     d2d: ID2D1Factory,
     wic: IWICImagingFactory,
     canvas: Option<Canvas>,
@@ -353,10 +365,13 @@ fn cut(texts: &[f32], per_col: i32, max: f32, scale: f32, work_w: f32) -> f32 {
 }
 
 fn font(dw: &IDWriteFactory, text_scale: f32) -> Result<IDWriteTextFormat> {
-    let (family, px) = if simple() { (SMALL, 12.0) } else { (TEXT, 14.0) };
+    if simple() { format(dw, SMALL, 12.0 * text_scale) } else { format(dw, TEXT, 14.0 * text_scale) }
+}
+
+fn format(dw: &IDWriteFactory, family: PCWSTR, px: f32) -> Result<IDWriteTextFormat> {
     // SAFETY: creation calls.
     unsafe {
-        let font = dw.CreateTextFormat(family, None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px * text_scale, w!(""))?;
+        let font = dw.CreateTextFormat(family, None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px, w!(""))?;
         font.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
         font.SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP)?;
         let trim = DWRITE_TRIMMING { granularity: DWRITE_TRIMMING_GRANULARITY_CHARACTER, ..Default::default() };
@@ -395,7 +410,7 @@ pub fn fit<'a>(labels: impl Iterator<Item = &'a str>) {
         if l.text_scale <= l.scale || !l.rows.is_empty() {
             return None;
         }
-        let widths: Vec<f32> = labels.filter_map(|s| Some(l.layout(s)?.1)).collect();
+        let widths: Vec<f32> = labels.filter_map(|s| Some(l.layout(s, &l.font)?.1)).collect();
         let t = fitting(&widths, l.text_scale, l.scale, l.work);
         if t < l.text_scale {
             l.font = font(&l.dw, t).ok()?;
@@ -417,7 +432,7 @@ fn power_scale(widest: f32, room: f32, text_scale: f32, scale: f32) -> f32 {
 pub fn on_button(b: D2D_RECT_F, items: &[Item]) {
     with(|l| {
         let actions = items.iter().filter(|i| matches!(i.power, Some(PowerRow::Action(..))));
-        let widest = actions.filter_map(|i| Some(l.layout(&i.label)?.1)).fold(1.0, f32::max);
+        let widest = actions.filter_map(|i| Some(l.layout(&i.label, &l.font)?.1)).fold(1.0, f32::max);
         let around = (POWER_TEXT + POWER_END) * l.scale;
         let t = power_scale(widest, b.right.round() - b.left.round() - around, l.text_scale, l.scale);
         // The simple look has 12 px already.
@@ -673,11 +688,11 @@ impl Look {
         Some(())
     }
 
-    fn layout(&self, s: &str) -> Option<(IDWriteTextLayout, f32)> {
+    fn layout(&self, s: &str, font: &IDWriteTextFormat) -> Option<(IDWriteTextLayout, f32)> {
         let mut m = DWRITE_TEXT_METRICS::default();
         // SAFETY: a creation call and a valid out pointer.
         unsafe {
-            let text = self.dw.CreateTextLayout(&s.encode_utf16().collect::<Vec<_>>(), &self.font, 1.0e4, 100.0).ok()?;
+            let text = self.dw.CreateTextLayout(&s.encode_utf16().collect::<Vec<_>>(), font, 1.0e4, 100.0).ok()?;
             text.GetMetrics(&mut m).ok()?;
             Some((text, m.width))
         }
@@ -701,6 +716,7 @@ impl Look {
             let colours = colours();
             let mut look = Look {
                 font: font(&dw, text_scale)?,
+                small: format(&dw, SMALL, 12.0 * text_scale)?,
                 icon: glyphs(&dw, 16.0 * scale)?,
                 mark: glyphs(&dw, 10.0 * text_scale)?,
                 dw,
@@ -733,9 +749,12 @@ impl Look {
             let left = POWER_TEXT * self.scale;
             return (left, left);
         }
+        if it.bare {
+            return (12.0 * self.scale, 24.0 * self.scale);
+        }
         let left = if it.glyph == Some("") { 12.0 } else { 12.0 + 16.0 + 12.0 } * self.scale;
         // The arrows and marks on the right grow with the text.
-        (left, left + 12.0 * self.scale + 16.0 * self.text_scale)
+        (left, left + 12.0 * self.scale + if it.note.is_empty() { 16.0 * self.text_scale } else { 0.0 })
     }
 
     fn draw(&mut self, dis: &DRAWITEMSTRUCT) -> Result<()> {
@@ -819,10 +838,16 @@ impl Look {
                         }
                     }
                 }
-                row.text.SetMaxWidth((fw - around).max(1.0))?;
+                let note = row.note.as_ref().map_or(0.0, |n| n.1);
+                row.text.SetMaxWidth((fw - around - note).max(1.0))?;
                 row.text.SetMaxHeight(fh)?;
                 if !matches!(it.power, Some(PowerRow::Button)) {
                     t.DrawTextLayout(Vector2 { x: left, y: 0.0 }, &row.text, brush(colour), D2D1_DRAW_TEXT_OPTIONS_CLIP);
+                }
+                if let Some((text, room)) = &row.note {
+                    let dim = grey(1.0, DIM);
+                    text.SetMaxHeight(fh)?;
+                    t.DrawTextLayout(Vector2 { x: fw - 12.0 * sc - room + NOTE_GAP * sc, y: 0.0 }, text, brush(if hot || c.contrast { colour } else { &dim }), D2D1_DRAW_TEXT_OPTIONS_CLIP);
                 }
                 let glyph = |s: &str, f: &IDWriteTextFormat, left: f32| {
                     let at = D2D_RECT_F { left, top: 0.0, right: fw, bottom: fh };
@@ -1021,8 +1046,9 @@ fn part(h: HWND) {
 
 /// Appends an item; a full column starts a new one. The label is kept as the item's string too, for screen readers.
 pub fn add(menu: HMENU, id: usize, sub: Option<HMENU>, item: Item) -> bool {
+    let string = if item.note.is_empty() { item.label.clone() } else { format!("{}, {}", item.label, item.note) };
     // Menu text: `&` would otherwise underline the next letter.
-    let mut label: Vec<u16> = item.label.replace('&', "&&").encode_utf16().chain(Some(0)).collect();
+    let mut label: Vec<u16> = string.replace('&', "&&").encode_utf16().chain(Some(0)).collect();
     let mut kind = MFT_OWNERDRAW;
     if item.separator {
         kind |= MFT_SEPARATOR;
@@ -1032,8 +1058,14 @@ pub fn add(menu: HMENU, id: usize, sub: Option<HMENU>, item: Item) -> bool {
     unsafe {
         let n = GetMenuItemCount(Some(menu));
         let Some((index, bg, per_col)) = with(|l| {
-            let (text, width) = l.layout(&item.label)?;
-            l.rows.push(Row { item, menu, pos: n as u32, popup: sub, text, width });
+            let (text, width) = l.layout(&item.label, &l.font)?;
+            let note = l.layout(&item.note, &l.small).filter(|_| !item.note.is_empty()).map(|(note, w)| {
+                let w = w.min(NOTE * l.text_scale).ceil();
+                let _ = note.SetMaxWidth(w);
+                (note, w + NOTE_GAP * l.scale)
+            });
+            let width = width + note.as_ref().map_or(0.0, |n| n.1);
+            l.rows.push(Row { item, menu, pos: n as u32, popup: sub, text, note, width });
             Some((l.rows.len(), l.bg, l.per_col))
         }) else {
             return false;
@@ -1057,6 +1089,11 @@ pub fn add(menu: HMENU, id: usize, sub: Option<HMENU>, item: Item) -> bool {
         };
         InsertMenuItemW(menu, n as u32, true, &mii).is_ok()
     }
+}
+
+/// How many items the first column of a menu takes.
+pub fn column() -> usize {
+    with(|l| Some(l.per_col as usize)).unwrap_or_default()
 }
 
 pub fn measure(mis: &mut MEASUREITEMSTRUCT) -> Option<LRESULT> {

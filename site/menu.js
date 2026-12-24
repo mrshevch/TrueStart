@@ -1,5 +1,5 @@
 // A working copy of the menu, with the sizes, delays and rules of src/ui. It starts nothing.
-const lang = document.documentElement.lang, ru = lang === "ru";
+const page = document.documentElement, { lang } = page, ru = lang === "ru";
 const pick = (texts) => texts[ru ? 0 : 1];
 
 // Letter for letter as in src/ui/strings.rs: tests/site.rs compares them.
@@ -29,6 +29,8 @@ const T = {
   TRAY_SIMPLE: ["Простые меню", "Simple menus"],
   TRAY_EXIT: ["Выход", "Exit"],
   TRAY_AWAY: ["TrueStart: работает стандартный Пуск", "TrueStart: the Windows Start menu is active"],
+  RECENT_FILES: ["Недавние файлы", "Recent files"],
+  NO_RECENT_FILES: ["Здесь появятся новые и изменённые файлы", "New and changed files will appear here"],
   OPEN: ["Открыть", "Open"],
   OPEN_LOCATION: ["Расположение файла", "Open file location"],
   NEW_WINDOW: ["Открыть новое окно", "Open new window"],
@@ -90,6 +92,7 @@ const APPS = {
   services: ["Службы", "Services", 1],
   pc: ["Управление компьютером", "Computer Management", 1],
 };
+const name = (id) => pick(APPS[id]);
 const SHOWN = ["paint", "snip", "media", "edge", "store", "notepad", "help", "photos", "calc", "terminal"];
 const GROUPS = [
   [["Специальные возможности", "Accessibility"], ["magnifier", "narrator"]],
@@ -97,7 +100,10 @@ const GROUPS = [
 ];
 
 // Made-up folders; their files show the icon of their program.
-const dir = (icon, a, b, ...kids) => ({ icon, name: pick([a, b]), kids: kids.length && kids });
+const dir = (icon, a, b, ...kids) => {
+  const d = { icon, text: pick([a, b]) };
+  return kids.length ? Object.assign(d, { sub: () => kids, menu: () => dirMenu(d, true) }) : d;
+};
 let folders = [
   dir("docs", "Документы", "Documents",
     dir("folder", "Рецепты", "Recipes", dir("file", "Борщ.docx", "Apple pie.docx"), dir("file", "Сырники.docx", "Pancakes.docx")),
@@ -128,7 +134,7 @@ const tier = (name, q) => {
   return name.includes(q) ? 4 : 9;
 };
 const index = [
-  ...Object.keys(APPS).map((id) => ({ id, text: pick(APPS[id]), names: [pick(APPS[id])] })),
+  ...Object.keys(APPS).map((id) => ({ id, text: name(id), names: [name(id)] })),
   // A page of the settings is found by either name.
   ...PAGES.map((page) => ({ text: pick(page), names: page })),
 ];
@@ -144,7 +150,7 @@ const place = (e) => (SHOWN.indexOf(e.id) + 99) % 99;
 
 /* The page */
 
-const base = new URL(".", import.meta.url).href, page = document.documentElement;
+const base = new URL(".", import.meta.url).href;
 const make = (html) => Object.assign(document.createElement("template"), { innerHTML: html }).content.firstElementChild;
 const esc = (s) => s.replace(/[&<>"]/g, (c) => `&#${c.charCodeAt()};`);
 const icon = (name, size, grid = 24) => `<svg style="--s:${size}" viewBox="0 0 ${grid} ${grid}" aria-hidden="true"><use href="${name.includes("#") ? base + name : "#i-" + name}"/></svg>`;
@@ -152,11 +158,11 @@ const line = (name, size = 16) => icon(name, size, 20).replace("<svg", `<svg cla
 const rect = (el) => el.getBoundingClientRect();
 const focus = (el) => el.focus({ preventScroll: true });
 
-const box = document.querySelector(".menu"), fish = document.querySelector(".tray"), bar = document.querySelector(".taskbar"), start = bar.querySelector("a");
+const [box, fish, bar, clock] = [".menu", ".tray", ".taskbar", ".clock"].map((s) => document.querySelector(s)), start = bar.querySelector("a");
 const live = make(`<div class="live"><div class="panel acrylic"><img src="${base}assets/screenshots/avatar.svg" alt=""><p>TrueStart</p>
 <div class="field"><input maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${T.SEARCH_PLACEHOLDER}" aria-label="${T.SEARCH_PLACEHOLDER}"
 role="combobox" aria-haspopup="tree" aria-expanded="true" aria-controls="rows"></div><div id="rows" role="tree" aria-label="TrueStart"></div></div></div>`);
-const layer = make("<div></div>");
+const layer = make("<div></div>"), looks = live.classList;
 const panel = live.firstChild, field = live.querySelector("input"), rowsBox = panel.lastChild;
 box.append(live);
 document.body.append(layer);
@@ -183,21 +189,19 @@ const visible = () => {
   const r = rect(live);
   return open && Math.min(r.bottom, bottomEdge()) - Math.max(r.top, 0) >= Math.min(r.height, bottomEdge()) * 0.9;
 };
+const clamp = (v, low, high) => Math.max(low, Math.min(v, high));
 const query = () => field.value.trim();
-
-const name = (id) => pick(APPS[id]);
 
 /* The context menus: src/ui/menus.rs */
 
-const pin = (all, x) => {
-  if (all.includes(x)) return;
-  all.push(x);
-  render();
-};
 /** `inList`: a list does not know what is pinned; "Pin" stands there also at a pinned program and does nothing. */
 const pinLines = (all, x, most, inList) => {
   const i = all.indexOf(x);
-  if (i < 0 || inList) return [{ glyph: "icons.svg#pin", text: T.PIN, off: all.length === most, act: () => pin(all, x) }];
+  if (i < 0 || inList) return [{ glyph: "icons.svg#pin", text: T.PIN, off: all.length === most, act: () => {
+    if (i >= 0) return;
+    all.push(x);
+    render();
+  } }];
   const to = (at) => () => {
     all.splice(i, 1);
     if (at >= 0) all.splice(at, 0, x);
@@ -209,7 +213,7 @@ const pinLines = (all, x, most, inList) => {
     { glyph: "adown", text: T.MOVE_DOWN, off: i === all.length - 1, act: to(i + 1) },
   ];
 };
-const newWindow = { glyph: "win", text: T.NEW_WINDOW };
+const newWindow = { glyph: "win", text: T.NEW_WINDOW }, openIt = { glyph: "loc", text: T.OPEN };
 const appMenu = (id, inList) => [
   newWindow,
   ...(APPS[id][2] ? [
@@ -218,12 +222,16 @@ const appMenu = (id, inList) => [
   ] : []),
   ...pinLines(pins, id, 11, inList),
 ];
-const dirMenu = (d, inList) => [{ glyph: "loc", text: T.OPEN }, ...pinLines(folders, d, 6, inList)];
+const dirMenu = (d, inList) => [openIt, ...pinLines(folders, d, 5, inList)];
 
 const appItem = (id) => ({ icon: id, text: name(id), menu: () => appMenu(id, true) });
-const dirItem = (d) => d.kids
-  ? { icon: "folder", text: d.name, sub: () => d.kids.map(dirItem), menu: () => dirMenu(d, true) }
-  : { icon: d.icon, text: d.name };
+/** The files of the pinned folders and of the folders in them; by their place there, so that no folder stands together. */
+const newest = () => {
+  const files = new Map();
+  const read = (d) => d.sub().forEach((f, at) => (f.sub ? read(f) : files.set(f, { ...f, at, tag: d.text, label: f.text + ", " + d.text })));
+  folders.forEach(read);
+  return files.size ? [...files.values()].sort((a, b) => a.at - b.at) : [{ text: T.NO_RECENT_FILES, off: true, cls: "none" }];
+};
 const allApps = () => [
   ...GROUPS.map(([text, ids]) => ({ icon: "folder", text: pick(text), sub: () => ids.map(appItem).sort(byName) })),
   ...SHOWN.map(appItem).sort(byName),
@@ -258,9 +266,10 @@ function layout() {
     y += r.h;
   };
   const tool = (id, text, second) => right(id, text, { menu: () => [newWindow], ...(second && { cls: "right two", second: name(id), size: 24, h: 44 }) });
-  for (const d of folders) right(d.icon, d.name, { sub: () => d.kids.map(dirItem), menu: () => dirMenu(d) });
+  right("recent", T.RECENT_FILES, { sub: newest });
+  for (const d of folders) right(d.icon, d.text, { sub: d.sub, menu: () => dirMenu(d) });
   right("explorer", T.EXPLORER);
-  right("bin", T.RECYCLE_BIN, { menu: () => [{ glyph: "loc", text: T.OPEN }, { glyph: "trash", text: T.EMPTY_BIN, off: emptied, act: () => { emptied = true; } }] });
+  right("bin", T.RECYCLE_BIN, { menu: () => [openIt, { glyph: "trash", text: T.EMPTY_BIN, off: emptied, act: () => { emptied = true; } }] });
   y += 9;
   tool("edge", T.BROWSER, true);
   tool("notepad", T.EDITOR, true);
@@ -304,7 +313,7 @@ function render() {
     if (drag?.at === 0 && drag.recent && pins.length === 1) html += part("zone" + (drag.keep ? " ready" : ""), 13, FIRST + 1, rows[0].w - 2, ROW - 2, T.PIN_ZONE);
   }
   rows.forEach((r, i) => {
-    const held = drag?.top != null && r.id === drag.id;
+    const held = drag?.top && r.id === drag.id;
     html += part(`row ${r.cls}${held ? " held" : ""}`, r.x, held ? drag.top : r.y, r.w, r.h, inner(r), `id="row${i}" ` + names(r, i, "treeitem"));
   });
   rowsBox.innerHTML = html;
@@ -332,14 +341,14 @@ function resize() {
   close(1);
   u = r.height / H;
   W = Math.min(535, r.width / u);
-  live.classList.toggle("narrow", W < 534);
+  looks.toggle("narrow", W < 534);
   live.style.cssText = `--u:${u}px;left:${snap(x) - x}px;top:${snap(y) - y}px;width:${snap(W * u)}px;height:${snap(H * u)}px`;
   render();
 }
 function setOpen(on) {
   open = on;
   close(1);
-  live.classList.toggle("closed", !on);
+  looks.toggle("closed", !on);
   field.value = "";
   render();
 }
@@ -361,7 +370,7 @@ function close(n) {
 }
 
 /** Opens a level of `items` from the row or button `from`; `where` finds its place for its size. */
-function show(items, from, where, { cls = "", grown = false, keys = false, unit = u } = {}) {
+function show(items, from, where, { cls = "", grown, keys, unit = u } = {}) {
   const el = make(`<div class="list acrylic ${cls}${simple ? " simple" : ""}${grown && levels.length > 1 ? " nested" : ""}" role="menu" aria-label="${esc(from.ariaLabel)}"
 style="--u:${unit}px;--row:${snap((cls ? 36 : 32) * unit)}px;max-height:${bottomEdge()}px">${items.map((it, n) => it.rule ? '<div class="rule" role="separator"></div>'
     : `<div class="item ${it.cls ?? ""}" tabindex="-1" ${names(it, n, "on" in it ? `menuitemcheckbox" aria-checked="${it.on}` : "menuitem")}${it.off ? ' aria-disabled="true"' : ""}>${inner({ size: 16, end: it.on && "tick", ...it })}</div>`).join("")}</div>`);
@@ -385,12 +394,12 @@ function joints() {
   levels.forEach((l, n) => {
     if (!n) return;
     const me = rect(l.el), r = snap(8 * l.unit), square = [0, 0, 0, 0], next = levels[n + 1];
-    const gap = (left, from, to) => {
+    const gap = (left, from = 0, to = 0) => {
       l.el.style.setProperty(left ? "--lt" : "--rt", from + "px");
       l.el.style.setProperty(left ? "--lh" : "--rh", to - from + "px");
     };
-    gap(true, 0, 0);
-    gap(false, 0, 0);
+    gap(true);
+    gap(false);
     if (l.joined) {
       const row = rect(l.from), up = rect(levels[n - 1].el);
       if (n > 1) gap(!l.left, Math.max(up.top - me.top, 1), Math.min(up.bottom - me.top, me.height - 1));
@@ -426,7 +435,7 @@ function cascade(el, keys) {
     const left = [!!up.left, !up.left].find((l) => (l ? from >= w : to + w <= edge));
     const y = r.top + h <= bottom ? r.top : r.bottom >= h && !simple ? r.bottom - h : Math.max(0, bottom - h);
     // No room beside it, on a phone: over the menu, under its row.
-    if (left === undefined) return { x: Math.max(4, Math.min(from + 28, edge - w - 4)), y: Math.max(0, Math.min(r.bottom, bottom - h)) };
+    if (left === undefined) return { x: clamp(from + 28, 4, edge - w - 4), y: clamp(r.bottom, 0, bottom - h) };
     return { x: left ? from - w : to, y, left };
   }, { cls: up.cls, unit: up.unit, grown: true, keys });
 }
@@ -436,7 +445,7 @@ function contextMenu(el, x, y, keys) {
   if (!items) return;
   close(n + 1);
   light(n, +el.dataset.n);
-  show(items, el, (w, h) => ({ x: Math.max(0, Math.min(x, page.clientWidth - w)), y: y + h > bottomEdge() ? Math.max(0, y - h) : y }), { cls: "small", keys });
+  show(items, el, (w, h) => ({ x: clamp(x, 0, page.clientWidth - w), y: y + h > bottomEdge() ? Math.max(0, y - h) : y }), { cls: "small", keys });
 }
 
 function powerList(keys) {
@@ -456,8 +465,7 @@ function powerList(keys) {
 
 function setAway(mode) {
   away = mode;
-  fish.classList.toggle("off", mode === "switched");
-  fish.classList.toggle("gone", mode === "exited");
+  fish.className = "tray " + mode;
   fish.ariaLabel = mode ? T.TRAY_AWAY : "TrueStart";
   setOpen(!mode);
 }
@@ -468,13 +476,13 @@ const settings = (e) => {
   const tongue = (text, on) => ({ text, on, act: () => on || (location.href = other.href) });
   const render = (text, on) => ({ text, on: gpu === on, act: () => { gpu = on; } });
   show([
-    { glyph: "swap", text: away ? T.TRAY_RETURN : T.TRAY_SWITCH, act: () => setAway(away ? "" : "switched") },
+    { glyph: "swap", text: away ? T.TRAY_RETURN : T.TRAY_SWITCH, act: () => setAway(away ? "" : "off") },
     { rule: true },
     { glyph: "screen", text: T.RENDERING, sub: () => [render(T.RENDER_GPU, true), render(T.RENDER_CPU, false)] },
     { glyph: "icons.svg#globe", text: "Язык / Language", sub: () => [tongue("Русский", ru), tongue("English", !ru)] },
     { glyph: "icons.svg#list", text: T.TRAY_SIMPLE, on: simple, act: () => { simple = !simple; } },
     { rule: true },
-    { glyph: "cross", text: T.TRAY_EXIT, act: () => setAway("exited") },
+    { glyph: "cross", text: T.TRAY_EXIT, act: () => setAway("gone") },
   ], fish, (w, h) => ({ x: rect(fish).right - w, y: bottomEdge() - h - 4 * unit }), { cls: "small", unit, keys: !e.detail && e.button !== 2 });
 };
 // Both buttons open the same menu.
@@ -494,7 +502,7 @@ start.addEventListener("click", (e) => {
 
 /* The pointer: src/ui/panel/input.rs, the filter in menus.rs */
 
-let mouse = { x: -1, y: -1 }, down = false, opening, closing, leaving = null, switching = false;
+let mouse = { x: -1, y: -1 }, down = false, opening, closing, leaving = null;
 /** The last press was a finger; the click after it does nothing. */
 let touch = false, swallow = false, press, holding, tabbed;
 const target = (e) => e.target.closest?.(".row, .item");
@@ -511,7 +519,8 @@ const towards = (from, to, r) => {
 /** The last small menu keeps the pointer to itself. */
 const modal = () => levels.findLastIndex((l) => !l.grown);
 
-function hover() {
+/** `now`: a list opens without the delay. */
+function hover(now) {
   const over = document.elementFromPoint(mouse.x, mouse.y), n = levelOf(over), child = levels[n + 1];
   if (n < Math.max(modal(), 0)) {
     stop();
@@ -527,9 +536,7 @@ function hover() {
     clearTimeout(closing);
     closing = setTimeout(() => {
       close(n + 1);
-      switching = true;
-      hover();
-      switching = false;
+      hover(true);
     }, 60);
     return;
   }
@@ -540,7 +547,7 @@ function hover() {
   clearTimeout(opening);
   light(n, i);
   if (!el || !itemOf(el).sub) return;
-  if (switching) cascade(el);
+  if (now) cascade(el);
   else opening = setTimeout(() => !down && el.isConnected && cascade(el), 400);
 }
 
@@ -548,8 +555,8 @@ addEventListener("pointerdown", (e) => {
   touch = e.pointerType === "touch";
   swallow = tabbed = false;
   down = e.button === 0;
-  mouse = { x: e.clientX, y: e.clientY };
-  live.classList.remove("keys");
+  mouse = e;
+  looks.remove("keys");
   clearTimeout(opening);
   clearTimeout(holding);
   const n = levelOf(e.target), keep = modal(), el = target(e);
@@ -568,20 +575,20 @@ addEventListener("pointerdown", (e) => {
     return;
   }
   const { id, y } = itemOf(el), recent = !pins.includes(id);
-  if (down && id && (recent || pins.length > 1)) drag = { id, recent, from: pins, rest: pins.filter((p) => p !== id), y: e.clientY, start: y, at: null, top: null, keep: true, pointer: e.pointerId };
+  if (down && id && (recent || pins.length > 1)) drag = { id, recent, from: pins, rest: pins.filter((p) => p !== id), y: e.y, start: y, at: null, keep: true, pointer: e.pointerId };
 }, true);
 addEventListener("pointermove", (e) => {
   if (e.pointerType === "touch") {
-    if (press && Math.hypot(e.clientX - press.x, e.clientY - press.y) > 10) clearTimeout(holding);
+    if (press && Math.hypot(e.x - press.x, e.y - press.y) > 10) clearTimeout(holding);
     return;
   }
-  if (e.clientX === mouse.x && e.clientY === mouse.y) return;
-  mouse = { x: e.clientX, y: e.clientY };
+  if (e.x === mouse.x && e.y === mouse.y) return;
+  mouse = e;
   down = (e.buttons & 1) === 1;
-  live.classList.remove("keys");
+  looks.remove("keys");
   // The release went elsewhere.
   if (!down) endDrag(false);
-  if (!(drag && dragTo(e.clientY)) && (levels.length > 1 || levels[0].hot >= 0 || live.contains(e.target))) hover();
+  if (!(drag && dragTo(e.y)) && (levels.length > 1 || levels[0].hot >= 0 || live.contains(e.target))) hover();
 });
 // What lies under a resting pointer changes with the wheel.
 addEventListener("scroll", () => mouse.x < 0 || touch || drag || hover());
@@ -600,13 +607,13 @@ addEventListener("pointercancel", release, true);
 /** Takes the program along; false while the press may still be a click. */
 function dragTo(y) {
   const d = drag, up = (d.y - y) / u;
-  if (d.top === null) {
+  if (!d.top) {
     if (Math.abs(up) < 8) return false;
     live.setPointerCapture(d.pointer);
     close(1);
   }
   const top = d.start - up, others = d.rest.length;
-  let to = Math.min(Math.max(Math.floor((top - FIRST) / ROW + 0.5), 0), others), low = FIRST + others * ROW;
+  let to = clamp(Math.floor((top - FIRST) / ROW + 0.5), 0, others), low = FIRST + others * ROW;
   if (d.recent) {
     // With pins: nearer to the free place under them than to the first recent row. Without: the drop zone, shown in advance.
     const [border, least] = others ? [low + 12, 20] : [FIRST + ROW, 8];
@@ -617,7 +624,7 @@ function dragTo(y) {
     low = H - 92 - ROW;
   }
   d.at = to;
-  d.top = Math.max(Math.min(top, low), FIRST);
+  d.top = clamp(top, FIRST, low);
   pins = to === null ? d.rest : d.rest.toSpliced(to, 0, d.id);
   render();
   return true;
@@ -625,9 +632,9 @@ function dragTo(y) {
 function endDrag(keep) {
   const d = drag;
   drag = null;
-  if (d?.top == null) return;
+  if (!d?.top) return;
   swallow = true;
-  if (!keep || d.at === null || !d.keep) pins = d.from;
+  if (!keep || !d.keep) pins = d.from;
   render();
 }
 
@@ -653,7 +660,7 @@ for (const part of [panel, layer]) {
     if (swallow) return;
     if (target(e)) choose(target(e));
     else if (e.target.closest(".field")) {
-      live.classList.add("caret");
+      looks.add("caret");
       focus(field);
     }
   });
@@ -662,10 +669,10 @@ for (const part of [panel, layer]) {
     if (e.target === field && !el) return;
     e.preventDefault();
     // A finger has its own clock, above: not every phone sends this event.
-    if (!el || touch || drag?.top != null) return;
+    if (!el || touch || drag?.top) return;
     const r = rect(el);
     if (keys) contextMenu(el, r.left + 16 * u, r.bottom, true);
-    else contextMenu(el, e.clientX, e.clientY);
+    else contextMenu(el, e.x, e.y);
   });
 }
 
@@ -674,13 +681,13 @@ for (const part of [panel, layer]) {
 /** The next line of the last list, around its ends. */
 function step(by) {
   const n = levels.length - 1, all = [...levels[n].el.querySelectorAll(".item")], now = all.findIndex((x) => +x.dataset.n === levels[n].hot);
-  focus(light(n, +all.at(now < 0 ? Math.min(by, 0) || (by < 0 ? -1 : 0) : (now + by) % all.length).dataset.n));
+  focus(light(n, +all.at(now < 0 ? Math.min(by, 0) : (now + by) % all.length).dataset.n));
 }
 /** `navigate` of src/ui/layout.rs. */
 function walk(key) {
-  const [{ items: rows, hot }] = levels, now = rows[hot], by = key === "ArrowUp" || key === "ArrowLeft" ? -1 : 1, side = /[LR]/.test(key[5]);
+  const [{ items: rows, hot }] = levels, now = rows[hot], by = /Up|Left/.test(key) ? -1 : 1, side = /[LR]/.test(key[5]);
   const same = (i) => rows[i]?.cls.slice(0, 4) === now.cls.slice(0, 4), to = (i) => light(0, i);
-  if (query()) return side || to(Math.max(0, Math.min(rows.length - 1, hot + by)));
+  if (query()) return side || to(clamp(hot + by, 0, rows.length - 1));
   if (!now) return !side && by > 0 && to(0);
   const all = rows.findIndex((r) => r.sub === allApps);
   if (/foot/.test(now.cls)) {
@@ -701,16 +708,16 @@ function walk(key) {
 addEventListener("keydown", (e) => {
   tabbed = e.key === "Tab";
   // Only Esc interrupts a drag.
-  if (drag?.top != null && e.key !== "Escape") return e.preventDefault();
+  if (drag?.top && e.key !== "Escape") return e.preventDefault();
   const active = document.activeElement, idle = active === document.body, mine = active === field || layer.contains(active) || (active === fish && levels.length > 1);
   if (!idle && !mine) return;
   const letter = e.key.length === 1 && e.key !== " " && !e.metaKey && e.ctrlKey === e.altKey;
-  const l = levels.at(-1), deep = levels.length > 1, el = rowAt(levels.length - 1, l.hot);
+  const n = levels.length - 1, l = levels[n], deep = n > 0, el = rowAt(n, l.hot);
   const does = {
     Escape() {
       if (e.repeat) return;
-      if (drag?.top != null) endDrag(false);
-      else if (deep) close(levels.length - 1);
+      if (drag?.top) endDrag(false);
+      else if (deep) close(n);
       else if (!visible()) return;
       else if (field.value) {
         field.value = "";
@@ -723,7 +730,7 @@ addEventListener("keydown", (e) => {
     ArrowDown: () => (deep ? step(1) : walk(e.key)),
     ArrowUp: () => (deep ? step(-1) : walk(e.key)),
     ArrowRight: () => (el && l.items[l.hot].sub ? cascade(el, true) : deep || walk(e.key)),
-    ArrowLeft: () => (deep ? l.grown && close(levels.length - 1) : walk(e.key)),
+    ArrowLeft: () => (deep ? l.grown && close(n) : walk(e.key)),
     Enter: () => el && choose(el, true),
   };
   if (deep && el) does[" "] = does.Enter;
@@ -739,7 +746,7 @@ addEventListener("keydown", (e) => {
   touch = false;
   if (e.key !== "Escape" || deep || visible()) e.preventDefault();
   clearTimeout(opening);
-  live.classList.add("keys");
+  looks.add("keys");
   does[e.key]();
 });
 field.addEventListener("input", () => {
@@ -747,12 +754,12 @@ field.addEventListener("input", () => {
   render();
 });
 // Reached with Tab: the caret shows where the keys go.
-field.addEventListener("focus", () => tabbed && live.classList.add("caret", "keys"));
-field.addEventListener("blur", () => live.classList.remove("caret", "keys"));
+field.addEventListener("focus", () => tabbed && looks.add("caret", "keys"));
+field.addEventListener("blur", () => looks.remove("caret", "keys"));
 
 (function tick() {
   const now = new Date();
-  document.querySelector(".clock").innerText = now.toLocaleTimeString(lang, { hour: "numeric", minute: "2-digit" }) + "\n" + now.toLocaleDateString(lang);
+  clock.innerText = now.toLocaleTimeString(lang, { hour: "numeric", minute: "2-digit" }) + "\n" + now.toLocaleDateString(lang);
   setTimeout(tick, 60000 - (now % 60000));
 })();
 addEventListener("resize", resize);

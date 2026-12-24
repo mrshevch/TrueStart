@@ -20,6 +20,8 @@ pub enum RowKind {
     PinnedProgram(usize),
     Frequent(usize),
     AllPrograms,
+    /// The recent files, above the folders.
+    Recent,
     PinnedFolder(usize),
     Place(Place),
     /// Footer buttons; Power opens the shutdown menu.
@@ -82,7 +84,7 @@ const SEP: f32 = 9.0;
 pub const CAPTION: f32 = 24.0;
 const RESULT_ROW: f32 = 36.0;
 /// The lowest menu (px at 96 DPI) that still shows the five standard folders and every right-column row.
-pub const MIN_H: f32 = 622.0;
+pub const MIN_H: f32 = 654.0;
 
 /// From px at 96 DPI to whole pixels: icons and rims are sharp there only, and a list has to meet its row exactly.
 fn row(s: f32, x: f32, y: f32, w: f32, h: f32, kind: RowKind) -> Row {
@@ -137,9 +139,14 @@ pub fn layout(c: &Counts, scale: f32, h: f32) -> (f32, f32, Vec<Row>) {
     ];
     // shortcut: on a low screen the last pinned folders are left out, never a system row; scroll if it matters.
     let places: f32 = right.iter().filter(|r| r.1).map(|r| r.2 + if r.3 { SEP } else { 0.0 }).sum();
-    let room = ((bottom - TOP - 2.0 * I - places) / RIGHT_ROW).max(0.0) as usize;
+    let room = bottom - TOP - 2.0 * I - places;
     let mut y = TOP + I;
-    for i in 0..c.pinned_folders.min(room) {
+    // On the very lowest screens it gives way too; alone it may use up the inset at the bottom.
+    if room + I >= RIGHT_ROW {
+        rows.push(row(rx, y, rw, RIGHT_ROW, RowKind::Recent));
+        y += RIGHT_ROW;
+    }
+    for i in 0..c.pinned_folders.min(((room / RIGHT_ROW).max(0.0) as usize).saturating_sub(1)) {
         rows.push(row(rx, y, rw, RIGHT_ROW, RowKind::PinnedFolder(i)));
         y += RIGHT_ROW;
     }
@@ -162,10 +169,10 @@ pub fn layout(c: &Counts, scale: f32, h: f32) -> (f32, f32, Vec<Row>) {
     (w * s, h, rows)
 }
 
-/// From where to where a row reaches while its list is open. A folder's goes on to the rim of the right block: the list
+/// From where to where a row reaches while its list is open. In the right column it goes on to the rim of the right block: the list
 /// covers that line with its own.
 pub fn opened(r: &Row, scale: f32) -> (f32, f32) {
-    let i = if matches!(r.kind, RowKind::PinnedFolder(_)) { (I * scale).round() - 1.0 } else { 0.0 };
+    let i = if matches!(r.kind, RowKind::Recent | RowKind::PinnedFolder(_)) { (I * scale).round() - 1.0 } else { 0.0 };
     (r.x - i, r.x + r.w + i)
 }
 
@@ -196,7 +203,7 @@ enum Col {
 fn col(k: RowKind) -> Col {
     match k {
         RowKind::PinnedProgram(_) | RowKind::Frequent(_) | RowKind::AllPrograms => Col::Left,
-        RowKind::PinnedFolder(_) | RowKind::Place(_) => Col::Right,
+        RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_) => Col::Right,
         RowKind::Search | RowKind::Lock | RowKind::Sleep | RowKind::Power | RowKind::Result(_) | RowKind::Explorer => Col::Full,
     }
 }
@@ -313,7 +320,8 @@ mod tests {
         assert_eq!(r(RowKind::PinnedProgram(0)), (12.0, 128.0, 277.0, 40.0));
         assert_eq!(r(RowKind::AllPrograms), (12.0, 670.0 - 92.0, 277.0, 40.0));
         // Right block 297..524, its rows inset 4; the footer buttons sit under it.
-        assert_eq!(r(RowKind::PinnedFolder(0)), (301.0, 108.0, 219.0, 32.0));
+        assert_eq!(r(RowKind::Recent), (301.0, 108.0, 219.0, 32.0));
+        assert_eq!(r(RowKind::PinnedFolder(0)), (301.0, 140.0, 219.0, 32.0));
         assert_eq!(r(RowKind::Lock), (297.0, 670.0 - 44.0, 32.0, 32.0));
         assert_eq!(r(RowKind::Power), (377.0, 670.0 - 44.0, 147.0, 32.0));
         // each section starts with its 24 px caption
@@ -342,7 +350,8 @@ mod tests {
             let rows = layout(&c(2, 8, 5), scale, h).2;
             // The buttons under the block are as wide as the block; its rim is the outermost pixel.
             let (lock, power) = (rows[idx(&rows, RowKind::Lock)], rows[idx(&rows, RowKind::Power)]);
-            let folder = rows[idx(&rows, RowKind::PinnedFolder(0))];
+            let [recent, folder] = [RowKind::Recent, RowKind::PinnedFolder(0)].map(|k| rows[idx(&rows, k)]);
+            assert_eq!(opened(&recent, scale), opened(&folder, scale));
             assert_eq!(opened(&folder, scale), (lock.x + 1.0, power.x + power.w - 1.0), "{scale}");
             assert_eq!(opened(&power, scale), (power.x, power.x + power.w));
         }
@@ -365,7 +374,7 @@ mod tests {
     fn no_pinned_caption_when_pinned_empty() {
         let (_, _, rows) = layout(&c(0, 3, 0), 1.0, 670.0);
         assert_eq!(rows[idx(&rows, RowKind::Frequent(0))].y, 128.0);
-        assert_eq!(rows[idx(&rows, RowKind::Place(Place::Explorer))].y, 108.0);
+        assert_eq!(rows[idx(&rows, RowKind::Place(Place::Explorer))].y, 140.0);
     }
 
     #[test]
@@ -411,6 +420,9 @@ mod tests {
         let run = rows[idx(&rows, RowKind::Place(Place::Run))];
         assert!(run.y + run.h <= h - FOOTER);
         assert!(rows.iter().filter(|r| matches!(r.kind, RowKind::PinnedFolder(_))).count() < 5);
+        // The recent files outlast the folders, but not the system rows.
+        let shown = |h| layout(&Counts { browser: true, editor: true, screenshot: true, ..c(0, 0, 5) }, 1.0, h).2.iter().any(|r| r.kind == RowKind::Recent);
+        assert_eq!((shown(490.0), shown(489.0)), (true, false));
     }
 
     #[test]
@@ -433,7 +445,7 @@ mod tests {
         let cy = rows[f1].y + rows[f1].h / 2.0;
         let best = rows
             .iter()
-            .filter(|r| matches!(r.kind, RowKind::PinnedFolder(_) | RowKind::Place(_)))
+            .filter(|r| matches!(r.kind, RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_)))
             .map(|r| (r.y + r.h / 2.0 - cy).abs())
             .fold(f32::MAX, f32::min);
         assert_eq!((rows[to].y + rows[to].h / 2.0 - cy).abs(), best);
@@ -486,10 +498,10 @@ mod tests {
                 if left(k) {
                     let t = rows[navigate(&rows, i, Nav::Right)].kind;
                     assert!(
-                        matches!(t, RowKind::PinnedFolder(_) | RowKind::Place(_)),
+                        matches!(t, RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_)),
                         "{k:?} -> {t:?}"
                     );
-                } else if matches!(k, RowKind::PinnedFolder(_) | RowKind::Place(_)) {
+                } else if matches!(k, RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_)) {
                     assert!(left(rows[navigate(&rows, i, Nav::Left)].kind));
                 }
             }
@@ -506,7 +518,7 @@ mod tests {
         use Place::*;
         assert_eq!(
             right_kinds(&rows),
-            [RowKind::PinnedFolder(0), RowKind::PinnedFolder(1), RowKind::Place(Explorer), RowKind::Place(RecycleBin), RowKind::Place(Browser), RowKind::Place(Editor), RowKind::Place(Settings), RowKind::Place(Terminal), RowKind::Place(Screenshot), RowKind::Place(Run)]
+            [RowKind::Recent, RowKind::PinnedFolder(0), RowKind::PinnedFolder(1), RowKind::Place(Explorer), RowKind::Place(RecycleBin), RowKind::Place(Browser), RowKind::Place(Editor), RowKind::Place(Settings), RowKind::Place(Terminal), RowKind::Place(Screenshot), RowKind::Place(Run)]
         );
         let r = |p| rows[idx(&rows, RowKind::Place(p))];
         assert_eq!(r(Browser).y, r(RecycleBin).y + r(RecycleBin).h + SEP);

@@ -11,7 +11,7 @@ tests: [architecture.md](../docs/architecture.md). This file holds what is easy 
 | `app.rs`, `messages.rs` | Start-up, the window procedure, shared state; the private `WM_APP_*` messages |
 | `win.rs` | Shared Win32 helpers: wide strings, known folders, the message box, posting a value to a window |
 | `config/` | `config.toml`: load, atomic save, pins, usage ranking |
-| `catalog/` | The program list: reading it (`scan.rs`) and building the tree (`mod.rs`) |
+| `catalog/` | The program list: reading it (`scan.rs`) and building the tree (`mod.rs`); recent files (`recent.rs`) |
 | `search/` | Search index, matching, the table of Windows settings pages |
 | `input/` | Keyboard and mouse hooks (`hooks.rs`) around a pure state machine (`winkey.rs`) |
 | `taskbar/` | Where the Start buttons are, where the menu opens |

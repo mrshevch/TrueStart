@@ -52,7 +52,7 @@ impl Panel {
                 let q = self.search.text().trim().to_string();
                 self.explorer("explorer search", None, move || actions::explorer_search(&q));
             }
-            RowKind::AllPrograms => self.cascade(i),
+            RowKind::AllPrograms | RowKind::Recent => self.cascade(i),
             RowKind::PinnedProgram(p) => {
                 let p = &self.model.pinned[p];
                 let (l, id) = (menus::launch_of(&p.target), p.id.clone());
@@ -163,10 +163,10 @@ impl Panel {
         self.explorer("launch", id, move || actions::start(&l));
     }
 
-    /// Rows that open a cascade: All programs and pinned folders that exist.
+    /// Rows that open a cascade: All programs, the recent files and pinned folders that exist.
     pub(super) fn cascades(&self, i: usize) -> bool {
         match self.rows[i].kind {
-            RowKind::AllPrograms => true,
+            RowKind::AllPrograms | RowKind::Recent => true,
             RowKind::PinnedFolder(f) => self.model.folder_info[f].1,
             _ => false,
         }
@@ -193,6 +193,7 @@ impl Panel {
         let r = self.rows[i];
         let root = match r.kind {
             RowKind::AllPrograms => CascadeRoot::AllPrograms,
+            RowKind::Recent => CascadeRoot::Recent,
             RowKind::PinnedFolder(f) => CascadeRoot::Folder(self.model.folders[f].path.clone()),
             _ => return,
         };

@@ -71,7 +71,7 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 | # | Do | Expect |
 |---|---|---|
 | P7 | Look at the header and the left column | Round account picture (an accent-coloured disc without one) and name; "Закреплённые" above the pins (absent with no pins), "Недавние" above the frequent programs, "Все программы" with an arrow to the right and no icon at the bottom; a dimmed description under a program's name when it has one. Over a white window all dimmed text is readable, and dimmer than the names |
-| P8 | Look at the right column | Pinned folders with an arrow to the right, Проводник, Корзина; a line; Браузер, Редактор with the program's name beneath; a line; Параметры, Терминал, Скриншот, Выполнить…. The block ends level with "Все программы" |
+| P8 | Look at the right column | "Недавние файлы" and the pinned folders with an arrow to the right, Проводник, Корзина; a line; Браузер, Редактор with the program's name beneath; a line; Параметры, Терминал, Скриншот, Выполнить…. The block ends level with "Все программы" |
 | P9 | Look at the footer | Lock and Sleep glyph buttons, then "Выключение" with an arrow down |
 | P10 | Look at the icons | Every program, folder and right-column row has one, sharp at the current scaling; Корзина shows empty or full as it is |
 | P11 | Repeat P7–P10 with the CPU renderer | The same picture; switch back to the GPU afterwards |
@@ -123,6 +123,9 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 |---|---|---|
 | P30 | Click each row of the right column | It opens what it names and the panel closes |
 | P31 | Click a pinned folder | It opens in Explorer; a missing one is dimmed, marked "(не найдена)" and offers "Открепить" instead |
+| P31b | Save a file into a pinned folder, download one, change one in a folder inside; open the menu and rest on "Недавние файлы" | The three are on top, the last one first, each with the name of its folder at the right edge, dimmed. A click opens the file and closes the menu |
+| P31c | Unpin a folder and open the list again; unpin all folders | Its files are gone; then one line "Здесь появятся новые и изменённые файлы" |
+| P31d | Pin a folder of OneDrive with files that are only in the cloud, open "Недавние файлы" | The files are listed, none is downloaded before a click |
 | P32 | Right-click a pinned program | Open new window, file location and run as administrator (both absent for Store apps), unpin, move up/down (grey when impossible); each works, and moving keeps the panel open |
 | P32a | Drag a pinned program up or down, also past the ends of the list and out of the panel; release | Its row is lifted and follows the pointer, the neighbours make room; it stays in the nearest place, the panel stays open, nothing starts. The order survives a restart |
 | P32b | During such a drag press Esc and hold it; again, but press Win; again, but press Ctrl+Alt+Del and release there | The old order is back. Esc leaves the panel open, Win closes it; no row sticks to the pointer afterwards |

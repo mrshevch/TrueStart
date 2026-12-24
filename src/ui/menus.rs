@@ -25,6 +25,7 @@ use super::strings as s;
 use crate::catalog::{App, Folder, Launch};
 use crate::config::{Config, PinnedFolder, PinnedProgram};
 use crate::catalog::folders::{self, DirEntry};
+use crate::catalog::recent;
 use crate::input::hooks;
 use crate::ui::icons::{self, Key};
 use crate::ui::menulook::{self, Item};
@@ -33,6 +34,7 @@ use crate::win::known_folder;
 
 pub enum CascadeRoot {
     AllPrograms,
+    Recent,
     Folder(PathBuf),
 }
 
@@ -66,6 +68,7 @@ pub enum ContextAction {
 enum Node {
     /// Index path from the catalog root.
     Catalog(Vec<usize>),
+    Recent,
     Dir(PathBuf),
 }
 
@@ -222,10 +225,14 @@ impl Model {
     }
 
     fn item(&mut self, menu: HMENU, label: &str, p: Picked, icon: Option<String>) {
+        self.noted(menu, label, String::new(), p, icon);
+    }
+
+    fn noted(&mut self, menu: HMENU, label: &str, note: String, p: Picked, icon: Option<String>) {
         self.cmds.push(p);
         let k = self.icon(menu, icon);
         let id = self.cmds.len();
-        menulook::add(menu, id, None, Model::entry(label, k));
+        menulook::add(menu, id, None, Item { note, ..Model::entry(label, k) });
     }
 
     fn submenu(&mut self, menu: HMENU, label: &str, node: Node, icon: Option<String>) {
@@ -269,6 +276,20 @@ impl Model {
                 }
                 for a in &f.apps {
                     self.item(menu, &a.name, Picked::Launch(a.clone()), Some(launch_target(&a.launch)));
+                }
+            }
+            Node::Recent => {
+                let files = recent::latest();
+                if files.as_ref().is_none_or(|f| f.is_empty()) {
+                    let text = if files.is_some() { s::NO_RECENT_FILES } else { s::LOOKING };
+                    menulook::add(menu, 0, None, Item { grayed: true, bare: true, ..Model::entry(text.get(), None) });
+                }
+                // One column: with large text fewer of them.
+                for f in files.into_iter().flatten().take(menulook::column()) {
+                    let icon = f.path.to_string_lossy().into_owned();
+                    icons::reload(self.owner, (icon.clone(), self.px));
+                    let name = f.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+                    self.noted(menu, &name, f.folder, Picked::Open(f.path), Some(icon));
                 }
             }
             Node::Dir(dir) => {
@@ -356,6 +377,7 @@ pub fn open_cascade(owner: HWND, anchor: RECT, root: CascadeRoot, joined: &mut d
         let menu = CreatePopupMenu().ok()?;
         let node = match root {
             CascadeRoot::AllPrograms => Node::Catalog(Vec::new()),
+            CascadeRoot::Recent => Node::Recent,
             CascadeRoot::Folder(p) => Node::Dir(p),
         };
         let mut m = Model {

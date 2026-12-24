@@ -6,12 +6,16 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 
 ### Added
 
+- "Recent files" stands above the folders in the right column: the 15 newest files of the pinned folders and of the folders right inside
+  them, new and changed ones, each with the name of its folder. TrueStart looks for them itself when the menu opens; the history of
+  Windows is neither needed nor switched on.
 - "Simple menus" in the menu of the icon near the clock brings back opaque, dark menus with square corners. The choice is kept.
 - The website has a menu to try instead of a picture: a working copy in both languages, with its lists, pinning, dragging, search, Power
   and settings. It starts nothing.
 
 ### Changed
 
+- With "Recent files" in place, a menu on a low screen shows one folder fewer.
 - The website says in fewer words why TrueStart exists: a Start menu made for a PC, not for a phone. The copy of the menu there no longer
   brings up notifications.
 - TrueStart has a new icon: a goldfish on blue water, near the clock, on the program and its setup, and on the website. It is still grey
