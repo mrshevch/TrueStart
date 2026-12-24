@@ -80,15 +80,14 @@ fn ocean_moves_only_with_its_button() {
     let css = include_str!("../site/style.css").replace("\r\n", "\n");
     let start = "@media (forced-colors: none) and (min-width: 79.01rem) and (min-aspect-ratio: 5/4) {\n";
     let block = css.split_once(start).unwrap().1.split_once("\n}").unwrap().0;
-    let moving: Vec<_> = block.lines().filter(|line| line.contains("animation:")).collect();
-    assert_eq!(moving.len(), css.matches("animation:").count());
-    assert!(moving.iter().all(|line| line.starts_with("  .alive ")) && block.contains(".alive .still {"));
-    assert!(css.contains("\n.still { display: none; }"));
-    // A cached page without the button stops the script before the motion starts
-    let nav = include_str!("../site/nav.js");
-    assert!(nav.find("still.onclick").unwrap() < nav.find("classList.add(\"alive\")").unwrap());
+    assert!(block.contains("  .ocean .still { display: grid; }") && css.contains("\n.still, .water { display: none; }"));
+    assert!(!css.contains("animation:"));
+    // The script moves something only while the button is shown, and shows it only after everything has loaded
+    let ocean = include_str!("../site/ocean.js");
+    assert!(ocean.contains("const moves = () => getComputedStyle(still).display !== \"none\", goes = () => moves() && !root.matches(\".paused\");"));
+    assert!(ocean.rfind("await ").unwrap() < ocean.find("classList.add(\"ocean\")").unwrap());
     for page in [EN, RU] {
-        assert!(page.contains("<button class=\"still\">"));
+        assert!(page.contains("<button class=\"still\">") && page.contains("ocean.js\" type=\"module\"></script>"));
     }
 }
 
@@ -98,6 +97,7 @@ fn first_screen_stays_small() {
         include_str!("../site/style.css"),
         include_str!("../site/menu.css"),
         include_str!("../site/nav.js"),
+        include_str!("../site/ocean.js"),
         MENU,
         include_str!("../site/menu.svg"),
         include_str!("../site/icons.svg"),
@@ -109,7 +109,7 @@ fn first_screen_stays_small() {
     // As it is published: without the line ends that Git adds on Windows.
     let size = |text: &str| text.len() - text.matches('\r').count();
     let bytes = size(EN).max(size(RU)) + shared.map(size).iter().sum::<usize>();
-    assert!(bytes <= 95_000, "{bytes} bytes");
+    assert!(bytes <= 105_000, "{bytes} bytes");
     // The picture stands in for the menu only where scripts are off.
     for page in [EN, RU] {
         assert!(page.contains("<div class=\"menu\"><noscript><img "));
@@ -118,9 +118,13 @@ fn first_screen_stays_small() {
 
 #[test]
 fn every_bubble_of_the_drawing_can_pop() {
+    // ocean.js finds them by exactly this pattern, and takes the last two for those beside the big fish
     let sheet = include_str!("../site/fish.svg");
-    let drawn: Vec<_> = sheet.split("<use href=\"#b\" transform=\"translate(").skip(1).map(|rest| rest.split_once(")\"").unwrap().0.replace([' ', '('], ", ").replace(")scale", "")).collect();
-    let nav = include_str!("../site/nav.js");
-    let list = |name: &str| nav.split_once(&format!("const {name} = [[")).unwrap().1.split_once("]];").unwrap().0.split("], [").map(String::from).collect::<Vec<_>>();
-    assert_eq!(drawn, [list("RISING"), list("BY_FISH")].concat());
+    assert!(include_str!("../site/ocean.js").contains(r##"/#b" transform="translate\((\d+) (\d+)\)scale\(([.\d]+)/g"##));
+    let number = |text: &str| text.chars().all(|c| c.is_ascii_digit());
+    let found = sheet.split("#b\" transform=\"translate(").skip(1).filter(|rest| {
+        let (place, rest) = rest.split_once(")scale(").unwrap();
+        place.split(' ').count() == 2 && place.split(' ').all(number) && rest.split_once(')').unwrap().0.parse::<f32>().is_ok()
+    });
+    assert_eq!((found.count(), sheet.matches("href=\"#b\"").count()), (12, 12));
 }
