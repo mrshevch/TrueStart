@@ -12,6 +12,7 @@ tests: [architecture.md](../docs/architecture.md). This file holds what is easy 
 | `win.rs` | Shared Win32 helpers: wide strings, known folders, the message box, posting a value to a window |
 | `config/` | `config.toml`: load, atomic save, pins, usage ranking |
 | `catalog/` | The program list: reading it (`scan.rs`) and building the tree (`mod.rs`); recent files (`recent.rs`) |
+| `notes.rs` | The files of the notes and lists, on a worker of its own |
 | `search/` | Search index, matching, the table of Windows settings pages |
 | `input/` | Keyboard and mouse hooks (`hooks.rs`) around a pure state machine (`winkey.rs`) |
 | `taskbar/` | Where the Start buttons are, where the menu opens |
@@ -54,8 +55,11 @@ keys and mouse from ordinary programs while an administrator window is in front.
   broken shortcut the call lasts until the user closes Explorer's box.
 - Drop the `PANEL` target before the process exits; otherwise Direct2D crashes.
 - No UI Automation property-changed handler: in `windows` 0.101 it corrupts the heap (see `taskbar/mod.rs`).
-- Timer ids 1–6 share the panel window: 1 in `taskbar/mod.rs`, 3 and 4 in `ui/menus.rs`, 2, 5 and 6 in
+- Timer ids 1–8 share the panel window: 1 in `taskbar/mod.rs`, 3 and 4 in `ui/menus.rs`, 2 and 5 to 8 in
   `ui/panel/mod.rs`. Take a new number.
+- `notes.rs` changes files that belong to the user. Nothing but the line in question may change, a new file never replaces another, and
+  what failed goes back into its field. Read the file again before each change ([ADR 0007](../docs/adr/0007-notes-are-plain-files.md)).
+- `FOF_NOCONFIRMATION` deletes without a question where there is no Recycle Bin. Leave it out.
 - `WM_COPYDATA` is untrusted: any program can send it. `ipc::decode` lets through only absolute paths with a drive letter.
 
 **Texts and errors**

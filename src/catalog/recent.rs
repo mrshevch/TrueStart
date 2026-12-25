@@ -52,7 +52,8 @@ pub fn refresh(folders: Vec<PinnedFolder>, label: fn(&PinnedFolder) -> String) {
         while std::mem::take(&mut s.again) {
             let folders = s.folders.clone();
             drop(s);
-            let found = search(&folders, label);
+            let notes = crate::notes::folder().unwrap_or_default();
+            let found = search(&folders, &notes, label);
             s = SEARCH.lock().unwrap();
             if s.folders == folders {
                 s.found = Some(found);
@@ -69,11 +70,13 @@ pub fn latest() -> Option<Vec<RecentFile>> {
     DONE.wait_timeout_while(s, Duration::from_millis(100), |s| s.running).unwrap().0.found.clone()
 }
 
-fn search(folders: &[PinnedFolder], label: fn(&PinnedFolder) -> String) -> Vec<RecentFile> {
+/// `notes` is left out: the menu has a page for them.
+fn search(folders: &[PinnedFolder], notes: &Path, label: fn(&PinnedFolder) -> String) -> Vec<RecentFile> {
     let mut found = Vec::new();
+    let other = |p: &Path| p.to_string_lossy().to_lowercase() != notes.to_string_lossy().to_lowercase();
     // A dead share answers after 20 s.
-    for f in folders.iter().filter(|f| !reaches_network(&f.path)) {
-        for sub in read(&f.path, &mut found) {
+    for f in folders.iter().filter(|f| other(&f.path) && !reaches_network(&f.path)) {
+        for sub in read(&f.path, &mut found).into_iter().filter(|p| other(p)) {
             read(&sub, &mut found);
         }
     }
@@ -151,6 +154,7 @@ mod tests {
         let root = std::env::temp_dir().join(format!("truestart-recent-{}", std::process::id()));
         let _ = fs::remove_dir_all(&root);
         fs::create_dir_all(root.join(r"sub\deep\er")).unwrap();
+        fs::create_dir_all(root.join("Notes")).unwrap();
         let day = |n: u64| SystemTime::now() - Duration::from_secs(n * 86400);
         let ahead = SystemTime::now() + Duration::from_secs(365 * 86400);
         let file = |name: &str, created, modified| {
@@ -158,6 +162,7 @@ mod tests {
             f.set_times(FileTimes::new().set_created(created).set_modified(modified)).unwrap();
         };
         file("changed.txt", day(9), day(1));
+        file(r"Notes\milk.txt", day(0), day(0));
         file("download.zip", day(2), day(900));
         file(r"sub\below.txt", day(3), day(3));
         file("camera.jpg", day(4), ahead);
@@ -170,8 +175,8 @@ mod tests {
         }
         let pinned = |p: PathBuf, name: Option<&str>| PinnedFolder { path: p, name: name.map(String::from) };
         // The subfolder is pinned as well: no file twice.
-        let folders = [pinned(root.clone(), Some("Root")), pinned(root.join("SUB"), None), pinned(root.join("missing"), None)];
-        let found = search(&folders, |f| f.name.clone().unwrap_or_else(|| f.path.file_name().unwrap().to_string_lossy().to_lowercase()));
+        let folders = [pinned(root.clone(), Some("Root")), pinned(root.join("Notes"), None), pinned(root.join("SUB"), None), pinned(root.join("missing"), None)];
+        let found = search(&folders, &root.join("notes"), |f| f.name.clone().unwrap_or_else(|| f.path.file_name().unwrap().to_string_lossy().to_lowercase()));
         let shown: Vec<_> = found.iter().map(|f| (f.path.file_name().unwrap().to_str().unwrap(), &*f.folder)).collect();
         assert_eq!(shown[..5], [("changed.txt", "Root"), ("download.zip", "Root"), ("below.txt", "sub"), ("camera.jpg", "Root"), ("old00.txt", "Root")]);
         assert_eq!(shown.len(), COUNT);

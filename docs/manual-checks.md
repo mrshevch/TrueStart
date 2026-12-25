@@ -143,6 +143,17 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 | P40 | Open any of these menus, click another window | The menu and the panel both close |
 | P41 | Click Lock; Sleep; an item of "Выключение" | The panel closes and the action follows. Last, as they interrupt the session |
 | P42 | Open, press Alt+F4 | The panel closes; `truestart.exe` keeps running |
+| P42a | Press Win, Tab, write a thought, press Enter; look into `Documents\Notes` | "Ещё заметка" in the empty field, the note is on top of its section and opened, its file is there |
+| P42b | Tab again, write a to-do, Enter; click it twice; close the menu, open the page | It stands above "Ещё дело"; the click strikes it through, the second one takes that back. A ticked one is gone from the next page, `+ ` stands before it in the file |
+| P42c | Click the arrow at the right of a list, then of a note; write a note and press Shift+Enter | The program for `.txt` opens each file, Windows asks nothing; the menu closes |
+| P42d | Begin a note, close the menu with Win, with Esc, by a click elsewhere; open the page each time | The text is still there |
+| P42e | Select a note with the arrows, hold Del; delete a list by right-click | One note is gone, the menu stays open; both are in the Recycle Bin |
+| P42f | Open a list in an editor, add a line at the top and save, tick a to-do in the menu | The right one is ticked, the new line stays |
+| P42g | Fill the disk, press Enter on a note | "на диске нет места" above the lists, the text is back in the field |
+| P42h | Rest the pointer on the icon, on the programs and on the page | "Заметки и дела (Tab)"; "К программам (Shift+Tab)" |
+| P42i | On the page choose a note of several lines and one with a word longer than a line; select "Открыть папку" with the arrows, press PgUp | All lines are there, the long word is broken; the selection goes up the list, the text on the right does not move |
+| P42j | Walk through the lists and notes with the arrows, in the end after a failed save (a read-only list) | The row with the keyboard has a brighter rim than the open one; the error goes with the first arrow, and Narrator reads each row |
+| P42k | Put Documents on a share, delete a note there | Windows asks; "Нет" keeps the file |
 | P43 | With Narrator on, open, press Down a few times, type a letter | Narrator reads the search field, then each selected row, then the first result. In the list of "Выключение" it reads the three actions and "Закрыть список" |
 | P44 | Start Task Manager, minimise it, start it from the menu | Its window comes back, and no second one opens |
 | P45 | With a second user signed in, choose "Выключить", then "Перезагрузить"; answer "Нет", and last of all "Да" | The panel closes and a warning about the other users' unsaved work appears, "Нет" preselected; "Нет" keeps everything as is, with no error; "Да" shuts down or restarts, and your own programs can still ask to save |
@@ -296,6 +307,7 @@ Copy `assets/` into a copy of `site/` and serve that folder. Both languages.
 - SITE-14: In a wide window press on bubbles, big and small: each breaks into seven small ones that rise and fade, nothing else moves, and it rises again from below. With the ocean stopped the small ones still fly and the bubble stays away. In a window of 1100x650 the ocean stands; a pressed bubble there is back after 10 s. The pointer stays an arrow, and a double press selects no text. Right button, a drag from the menu that ends over a bubble, and a press on a window or on text pop nothing; an open list closes as before, and letters typed then go to the search.
 - SITE-15: In a wide window move the pointer into the school: the fish near it dart apart and gather again within 5 s; swept through at the edge of the window, no fish turns back and forth. Rest the pointer in the water below the text, also far from the big fish: it swims there, stops in front of the pointer, and goes its way 3 s after the last movement. Press the big fish: it darts out to the right with bubbles and comes back from the right after 8 s; more presses change nothing, and stopped it does not react. Over the menu, a list or the taskbar the fish take no notice of the pointer.
 - SITE-16: Compare the page with the one before the change in the task manager of the browser, a minute after opening: while the ocean moves at most 15 points of one processor core and 10 points of the graphics card more. Stopped, or in a background tab, the graphics card does nothing for it.
+- SITE-17: In the copy click the icon at the top right: the page of notes looks as in the program. Tick a to-do, add one, write a note `<b>`, make a list, click the icon twice, type into the search afterwards. Markup appears as text, the ticked one is gone from the second page, Esc closes the menu. The same at 390 px. After a reload everything is as at first.
 
 ## Blocking the system Start
 

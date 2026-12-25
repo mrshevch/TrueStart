@@ -51,28 +51,38 @@ fn shell_app() -> Result<IShellDispatch2> {
     }
 }
 
-fn shell_execute(file: &str) -> Result<()> {
+fn shell_execute(file: &str, args: &VARIANT) -> Result<()> {
     // SAFETY: plain COM call on a live interface.
     unsafe {
-        shell_app()?.ShellExecute(&BSTR::from(file), &VARIANT::default(), &VARIANT::default(), &VARIANT::default(), &VARIANT::from(1i32))
+        shell_app()?.ShellExecute(&BSTR::from(file), args, &VARIANT::default(), &VARIANT::default(), &VARIANT::from(1i32))
     }
 }
 
 /// Starts the program even if it already has a window.
 pub fn start(l: &Launch) -> Result<()> {
+    start_with(l, &VARIANT::default())
+}
+
+/// Opens a file in a program that is not registered for its ending.
+pub fn open_with(l: &Launch, file: &Path) -> Result<()> {
+    // A path holds no quotes.
+    start_with(l, &VARIANT::from(BSTR::from(format!("\"{}\"", file.display()))))
+}
+
+fn start_with(l: &Launch, args: &VARIANT) -> Result<()> {
     match l {
-        Launch::Link(p) => shell_execute(&p.to_string_lossy()),
-        Launch::Packaged(aumid) => shell_execute(&format!(r"shell:AppsFolder\{aumid}")),
+        Launch::Link(p) => shell_execute(&p.to_string_lossy(), args),
+        Launch::Packaged(aumid) => shell_execute(&format!(r"shell:AppsFolder\{aumid}"), args),
     }
 }
 
 /// Folder or file, opened by the shell.
 pub fn open_path(p: &Path) -> Result<()> {
-    shell_execute(&p.to_string_lossy())
+    shell_execute(&p.to_string_lossy(), &VARIANT::default())
 }
 
 pub fn open_uri(uri: &str) -> Result<()> {
-    shell_execute(uri)
+    shell_execute(uri, &VARIANT::default())
 }
 
 pub fn run_as_admin(l: &Launch) -> Result<()> {

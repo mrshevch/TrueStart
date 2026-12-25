@@ -25,6 +25,7 @@ English or Russian.
 
 - **Pin programs and folders.** A pinned folder opens as a cascade, so a file is two clicks away.
 - **Recent files.** The 15 newest files of your pinned folders, without the history of Windows.
+- **Notes and to-dos.** Win, Tab, type, Enter: the thought is saved, as a plain file in Documents\Notes.
 - **All programs in one cascading menu**, and the ones you use most right in front of you.
 - **Type to search** installed programs and Windows settings. Files are handed to File Explorer.
 - **Light.** About 3 MB of memory once hidden for a minute.
@@ -37,6 +38,7 @@ English or Russian.
 <tr>
 <td><img src="assets/screenshots/programs-en.png" alt="All programs as a cascading menu"></td>
 <td><img src="assets/screenshots/search-en.png" alt="Search results"></td>
+<td><img src="assets/screenshots/notes-en.png" alt="The page of notes and to-dos"></td>
 </tr>
 </table>
 
@@ -75,6 +77,7 @@ setup or with `--block-system-start`; Search cannot yet. Without that, TrueStart
 | All programs | cascading menu, folders and Store apps | full-page list |
 | Used programs | yes, by how often you launch them from the menu | "Recommended": recent apps and files |
 | Recent files | yes, new and changed ones in the pinned folders | "Recommended", from the history of Windows |
+| Notes and to-dos | yes, as plain files | no |
 | Search | installed programs and Windows settings; files go to Explorer | programs, settings, files and the web |
 | Ads and web results | none | possible |
 | Recycle Bin with "Empty", Terminal, Run | in the menu | not in the menu |
@@ -85,6 +88,8 @@ setup or with `--block-system-start`; Search cannot yet. Without that, TrueStart
 
 - Open with the Win key or the Start button. Esc, a click outside or a second press closes it.
 - Just type to search. Arrows and Enter work everywhere.
+- Tab opens the notes: type and press Enter to save one, Shift+Enter to go on in the editor. Tab again goes to the to-dos, Shift+Tab back to
+  the programs. Del deletes the selected note.
 - Rest the pointer on a folder or on "All apps" to open its cascade.
 - Right-click a program or folder to pin, unpin or move it, and the Recycle Bin to empty it.
 - Drag a recent program up to the pinned ones to pin it there, or a pinned program up or down to change its place.
@@ -99,6 +104,8 @@ setup or with `--block-system-start`; Search cannot yet. Without that, TrueStart
   minute; Win+X, Win+R and Ctrl+Shift+Esc keep working.
 - **Two processes are normal.** `truestart.exe` is the menu; `truestart-helper.exe` catches the Win key and clicks on Start while an
   administrator window such as Task Manager is in front. For users without administrator rights it cannot do that.
+- **Notes are ordinary files.** They are not encrypted, and OneDrive takes them along if it syncs your Documents. In a `.todo` file `- ` is an
+  open to-do and `+ ` a done one, so you can write lists in any editor.
 - It puts no code into other programs and writes nothing under `C:\Windows`.
 
 ## Commands

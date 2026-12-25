@@ -1,8 +1,8 @@
-// A working copy of the menu, with the sizes, delays and rules of src/ui. It starts nothing.
+// A working copy of the menu, after src/ui. It starts nothing.
 const page = document.documentElement, { lang } = page, ru = lang === "ru";
 const pick = (texts) => texts[ru ? 0 : 1];
 
-// Letter for letter as in src/ui/strings.rs: tests/site.rs compares them.
+// As in src/ui/strings.rs: tests/site.rs compares them.
 const T = {
   PINNED: ["Закреплённые", "Pinned"],
   RECENT: ["Недавние", "Recent"],
@@ -47,7 +47,7 @@ const T = {
 };
 for (const name in T) T[name] = pick(T[name]);
 
-// Pages of src/search/settings_pages.rs, compared by the same test.
+// Of src/search/settings_pages.rs, compared by the same test.
 const PAGES = [
   ["Дисплей", "Display"],
   ["Звук", "Sound"],
@@ -176,7 +176,7 @@ const H = 669, FIRST = 128, ROW = 40;
 /** The size of one px of the program, and the width of the panel in them. */
 let u, W, spot;
 let pins = ["photos", "calc", "terminal"], open = true, simple = false, gpu = true, away = "", emptied = false, drag = null;
-/** The panel, then the open lists, each opened from the one before. `grown`: beside its row, else a small menu at a point. */
+/** The panel, then the open lists. `grown`: beside its row, else a small menu at a point. */
 const levels = [{ el: panel, items: [], hot: -1, grown: true }];
 
 /** To whole pixels of the screen: a list has to meet its row exactly. */
@@ -194,7 +194,7 @@ const query = () => field.value.trim();
 
 /* The context menus: src/ui/menus.rs */
 
-/** `inList`: a list does not know what is pinned; "Pin" stands there also at a pinned program and does nothing. */
+/** `inList`: a list does not know what is pinned; "Pin" does nothing there at a pinned program. */
 const pinLines = (all, x, most, inList) => {
   const i = all.indexOf(x);
   if (i < 0 || inList) return [{ glyph: "icons.svg#pin", text: T.PIN, off: all.length === most, act: () => {
@@ -225,7 +225,7 @@ const appMenu = (id, inList) => [
 const dirMenu = (d, inList) => [openIt, ...pinLines(folders, d, 5, inList)];
 
 const appItem = (id) => ({ icon: id, text: name(id), menu: () => appMenu(id, true) });
-/** The files of the pinned folders and of the folders in them; by their place there, so that no folder stands together. */
+/** The files of the pinned folders and of those in them, by their place there: mixed. */
 const newest = () => {
   const files = new Map();
   const read = (d) => d.sub().forEach((f, at) => (f.sub ? read(f) : files.set(f, { ...f, at, tag: d.text, label: f.text + ", " + d.text })));
@@ -240,13 +240,14 @@ const allApps = () => [
 /* The panel: src/ui/layout.rs */
 
 function layout() {
-  const q = query(), rows = [];
+  const q = query(), rows = [], foot = { cls: "foot face", y: H - 44, w: 32, h: 32 };
+  const pad = { ...foot, glyph: "pad", text: pick(["Заметки и дела", "Notes and to-dos"]), x: W - 44, y: 12, act: async () => (await import("./notes.js")).default(live, setOpen) };
   if (q) {
     const found = search(q).map((e) => e.id
       ? { icon: e.id, text: e.text, menu: () => appMenu(e.id) }
       : { icon: "settings", text: e.text, tag: T.SETTING_TAG });
     found.push({ icon: "explorer", text: pick([`Искать «${q}» в Проводнике`, `Search for “${q}” in File Explorer`]) });
-    return found.map((r, i) => ({ ...r, cls: "wide", x: 12, y: 104 + 36 * i, w: W - 24, h: 36 }));
+    return [...found.map((r, i) => ({ ...r, cls: "wide", x: 12, y: 104 + 36 * i, w: W - 24, h: 36 })), pad];
   }
   const left = Math.round((W - 32) * 0.55), rx = 20 + left, rw = W - 12 - rx, all = H - 92;
   let y = pins.length ? FIRST : 104;
@@ -278,8 +279,8 @@ function layout() {
   tool("terminal", T.TERMINAL);
   tool("snip", T.SCREENSHOT);
   right("run", T.RUN);
-  const foot = { cls: "foot face", y: H - 44, w: 32, h: 32 };
   rows.push(
+    pad,
     { ...foot, glyph: "lock", text: T.LOCK, x: rx },
     { ...foot, glyph: "moon", text: T.SLEEP, x: rx + 40 },
     { ...foot, cls: "foot face power", glyph: "power", text: T.POWER, x: rx + 80, w: rw - 80, end: "open", pop: true, act: powerList },
@@ -349,13 +350,14 @@ function setOpen(on) {
   open = on;
   close(1);
   looks.toggle("closed", !on);
+  looks.remove("noted");
   field.value = "";
   render();
 }
 
 /* Lists: src/ui/menus.rs, menulook.rs */
 
-/** Leaves the first n levels; the focus goes back to what opened the others. */
+/** Leaves n levels; the focus goes back to what opened the others. */
 function close(n) {
   stop();
   if (levels.length <= n) return;
@@ -369,7 +371,7 @@ function close(n) {
   if (focused) focus(from === fish || n > 1 ? from : field);
 }
 
-/** Opens a level of `items` from the row or button `from`; `where` finds its place for its size. */
+/** Opens `items` from the row or button `from`; `where` finds the place for a size. */
 function show(items, from, where, { cls = "", grown, keys, unit = u } = {}) {
   const el = make(`<div class="list acrylic ${cls}${simple ? " simple" : ""}${grown && levels.length > 1 ? " nested" : ""}" role="menu" aria-label="${esc(from.ariaLabel)}"
 style="--u:${unit}px;--row:${snap((cls ? 36 : 32) * unit)}px;max-height:${bottomEdge()}px">${items.map((it, n) => it.rule ? '<div class="rule" role="separator"></div>'
@@ -416,7 +418,7 @@ function joints() {
   });
 }
 
-/** The list of a row stands beside it: top to top, else bottom to bottom, else at the edge of the window; right, else left. */
+/** Beside its row: top to top, else bottom to bottom, else at the window's edge; right, else left. */
 function cascade(el, keys) {
   const n = levelOf(el), up = levels[n], it = itemOf(el), r = rect(el), edge = page.clientWidth, bottom = bottomEdge();
   close(n + 1);
@@ -424,7 +426,7 @@ function cascade(el, keys) {
   let { left: from, right: to } = rect(n ? up.el : el);
   if (!n) {
     if (it.icon) {
-      // The row of a folder goes on to the rim of the right block, which the list covers with its own.
+      // A folder's row goes on to the rim of the right block, which the list covers.
       const block = rowsBox.querySelector(".block"), b = rect(block), rim = parseFloat(getComputedStyle(block).borderLeftWidth);
       [from, to] = [b.left + rim, b.right - rim];
     }
@@ -456,7 +458,7 @@ function powerList(keys) {
     { glyph: "power", text: T.SHUT_DOWN, cls: "red" },
     { glyph: "restart", text: T.RESTART, cls: "green" },
     { glyph: "out", text: T.SIGN_OUT, cls: "amber" },
-    // The second click of a double-click lands here and must not close the list.
+    // The second click of a double-click must not close the list.
     { glyph: "power", text: T.POWER, label: T.CLOSE_LIST, cls: "base", end: "up", stays: () => Date.now() - opened < 500 },
   ], button, (w, h) => ({ x: r.right - Math.max(w, r.width), y: r.bottom - h, width: Math.max(w, r.width) }), { cls: "small powers", keys });
 }
@@ -511,7 +513,7 @@ function stop() {
   clearTimeout(closing);
   leaving = null;
 }
-/** The way leads into the list. Steeper than 4:1 is a hand going down the rows with a drift. */
+/** The way leads into the list. Steeper than 4:1 is a hand going down the rows. */
 const towards = (from, to, r) => {
   const dx = to.x - from.x, dy = to.y - from.y, gap = (from.x < r.left ? r.left : r.right) - from.x, y = from.y + (dy * gap) / dx;
   return dx * gap > 0 && Math.abs(dy) <= 4 * Math.abs(dx) && y >= r.top && y <= r.bottom;
@@ -530,7 +532,7 @@ function hover(now) {
   }
   const el = over.closest(".row, .item");
   if (child && el !== child.from) {
-    // The next row waits while the pointer heads for the open list; measured from the last start, not the last step.
+    // The next row waits while the pointer heads for the open list, measured from the last start.
     if (leaving && !towards(leaving, mouse, rect(child.el))) return;
     leaving = mouse;
     clearTimeout(closing);
@@ -561,7 +563,7 @@ addEventListener("pointerdown", (e) => {
   clearTimeout(holding);
   const n = levelOf(e.target), keep = modal(), el = target(e);
   if (n < Math.max(keep, 1) && levels.length > 1 && !levels[1].from.contains(e.target)) {
-    // From an open cascade the mouse goes straight to another row; else the press only closes the lists.
+    // From a cascade the mouse goes straight to another row; else a press only closes the lists.
     swallow = n >= 0 && (touch || keep > 0);
     close(n > 0 ? keep : 1);
   }
@@ -604,7 +606,7 @@ const release = (e) => {
 addEventListener("pointerup", release, true);
 addEventListener("pointercancel", release, true);
 
-/** Takes the program along; false while the press may still be a click. */
+/** False while the press may still be a click. */
 function dragTo(y) {
   const d = drag, up = (d.y - y) / u;
   if (!d.top) {
@@ -615,9 +617,9 @@ function dragTo(y) {
   const top = d.start - up, others = d.rest.length;
   let to = clamp(Math.floor((top - FIRST) / ROW + 0.5), 0, others), low = FIRST + others * ROW;
   if (d.recent) {
-    // With pins: nearer to the free place under them than to the first recent row. Without: the drop zone, shown in advance.
+    // With pins: nearer to the free place under them than to the first recent row. Without: the drop zone.
     const [border, least] = others ? [low + 12, 20] : [FIRST + ROW, 8];
-    // Leaving takes a little more way than entering, or a trembling hand would make the rows flicker.
+    // Leaving takes more way than entering, or a trembling hand makes the rows flicker.
     const slack = d.at === null ? 0 : 8;
     if (up + slack < least || top > border + slack) to = null;
     d.keep = others > 0 || (up >= 20 && top <= FIRST + ROW / 2);
@@ -687,7 +689,7 @@ function step(by) {
 function walk(key) {
   const [{ items: rows, hot }] = levels, now = rows[hot], by = /Up|Left/.test(key) ? -1 : 1, side = /[LR]/.test(key[5]);
   const same = (i) => rows[i]?.cls.slice(0, 4) === now.cls.slice(0, 4), to = (i) => light(0, i);
-  if (query()) return side || to(clamp(hot + by, 0, rows.length - 1));
+  if (query()) return side || to(clamp(hot + by, 0, rows.length - 2));
   if (!now) return !side && by > 0 && to(0);
   const all = rows.findIndex((r) => r.sub === allApps);
   if (/foot/.test(now.cls)) {
@@ -735,7 +737,7 @@ addEventListener("keydown", (e) => {
   };
   if (deep && el) does[" "] = does.Enter;
   if (deep && e.key === "Tab") return close(1);
-  // The letter itself goes into the field: it has the focus before the browser types it.
+  // The field has the focus before the browser types the letter.
   if (letter && active !== field && visible()) {
     close(1);
     return focus(field);
