@@ -24,7 +24,7 @@ use crate::catalog::{self, Folder};
 use crate::catalog::scan;
 use crate::cli::Command;
 use crate::catalog::defaults::Handler;
-use crate::config::{self, Config, Language, LoadOutcome, Menus, Render};
+use crate::config::{self, Config, Language, LoadOutcome, Look, Menus, Render};
 use crate::config::frequent;
 use crate::input::hooks;
 use crate::search::{Entry, EntryKind, Index};
@@ -36,7 +36,7 @@ use crate::notes::{self, Reply};
 use crate::config::pins;
 use crate::system::away::Mode;
 use crate::system::{away, install, stage2};
-use crate::ui::{menulook, strings, tray};
+use crate::ui::{light, menulook, strings, tray};
 use crate::win::{is_network, known_folder};
 pub use crate::win::message;
 use crate::taskbar::{self, Tracker};
@@ -415,6 +415,14 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 });
                 return LRESULT(0);
             }
+            WM_APP_LIGHT => {
+                light::choose(!light::chosen());
+                with_state(|s| {
+                    s.cfg.look = if light::chosen() { Look::Light } else { Look::Frosted };
+                    s.save();
+                });
+                return LRESULT(0);
+            }
             WM_APP_NOTES => {
                 // SAFETY: lParam is the box posted by the notes worker; reclaimed exactly once.
                 NOTES.with_borrow_mut(|n| n.push(*Box::from_raw(lp.0 as *mut Reply)));
@@ -620,6 +628,7 @@ fn run_app(auto: bool) -> Result<i32> {
         menus::dark_menus();
         menus::set_folder_cap(state.cfg.folder_cascade_cap);
         menulook::set_simple(state.cfg.menus == Menus::Simple);
+        light::choose(state.cfg.look == Look::Light);
         let hwnd = create_window()?;
         let mut panel = Panel::new(hwnd, state.cfg.render)?;
         panel.set_model(state.model());

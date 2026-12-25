@@ -19,6 +19,7 @@ pub struct Config {
     pub render: Render,
     pub language: Language,
     pub menus: Menus,
+    pub look: Look,
 }
 
 /// Direct2D render target type. Hardware falls back to software if creation fails.
@@ -42,6 +43,18 @@ pub enum Menus {
     #[default]
     #[serde(other)]
     Glass,
+}
+
+/// Look of the panel, and of the menus that are not simple.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Look {
+    /// Plain dark acrylic, as up to 0.2.0.
+    Frosted,
+    // Also what an unknown value means, for the same reason as in `Render`.
+    #[default]
+    #[serde(other)]
+    Light,
 }
 
 /// Language of the menu and its messages.
@@ -90,6 +103,7 @@ impl Default for Config {
             render: Render::default(),
             language: Language::default(),
             menus: Menus::default(),
+            look: Look::default(),
         }
     }
 }
@@ -279,6 +293,15 @@ mod tests {
             LoadOutcome::Loaded(c) => assert_eq!((c.pinned_programs[0].id.as_str(), c.usage["a"].count), ("a", 3.0)),
             o => panic!("{o:?}"),
         }
+    }
+
+    #[test]
+    fn the_earlier_look_is_kept_and_anything_else_is_the_new_one() {
+        for (text, want) in [("version = 3\n", Look::Light), ("look = \"frosted\"\n", Look::Frosted), ("look = \"glass\"\n", Look::Light)] {
+            assert_eq!(parse(text.as_bytes()).unwrap().look, want, "{text}");
+        }
+        let c = Config { look: Look::Frosted, ..Default::default() };
+        assert_eq!(parse(toml::to_string(&c).unwrap().as_bytes()).unwrap(), c);
     }
 
     #[test]

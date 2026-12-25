@@ -4,12 +4,14 @@
 mod activate;
 mod draw;
 mod input;
+mod lens;
 mod notes;
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::path::PathBuf;
 
+use windows::UI::ViewManagement::UISettings;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::{D2D_SIZE_U, D2D1_COLOR_F};
 use windows::Win32::Graphics::Direct2D::*;
@@ -32,6 +34,7 @@ use self::draw::{Fonts, accent, display_name, load_avatar};
 use self::notes::Notes;
 pub(super) use self::draw::{CORNER, DIM, EDGE, LIT, SMALL, TEXT, WASH};
 use super::icons::{self, Key};
+use super::light;
 use super::layout::{self, Counts, Place, Row, RowKind};
 use super::menus;
 use super::searchbox::SearchBox;
@@ -120,8 +123,9 @@ pub struct Panel {
     /// Last real pointer position (screen px): moving or resizing the panel sends a WM_MOUSEMOVE
     /// with the pointer standing still, which must not steal the keyboard selection.
     last_mouse: Option<(i32, i32)>,
-    /// Row icons as D2D bitmaps, made from the icon cache; they belong to the current target.
-    bitmaps: HashMap<Key, ID2D1Bitmap>,
+    /// Row icons as D2D bitmaps, which belong to the current target, and the colour of their light. The icon cache they are made
+    /// from may be emptied meanwhile.
+    bitmaps: HashMap<Key, (ID2D1Bitmap, Option<D2D1_COLOR_F>)>,
     wic: Option<IWICImagingFactory>,
     search: SearchBox,
     results: Vec<Hit>,
@@ -130,6 +134,15 @@ pub struct Panel {
     /// The pointer is on the button for the notes; `tip`: long enough to say what it does.
     icon_hot: bool,
     tip: bool,
+    /// Where the pointer has the light, px; None after a key: then it stands at the icon.
+    light_x: Option<f32>,
+    /// While a list is open, and until the pointer moves again: it is on the panel, on which row, and where the light stands in it.
+    /// `hot` is still the row of the list, or the next list would not open.
+    ahead: Option<(Option<usize>, f32)>,
+    /// The rim while the menu is open, and its bitmaps, which belong to the current target.
+    lens: Vec<lens::Part>,
+    lens_bmps: Vec<ID2D1Bitmap>,
+    settings: Option<UISettings>,
 }
 
 /// Timer id for opening a cascade after the pointer rests on its row.
@@ -288,6 +301,11 @@ impl Panel {
             notes: Notes::default(),
             icon_hot: false,
             tip: false,
+            light_x: None,
+            ahead: None,
+            lens: Vec::new(),
+            lens_bmps: Vec::new(),
+            settings: UISettings::new().ok(),
         };
         p.relayout();
         p.prime();
@@ -383,6 +401,8 @@ impl Panel {
         self.results = self.model.index.query(q, 10).into_iter().map(|e| Hit { name: e.name.clone(), kind: e.kind, id: e.id.clone() }).collect();
         self.explorer_row = if q.is_empty() { String::new() } else { s::explorer_row(q) };
         self.hot = self.searching().then_some(1);
+        self.light_x = None;
+        self.ahead = None;
     }
 
     /// Screen readers take the panel for one control named by its title (shown nowhere): put the selected row there.
@@ -494,6 +514,7 @@ impl Panel {
     // No disk, UIA or catalog work here: this is the measured open path.
     fn show(&mut self, at: Option<TaskbarInfo>) {
         hooks::dismiss_host();
+        light::refresh();
         self.at = at.or_else(cursor_info);
         self.accent = accent();
         self.hot = None;
@@ -518,6 +539,13 @@ impl Panel {
             // Detaching can leave us in front with no keyboard focus (seen when the taskbar was in front):
             // keys then come as WM_SYSCHAR and are lost, and a click does not help, the window being active already.
             let _ = SetFocus(Some(self.hwnd));
+            // Not earlier: until we have the keyboard, what is typed goes to another window. Nor later: the menu would see itself.
+            // With transparency effects off, or in battery saver, there is no glass to look through.
+            if light::on() && self.settings.as_ref().is_some_and(|s| s.AdvancedEffectsEnabled().unwrap_or(false)) {
+                self.lens = lens::take(self.hwnd, self.scale()).unwrap_or_default();
+            }
+            // The rim has its own line of light; the grey one Windows draws would lie over it.
+            let _ = dwm_set(self.hwnd, DWMWA_BORDER_COLOR, if self.lens.is_empty() { DWMWA_COLOR_DEFAULT } else { DWMWA_COLOR_NONE } as i32);
             self.paint();
             // Drawn already: drop the WM_PAINT that ShowWindow queued.
             let _ = ValidateRect(Some(self.hwnd), None);
@@ -551,6 +579,8 @@ impl Panel {
         self.visible = false;
         self.hot = None;
         self.tracking_leave = false;
+        self.light_x = None;
+        (self.lens, self.lens_bmps) = Default::default();
         self.caret = None;
         (self.icon_hot, self.tip) = (false, false);
         self.leave_page();

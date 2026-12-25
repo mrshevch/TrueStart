@@ -83,8 +83,9 @@ Both mouse buttons open the same menu: "Windows Start menu", which switches to i
 TrueStart"; the settings; and "Exit". The icon is grey while the system Start is in use. It is added again when a new taskbar
 appears.
 
-Every setting is in this menu, none in the panel: "Rendering" (GPU or CPU) and "Язык / Language", a submenu each, and "Simple
-menus", a mark for the look of all menus (see "Look of the menus"). A choice applies at once and is saved, also while the
+Every setting is in this menu, none in the panel: "Living light", a mark for the look (see "Living light"), "Rendering" (GPU or CPU)
+and "Язык / Language", a submenu each, and "Simple menus", a mark for the look of all menus (see "Look of the menus"). A
+choice applies at once and is saved, also while the
 system Start is in use. Without a taskbar there is no icon, so the settings then wait for Explorer.
 
 Switching keeps the menu running, but its hooks let everything pass. Both choices hold until the next sign-in, also after a
@@ -115,11 +116,31 @@ the return puts it back, unless somebody else is signed in. UAC asks each time; 
 - While the menu is open, a new program list or new usage counts wait until it closes: no row moves under the pointer. The
   first list and what the user changes in the menu show at once.
 - A dark wash (0.40) over the acrylic and an opacity of 0.83 keep dimmed text at a contrast of 4.5 or more over white.
-- What the pointer is on, and a row whose list is open, is clearer glass: it lets 62% through instead of 60%, plus 11% white, with a
-  rim of 24% white. It replaces what is under it instead of lying on top (`LIT`, `EDGE` in `draw.rs`); the menus use the same.
+- Without "Living light", what the pointer is on, and a row whose list is open, is clearer glass: it lets 62%
+  through instead of 60%, plus 11% white, with a rim of 24% white. It replaces what is under it instead of lying on top (`LIT`, `EDGE` in `draw.rs`); the menus use the same.
 - GPU rendering by default, CPU on request or when the GPU target cannot be created.
 - `ui/layout.rs` builds a flat list of rows; mouse, keyboard and drawing all use it.
 - For screen readers the panel is one control named after the selected row.
+
+### Living light
+
+The look to start with; `look = "frosted"` brings back the plain one, in which every pixel is as it was before. Both are drawn by the same
+code, and `ui/light.rs` knows which is on. It is off in a contrast theme.
+
+- The rim of the panel is a lens, 10 px at 100% (`ui/panel/lens.rs`). `show` copies the screen behind the menu once, when the menu has the
+  keyboard but is not visible yet: earlier, letters typed at once would go to another window; later, the menu would see itself. Only the four sides are
+  kept, bent on the CPU, and freed on closing. So a video behind the menu stands still in the rim.
+- The first frame comes after 24 ms (worst of 40: 28); with the plain look, which copies nothing, after 10 ms (worst: 15).
+- With transparency effects off, or in battery saver, there is no lens; the light stays.
+- A row glows in the strongest hue of its icon, limited so that white text on it keeps a contrast of 4.9. The colour is found once, with the
+  icon, and kept beside it in the cache. Controls and icons without a colour get white light.
+- The light stands at the pointer, after a key at the icon. It moves with the pointer itself, not with the selection: while the pointer may be
+  heading for an open list, `menus::filter` holds its movements back, and the selection stays on the old row for
+  60 ms or more. The row the pointer has left
+  is an ordinary row at once, and the list that is still open closes its rim there. In a list `menulook::follow` does this, in
+  the panel `Panel::ahead`, which `menulook::pointer_moved` feeds.
+- Towards its list the light of the open row fades on the last 64 px, so that both meet without a step in colour.
+- The lists have the light and the lit edges, but no lens: glass over glass is hard to read.
 
 ## Cascades and icons
 
@@ -162,13 +183,14 @@ submenus and screen readers work as in any Windows menu, and each item keeps its
   to be had, the menus are the simple ones.
 - A list is one shape with the row it opened from: beside it, top to top, else bottom to bottom, else at the edge of the screen but
   still along the whole row. Its side at the joint is straight, there is no rim between them and one around both, and the row stays
-  lit. The panel's row opens when the first row of the list is drawn, so that both appear together. In the right column the list lies
+  lit while the pointer is not on another one beside it. The panel's row opens when the first row of the list is drawn, so that both
+  appear together. In the right column the list lies
   on the rim of the block, and the open row reaches it (`layout::opened`). Where neither side has room the list stands alone.
 - Menus open without the animation of Windows (`TPM_NOANIMATION`): it faded a list in after its row had opened. A submenu does not
   heed that flag. Where the menu animation of Windows is on, its default, a list inside a list still fades in within 0.2 s over glass
   that is there at once ([KNOWN_ISSUES.md](KNOWN_ISSUES.md)).
 - Rows are drawn with Direct2D into one 32-bit buffer and copied, because the menu's own DC has no transparency. The wash
-  is the panel's. The highlight is the panel's and fills the whole row, unavailable items are 50% white.
+  is the panel's. The highlight is the panel's, in both looks, and fills the whole row, unavailable items are 50% white.
 - Drawing is on the CPU and through a WIC bitmap: "All apps" with 97 programs is seen after 23 ms (worst of 22: 32)
   and complete after 43 ms. With 54 rows the GPU took 102 ms, the CPU straight into a DC 37 ms, this way 29 ms.
 - In a contrast theme, and with `menus = "simple"`, the menus are opaque with square corners: in the theme's colours, or as
@@ -179,7 +201,8 @@ submenus and screen readers work as in any Windows menu, and each item keeps its
 - The power list lies exactly on its button and draws it as its last row, so that both are one shape. Its window therefore gets its place and size from the button, not from Windows, which would
   add a column for check marks and a frame of 3 px. Without the frame, which no menu has, the colour of a row reaches the edge; the rim is drawn
   on top of it. Windows still ignores the pointer on those 3 px, so a hook moves it inwards in the mouse
-  messages. The highlights are red, green and amber glass that lets 45% through, in a contrast theme the theme's colour.
+  messages. The highlights are red, green and amber, as light or, in the plain look, as glass that lets 45% through; in a contrast theme they
+  have the theme's colour.
 - With a larger text size the power list grows to the left. Where the button is narrow, on a low screen, its text shrinks to 12 px
   at the least. A choice of the last row closes the list, except within the double-click time after opening, when it opens again.
 - The frame of the menus is dark thanks to two undocumented `uxtheme` functions; without them it is light.
@@ -235,6 +258,7 @@ folder_cascade_cap = 30
 render = "hardware"   # or "software"
 language = "auto"     # as Windows; or "ru", "en"
 menus = "glass"       # or "simple"
+look = "light"        # or "frosted"
 ```
 
 Pins and usage counts follow in the same file.

@@ -38,6 +38,9 @@ pub const WM_APP_TRAY: u32 = WM_APP + 12;
 /// "Simple menus" chosen in the tray menu: the app turns it on or off and saves it.
 pub const WM_APP_MENUS: u32 = WM_APP + 15;
 
+/// "Living light" chosen in the tray menu: the app turns it on or off and saves it.
+pub const WM_APP_LIGHT: u32 = WM_APP + 17;
+
 /// lParam = `Box<notes::Reply>` from the notes worker; the UI thread reclaims it.
 pub const WM_APP_NOTES: u32 = WM_APP + 16;
 

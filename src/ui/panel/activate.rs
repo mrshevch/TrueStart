@@ -18,7 +18,8 @@ use crate::search::EntryKind;
 use crate::system::actions::{self, Power};
 use crate::system::running;
 use crate::ui::layout::{self, Place, RowKind};
-use crate::ui::menulook::{self, Item, PowerRow};
+use crate::ui::light;
+use crate::ui::menulook::{self, Item, PowerRow, Told};
 use crate::ui::menus::{self, CascadeRoot, ContextAction, ContextTarget, Picked};
 use crate::ui::strings as s;
 use crate::win::{com_thread, confirm, message, post_box};
@@ -203,13 +204,27 @@ impl Panel {
         let mut o = POINT::default();
         // SAFETY: valid point, our own window.
         let _ = unsafe { ClientToScreen(self.hwnd, &mut o) };
-        let (left, right) = layout::opened(&r, self.scale());
+        let (left, right) = layout::opened(&r, self.scale(), light::pen(self.scale()));
         let (y, h) = (r.y as i32 + o.y, r.h as i32);
         let row = RECT { left: left as i32 + o.x, top: y, right: right as i32 + o.x, bottom: y + h };
         // The row opens and closes with its list, not before: a slow folder is read first.
-        let picked = menus::open_cascade(self.hwnd, row, root, &mut |left| {
-            self.open = Some((i, left));
-            self.paint();
+        let picked = menus::open_cascade(self.hwnd, row, root, &mut |told| match told {
+            Told::Joined(left) => {
+                self.open = Some((i, left));
+                // The light stays at the pointer that rests on the row.
+                self.ahead = self.light_x.take().map(|x| (Some(i), x));
+                self.paint();
+                false
+            }
+            Told::Pointer(pt) => {
+                let (x, y) = ((pt.x - o.x) as f32, (pt.y - o.y) as f32);
+                // SAFETY: plain query.
+                let at = (unsafe { WindowFromPoint(pt) } == self.hwnd).then(|| (self.over(x, y), x));
+                if std::mem::replace(&mut self.ahead, at) != at {
+                    self.paint();
+                }
+                at.is_some_and(|a| a.0 != Some(i))
+            }
         });
         self.open = None;
         self.after_popup();

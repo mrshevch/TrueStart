@@ -5,6 +5,9 @@ const RU: &str = include_str!("../site/ru/index.html");
 const MENU: &str = include_str!("../site/menu.js");
 /// Loaded at a press on its button, so it does not count for the first screen.
 const NOTES: &str = include_str!("../site/notes.js");
+/// These two as well: at the first letter, and at the first touch of the pointer or a key.
+const SEARCH: &str = include_str!("../site/search.js");
+const LIGHT: &str = include_str!("../site/light.js");
 
 fn values<'a>(page: &'a str, attribute: &str) -> Vec<&'a str> {
     let start = format!(" {attribute}=\"");
@@ -35,7 +38,7 @@ fn pages_load_nothing_from_other_sites() {
         assert!(files.len() > 2 && files.iter().all(|file| !file.contains("//")), "{files:?}");
     }
     assert!(!include_str!("../site/style.css").contains("//") && !include_str!("../site/menu.css").contains("//"));
-    assert!(!MENU.contains("http") && !NOTES.contains("http"));
+    assert!([MENU, NOTES, SEARCH, LIGHT].iter().all(|file| !file.contains("http")));
     // Nothing that is written on the page of notes is kept.
     assert!(["Storage", "cookie", "indexedDB", "fetch"].iter().all(|word| !NOTES.contains(word)));
 }
@@ -60,7 +63,7 @@ fn menu_says_what_the_program_says() {
         let (name, pair) = line.strip_suffix("],").unwrap().split_once(": [").unwrap();
         assert!(strings.contains(&format!("pub const {name}: Text = Text({pair});")), "{line}");
     }
-    let settings: Vec<_> = block(MENU, "const PAGES = [", "];").collect();
+    let settings: Vec<_> = block(SEARCH, "const PAGES = [", "];").collect();
     assert!(settings.len() > 10);
     for line in settings {
         let pair = line.strip_prefix('[').unwrap().strip_suffix("],").unwrap();
@@ -74,9 +77,39 @@ fn menu_says_what_the_program_says() {
 
 #[test]
 fn copy_of_the_menu_brings_no_notifications() {
-    for text in [MENU, NOTES, include_str!("../site/menu.css"), EN, RU] {
+    for text in [MENU, NOTES, SEARCH, LIGHT, include_str!("../site/menu.css"), EN, RU] {
         assert!(!text.contains("toast") && !text.contains("role=\"status\""));
     }
+}
+
+#[test]
+fn white_text_is_readable_on_the_light_of_every_drawing() {
+    let hues: Vec<_> = LIGHT.split_once("const colours = {").unwrap().1.split('"').collect();
+    let hues: Vec<(&str, &str)> = hues.as_chunks::<2>().0.iter().map(|c| (c[0].trim_matches(|c: char| !c.is_alphabetic()), c[1])).collect();
+    for (name, hue) in &hues {
+        let light = |v: &str| {
+            let v = v.parse::<f32>().unwrap() / 255.0;
+            if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) }
+        };
+        let [r, g, b] = hue.split(' ').map(light).collect::<Vec<_>>()[..] else { panic!("{name}") };
+        assert!(1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) >= 4.5, "{name}");
+    }
+    // The coloured drawings stand first in the file, the page of a file is part of others; the lines follow from the notes on
+    let sheet = include_str!("../site/menu.svg").split_once("id=\"i-pad\"").unwrap().0;
+    let drawn: Vec<_> = sheet.split(" id=\"i-").skip(1).map(|rest| rest.split('"').next().unwrap()).filter(|name| !["dir", "page"].contains(name)).collect();
+    assert!(drawn.len() > 30);
+    for name in drawn {
+        assert!(hues.iter().any(|(n, _)| *n == name), "{name}");
+    }
+}
+
+#[test]
+fn tray_menu_switches_the_look() {
+    let menu = MENU.split_once("const settings =").unwrap().1;
+    let at = |key: &str| menu.find(&format!("text: {key}, ")).unwrap();
+    assert!(at("T.TRAY_LIGHT") < at("T.RENDERING") && at("T.RENDERING") < at("T.TRAY_SIMPLE"));
+    // The new look comes first
+    assert!(MENU.contains("page.classList.add(\"lit\");"));
 }
 
 #[test]

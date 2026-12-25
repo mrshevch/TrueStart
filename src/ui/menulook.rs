@@ -15,14 +15,15 @@ use windows::Win32::Graphics::Imaging::*;
 use windows::Win32::System::Com::{CLSCTX_INPROC_SERVER, CoCreateInstance};
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, RRF_RT_REG_DWORD, RegGetValueW};
 use windows::Win32::System::Threading::GetCurrentThreadId;
-use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::Controls::{DRAWITEMSTRUCT, MEASUREITEMSTRUCT, ODS_CHECKED, ODS_SELECTED, MARGINS};
 use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_CONTROL, VK_SHIFT};
 use windows::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Interface, PCWSTR, PWSTR, Result, w};
 
 use super::icons::{self, Key};
+use super::light;
 use super::panel::{CORNER, DIM, EDGE, LIT, SMALL, TEXT, WASH, dwm_set};
 use super::sheet::{self, Sheet};
 use super::strings as s;
@@ -125,8 +126,19 @@ struct Joint {
 struct Root {
     menu: HMENU,
     row: RECT,
-    /// Told once on which side the list has joined the row.
-    joined: Option<*mut dyn FnMut(bool)>,
+    tell: *mut dyn FnMut(Told) -> bool,
+    /// The pointer is on the panel, but not on the row.
+    left: bool,
+    /// It has heard on which side: that is told once, for the panel paints itself then.
+    joined: bool,
+}
+
+/// What the panel hears while a list of it is open. It answers whether the pointer has left the row for another place on it.
+pub enum Told {
+    /// The list has joined the row; true: on its left.
+    Joined(bool),
+    /// The pointer moved, screen px.
+    Pointer(POINT),
 }
 
 /// A list of `size` beside `row`: top to top, else bottom to bottom, else at the edge of the screen but still along the
@@ -242,6 +254,8 @@ struct Look {
     /// The open menus, the topmost last.
     wins: Vec<Win>,
     hooks: Vec<HHOOK>,
+    /// The pointer since its last move, screen px; None after a key: then the light stands at the icon.
+    pointer: Option<POINT>,
 }
 
 thread_local! {
@@ -268,6 +282,7 @@ pub struct Dressed(bool);
 pub fn dress(at: POINT) -> Option<Dressed> {
     let outer = LOOK.with(|l| l.borrow().is_none());
     if outer {
+        light::refresh();
         let look = Look::new(at).ok()?;
         LOOK.with(|l| *l.borrow_mut() = Some(look));
     }
@@ -288,10 +303,7 @@ fn grey(v: f32, a: f32) -> D2D1_COLOR_F {
 
 /// The user's own colours in a contrast theme, else those of the chosen look.
 fn colours() -> Colours {
-    let mut hc = HIGHCONTRASTW { cbSize: size_of::<HIGHCONTRASTW>() as u32, ..Default::default() };
-    // SAFETY: a valid struct of the size it names.
-    let asked = unsafe { SystemParametersInfoW(SPI_GETHIGHCONTRAST, hc.cbSize, Some(&mut hc as *mut _ as *mut c_void), Default::default()) };
-    if asked.is_ok() && hc.dwFlags.contains(HCF_HIGHCONTRASTON) {
+    if light::contrast_theme() {
         let sys = |i| {
             // SAFETY: plain query.
             let c = unsafe { GetSysColor(i) };
@@ -455,15 +467,33 @@ pub fn on_button(b: D2D_RECT_F, items: &[Item]) {
     });
 }
 
-/// `menu` grows out of the panel's `row`; `joined` is told on which side, unless there is no room for that. It has to live
-/// until the menu has closed.
-pub fn grow(menu: HMENU, row: RECT, joined: &mut dyn FnMut(bool)) {
+/// `menu` grows out of the panel's `row`; `tell` hears on which side, unless there is no room for that. It has to live until
+/// the menu has closed.
+pub fn grow(menu: HMENU, row: RECT, tell: &mut dyn FnMut(Told) -> bool) {
     // SAFETY: only the lifetime changes: it is called while the menu is open.
-    let joined = unsafe { std::mem::transmute::<*mut dyn FnMut(bool), *mut (dyn FnMut(bool) + 'static)>(joined) };
+    let tell = unsafe { std::mem::transmute::<*mut dyn FnMut(Told) -> bool, *mut (dyn FnMut(Told) -> bool + 'static)>(tell) };
     with(|l| {
-        l.root = Some(Root { menu, row, joined: Some(joined) });
+        l.root = Some(Root { menu, row, tell, left: false, joined: false });
         Some(())
     });
+}
+
+/// The light in the panel follows the pointer while a list is open.
+pub fn pointer_moved(pt: POINT) {
+    if let Some(tell) = with(|l| l.root.as_ref().filter(|_| l.lit()).map(|r| r.tell)) {
+        // SAFETY: the caller of `grow` keeps it alive while the menu is open.
+        let left = unsafe { (*tell)(Told::Pointer(pt)) };
+        with(|l| {
+            let root = l.root.as_mut().filter(|r| r.left != left)?;
+            root.left = left;
+            // Its list closes its rim there, or opens it again.
+            let w = l.wins.iter().find(|w| w.joint.as_ref().is_some_and(|j| j.from.is_none()))?;
+            let j = w.joint.as_ref()?;
+            let x = if j.left { w.at.right - w.at.left - l.pen() } else { 0 };
+            // SAFETY: an open menu window of ours.
+            unsafe { InvalidateRect(Some(w.hwnd), Some(&RECT { left: x, top: j.row.top - w.at.top, right: x + l.pen(), bottom: j.row.bottom - w.at.top }), false) }.ok().ok()
+        });
+    }
 }
 
 /// `pt` is in a list, but off the row there whose own list is open: the place of that one.
@@ -490,6 +520,25 @@ impl Look {
 
     fn glass(&self) -> bool {
         self.colours.bg.a < 1.0
+    }
+
+    /// Lit edges and coloured light: only over glass.
+    fn lit(&self) -> bool {
+        self.glass() && light::on()
+    }
+
+    /// Width of the rim, px.
+    fn pen(&self) -> i32 {
+        if self.lit() { light::pen(self.scale) as i32 } else { 1 }
+    }
+
+    /// The rim of a window, brightest at the corner beside its row, else at the top left. `part` of the window is on the canvas.
+    fn edge(&self, cv: &Canvas, w: &Win, part: RECT) -> Result<ID2D1LinearGradientBrush> {
+        let left = w.joint.as_ref().is_some_and(|j| j.left);
+        let low = w.joint.as_ref().is_some_and(|j| j.row.bottom == w.at.bottom && j.row.top != w.at.top);
+        let (x, y) = ((w.at.right - w.at.left) as f32, (w.at.bottom - w.at.top) as f32);
+        let at = |right: bool, bottom: bool| (if right { x } else { 0.0 } - part.left as f32, if bottom { y } else { 0.0 } - part.top as f32);
+        light::line(&cv.target, 1.0, at(left, low), at(!left, !low), &[(0.0, if w.joint.is_some() { light::JOINT } else { 0.5 }), (0.4, 0.19), (1.0, 0.376)])
     }
 
     /// Radius of the corners, px.
@@ -532,18 +581,26 @@ impl Look {
     fn bare(&self, w: &Win) -> [Vec<(i32, i32)>; 2] {
         let mut bare = [Vec::new(), Vec::new()];
         // The rims of both reach the first and the last pixel of the row, so that they meet.
-        let row = |j: &Joint| (j.row.top - w.at.top + 1, j.row.bottom - w.at.top - 1);
+        let p = self.pen();
+        let row = |j: &Joint| (j.row.top - w.at.top + p, j.row.bottom - w.at.top - p);
         if let Some(j) = &w.joint {
-            bare[j.left as usize].push(row(j));
+            bare[j.left as usize].extend((!self.gone(j)).then(|| row(j)));
             if let Some(p) = self.wins.iter().find(|p| self.children(p).any(|(list, _)| list == w.at)) {
                 // Along its parent the rim of that one is enough.
                 bare[j.left as usize].push((p.at.top - w.at.top, p.at.bottom - w.at.top));
             }
         }
         for (_, j) in self.children(w) {
-            bare[!j.left as usize].push(row(j));
+            bare[!j.left as usize].extend((!self.gone(j)).then(|| row(j)));
         }
         bare
+    }
+
+    /// The pointer is beside the row, on what the row belongs to: until Windows closes the list, the two are not one shape.
+    fn gone(&self, j: &Joint) -> bool {
+        // SAFETY: a plain call.
+        let off = |p: POINT| self.under(p).is_some_and(|w| Some(w.menu) == self.parent(j)) && !unsafe { PtInRect(&j.row, p) }.as_bool();
+        self.lit() && if j.from.is_some() { self.pointer.is_some_and(off) } else { self.root.as_ref().is_some_and(|r| r.left) }
     }
 
     /// Brings the glass of a menu in line with its outline, and paints again what lies at a corner that has changed.
@@ -562,8 +619,9 @@ impl Look {
     }
 
     /// The corners and the rim of a menu, on top of what is drawn; `part` of its window is on the canvas.
-    /// `edges` are lines across it.
-    fn rim(&self, cv: &Canvas, win: &Win, part: RECT, edges: &[i32]) {
+    /// `edges` are lines across it, in `hue` or like the rim.
+    fn rim(&self, cv: &Canvas, win: &Win, part: RECT, edges: &[i32], hue: Option<&ID2D1Brush>) -> Result<()> {
+        let p = self.pen();
         let (w, h, r) = (win.at.right - win.at.left, win.at.bottom - win.at.top, self.round());
         let (square, bare) = (self.square(win), self.bare(win));
         let rect = |x0: i32, y0: i32, x1: i32, y1: i32| {
@@ -571,15 +629,18 @@ impl Look {
             D2D_RECT_F { left: x0 as f32 - dx, top: y0 as f32 - dy, right: x1 as f32 - dx, bottom: y1 as f32 - dy }
         };
         let c = if self.colours.contrast { self.colours.line } else { EDGE };
+        let lit = if self.lit() { Some(self.edge(cv, win, part)?) } else { None };
         // SAFETY: drawing calls between BeginDraw and EndDraw.
         unsafe {
+            let plain = cv.target.CreateSolidColorBrush(&c, None)?;
+            let pen: &ID2D1Brush = lit.as_ref().map_or(&plain, |l| l);
             let whole = rect(0, 0, w, h);
             // Moved outwards by `d`, with the curve moved as well.
             let around = |d: f32| {
                 let to = D2D_RECT_F { left: whole.left - d, top: whole.top - d, right: whole.right + d, bottom: whole.bottom + d };
                 D2D1_ROUNDED_RECT { rect: to, radiusX: r as f32 + d, radiusY: r as f32 + d }
             };
-            let (curve, outside) = (around(-0.5), around(r as f32 / 2.0));
+            let (curve, outside) = (around(-p as f32 / 2.0), around(r as f32 / 2.0));
             for (square, (x, y)) in square.into_iter().zip([(0, 0), (w - r, 0), (w - r, h - r), (0, h - r)]) {
                 if !square {
                     cv.target.PushAxisAlignedClip(&rect(x, y, x + r, y + r), D2D1_ANTIALIAS_MODE_ALIASED);
@@ -588,29 +649,28 @@ impl Look {
                     cv.brush.SetColor(&grey(0.0, 0.0));
                     cv.target.DrawRoundedRectangle(&outside, &cv.brush, r as f32, None);
                     cv.over.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
-                    cv.brush.SetColor(&c);
-                    cv.target.DrawRoundedRectangle(&curve, &cv.brush, 1.0, None);
+                    cv.target.DrawRoundedRectangle(&curve, pen, p as f32, None);
                     cv.target.PopAxisAlignedClip();
                 }
             }
-            cv.brush.SetColor(&c);
             let end = |i: usize| if square[i] { 0 } else { r };
-            for (y, a, b) in [(0, end(0), end(1)), (h - 1, end(3), end(2))] {
-                cv.target.FillRectangle(&rect(a, y, w - b, y + 1), &cv.brush);
+            for (y, a, b) in [(0, end(0), end(1)), (h - p, end(3), end(2))] {
+                cv.target.FillRectangle(&rect(a, y, w - b, y + p), pen);
             }
             // The pixel of a square corner belongs to the lines above.
-            let sides = [(end(0), end(3), &bare[0]), (end(1), end(2), &bare[1])].map(|(a, b, bare)| pieces(a.max(1), h - b.max(1), bare));
-            for (x, side) in [0, w - 1].into_iter().zip(&sides) {
+            let sides = [(end(0), end(3), &bare[0]), (end(1), end(2), &bare[1])].map(|(a, b, bare)| pieces(a.max(p), h - b.max(p), bare));
+            for (x, side) in [0, w - p].into_iter().zip(&sides) {
                 for &(a, b) in side {
-                    cv.target.FillRectangle(&rect(x, a, x + 1, b), &cv.brush);
+                    cv.target.FillRectangle(&rect(x, a, x + p, b), pen);
                 }
             }
             // No pixel twice, or it would be lighter: at both ends of a list the rim is the edge, and a line ends at the rim.
-            for &y in edges.iter().filter(|&&y| y > 0 && y < h - 1) {
-                let [left, right] = sides.each_ref().map(|s| s.iter().any(|&(a, b)| (a..b).contains(&y)) as i32);
-                cv.target.FillRectangle(&rect(left, y, w - right, y + 1), &cv.brush);
+            for &y in edges.iter().filter(|&&y| y > 0 && y < h - p) {
+                let [left, right] = sides.each_ref().map(|s| s.iter().any(|&(a, b)| (a..b).contains(&y)) as i32 * p);
+                cv.target.FillRectangle(&rect(left, y, w - right, y + p), hue.unwrap_or(pen));
             }
         }
+        Ok(())
     }
 
     /// The row a menu grew from, after a change: its colour, and the corners of its own menu.
@@ -630,6 +690,39 @@ impl Look {
                 let _ = InvalidateRect(Some(w.hwnd), Some(&r), false);
             }
         }
+    }
+
+    /// The light goes with the pointer: Windows itself paints a row again only when another one is selected.
+    fn follow(&mut self, to: Option<POINT>) -> Option<()> {
+        if !self.lit() {
+            return None;
+        }
+        let from = std::mem::replace(&mut self.pointer, to);
+        // The row it left as well: Windows may not have chosen it at all, see `menus::filter`.
+        for pt in [from, to].into_iter().flatten().filter(|_| from != to) {
+            let Some(w) = self.under(pt) else { continue };
+            // SAFETY: queries on an open menu window of ours.
+            unsafe {
+                let mut r = RECT::default();
+                if GetMenuItemRect(Some(w.hwnd), w.menu, MenuItemFromPoint(Some(w.hwnd), w.menu, pt) as u32, &mut r).is_ok() {
+                    let _ = OffsetRect(&mut r, -w.at.left, -w.at.top);
+                    let _ = InvalidateRect(Some(w.hwnd), Some(&r), false);
+                }
+            }
+        }
+        // Into another list or out of one: the open rows get their light back or lose it.
+        let list = |pt: Option<POINT>| Some(self.under(pt?)?.menu);
+        if list(from) != list(to) {
+            let open: Vec<usize> = self.wins.iter().filter_map(|w| w.joint.as_ref()?.from).collect();
+            open.into_iter().for_each(|n| self.repaint_row(n));
+        }
+        Some(())
+    }
+
+    /// The list at a point of the screen.
+    fn under(&self, pt: POINT) -> Option<&Win> {
+        // SAFETY: a plain call.
+        self.wins.iter().rev().find(|w| unsafe { PtInRect(&w.at, pt) }.as_bool())
     }
 
     /// Makes the canvas large enough.
@@ -680,7 +773,7 @@ impl Look {
                 let Some(cv) = &self.canvas else { break };
                 cv.target.BeginDraw();
                 cv.target.Clear(Some(&self.colours.bg));
-                self.rim(cv, &self.wins[i], part, &[]);
+                let _ = self.rim(cv, &self.wins[i], part, &[], None);
                 let _ = cv.finish().and_then(|_| Self::put(cv, dc, part));
             }
             ReleaseDC(Some(h), dc);
@@ -734,6 +827,7 @@ impl Look {
                 rows: Vec::new(),
                 wins: Vec::new(),
                 hooks: Vec::new(),
+                pointer: None,
                 colours,
             };
             if look.glass() {
@@ -759,6 +853,11 @@ impl Look {
 
     fn draw(&mut self, dis: &DRAWITEMSTRUCT) -> Result<()> {
         let r = dis.rcItem;
+        // For one row that has changed Windows asks for all of them.
+        // SAFETY: a plain query on the DC the menu gave us.
+        if !unsafe { RectVisible(dis.hDC, &r) }.as_bool() {
+            return Ok(());
+        }
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         self.grow_canvas(w, h)?;
         let (Some(row), Some(cv)) = (self.rows.get(dis.itemData.wrapping_sub(1)), &self.canvas) else { return Ok(()) };
@@ -766,14 +865,21 @@ impl Look {
         // The rest of a power row lies outside its window, see `on_menu_window`.
         let fw = self.power.as_ref().map_or(w, |p| p.at.right - p.at.left) as f32;
         let fh = h as f32;
-        let hot = dis.itemState.0 & ODS_SELECTED.0 != 0;
         let win = self.wins.iter().find(|w| w.menu == row.menu);
-        // Until Windows closes its submenu, also while the pointer is on another row. Power's button is a row whose list is open.
-        let is_open = |n: usize| {
-            let from = |w: &Win| w.joint.as_ref()?.from;
-            self.rows.get(n).is_some_and(|x| x.menu == row.menu && matches!(x.item.power, Some(PowerRow::Button))) || self.wins.iter().filter_map(from).any(|f| f == n)
-        };
+        // The light is where the pointer is, also while Windows still waits whether it goes to an open list.
+        let pointed = self.pointer.filter(|_| self.lit()).and_then(|p| Some((p, self.under(p)?)));
+        let here = pointed.filter(|(_, w)| w.menu == row.menu);
+        let at = here.map(|(p, w)| (p.x - w.at.left, p.y - w.at.top)).filter(|(x, y)| (r.left..r.right).contains(x) && (r.top..r.bottom).contains(y));
+        let hot = if pointed.is_some() { at.is_some() } else { dis.itemState.0 & ODS_SELECTED.0 != 0 };
         let n = dis.itemData - 1;
+        // Until Windows closes its submenu; in the new look no longer than the pointer is on it or in that list: whatever stayed
+        // on the row would look like a light that lags. Power's button is a row whose list is open.
+        let is_open = |k: usize| {
+            let from = |w: &Win| w.joint.as_ref()?.from;
+            let off = (k as i32 - n as i32) * (r.bottom - r.top);
+            let left = here.is_some_and(|(p, w)| !(r.left..r.right).contains(&(p.x - w.at.left)) || !(r.top + off..r.bottom + off).contains(&(p.y - w.at.top)));
+            self.rows.get(k).is_some_and(|x| x.menu == row.menu && matches!(x.item.power, Some(PowerRow::Button))) || !left && self.wins.iter().filter_map(from).any(|f| f == k)
+        };
         let open = is_open(n);
         // SAFETY: the DC and rectangle the menu gave us for this item; our own canvas.
         unsafe {
@@ -783,6 +889,7 @@ impl Look {
                 &cv.brush
             };
             let mut edges = Vec::new();
+            let mut hue: Option<ID2D1Brush> = None;
             t.BeginDraw();
             t.Clear(Some(&c.bg));
             if it.separator {
@@ -794,13 +901,45 @@ impl Look {
                     // Half of the stroke lies outside the row.
                     t.DrawRectangle(&row_rect, brush(&c.hot), 4.0 * sc, None);
                 } else if (open || hot) && self.glass() {
-                    // Clearer glass than around it, with a light edge. Next to an open row that one's edge is enough.
-                    t.Clear(Some(if let Some(PowerRow::Action(_, hue)) = &it.power { hue } else { &LIT }));
+                    let button = matches!(it.power, Some(PowerRow::Button));
+                    if !self.lit() {
+                        // Clearer glass than around it, with a light edge. Next to an open row that one's edge is enough.
+                        t.Clear(Some(if let Some(PowerRow::Action(_, hue)) = &it.power { hue } else { &LIT }));
+                    } else if hot || !button {
+                        let colour = match it.power {
+                            Some(PowerRow::Action(_, c)) => Some(light::lamp([c.r, c.g, c.b])),
+                            _ => it.icon.as_ref().and_then(icons::hue),
+                        };
+                        let still = (if it.bare { 12.0 } else { 20.0 }) * sc;
+                        let x = at.map_or(still, |(x, _)| (x - r.left) as f32);
+                        let mut ends = [0.0; 2];
+                        // The row this list came from, if it stands beside this one.
+                        if let Some((w, j)) = win.and_then(|w| Some((w, w.joint.as_ref()?)))
+                            && w.at.top + r.top < j.row.bottom
+                            && w.at.top + r.bottom > j.row.top
+                            && if j.left { r.right == w.at.right - w.at.left } else { r.left == 0 }
+                        {
+                            ends[j.left as usize] = light::FADE.1 * sc;
+                        }
+                        // Its own list, if it stands beside this row: a list from an inner column lies over the next one.
+                        if let Some((w, j)) = self.wins.iter().filter_map(|w| Some((w, w.joint.as_ref()?))).find(|(_, j)| j.from == Some(n)) {
+                            ends[!j.left as usize] = light::FADE.0 * sc;
+                            let beyond = POINT { x: if j.left { w.at.right - 1 } else { w.at.left }, y: j.row.top };
+                            if self.wins.iter().any(|o| o.menu != w.menu && PtInRect(&o.at, beyond).as_bool()) {
+                                t.FillRectangle(&row_rect, &light::dusk(t, if j.left { 0.0 } else { fw }, j.left, sc)?);
+                            }
+                        }
+                        let (fill, edge) = light::glow(t, row_rect, colour, x, ends, false)?;
+                        light::faded(t, row_rect, ends, || t.FillRectangle(&row_rect, &fill))?;
+                        hue = Some(edge);
+                    } else {
+                        hue = Some(t.CreateSolidColorBrush(&c.line, None)?.cast()?);
+                    }
                     if open || !is_open(n.wrapping_sub(1)) {
                         edges.push(r.top);
                     }
                     if open || !is_open(n + 1) {
-                        edges.push(r.bottom - 1);
+                        edges.push(r.bottom - self.pen());
                     }
                 } else if hot {
                     let hue = match it.power {
@@ -865,7 +1004,7 @@ impl Look {
                 }
             }
             if let Some(win) = win {
-                self.rim(cv, win, r, &edges);
+                self.rim(cv, win, r, &edges, hue.as_ref())?;
             }
             cv.finish()?;
             if let Some((h_icon, px)) = it.icon.as_ref().and_then(|k| Some((icons::cached(k)?, k.1 as i32))) {
@@ -902,6 +1041,12 @@ unsafe extern "system" fn on_message(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
     // SAFETY: lp is the MSG about to be delivered, which this hook may change.
     unsafe {
         let m = &mut *(lp.0 as *mut MSG);
+        if code == HC_ACTION as i32 && m.message == WM_KEYDOWN && ![VK_SHIFT, VK_CONTROL].contains(&VIRTUAL_KEY(m.wParam.0 as u16)) {
+            with(|l| l.follow(None));
+        }
+        if code == HC_ACTION as i32 && m.message == WM_MOUSEMOVE {
+            with(|l| if l.under(m.pt).is_none() { l.follow(None) } else { None });
+        }
         if code == HC_ACTION as i32
             && ((WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m.message) || (WM_NCMOUSEMOVE..=WM_NCMBUTTONDBLCLK).contains(&m.message))
             && let Some(at) = with(|l| l.wins.iter().rev().map(|w| w.at).find(|r| PtInRect(r, m.pt).as_bool()))
@@ -911,6 +1056,9 @@ unsafe extern "system" fn on_message(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
             let (x, y) = (m.lParam.0 as i16 as i32 + to.x - m.pt.x, (m.lParam.0 >> 16) as i16 as i32 + to.y - m.pt.y);
             m.lParam = LPARAM(((y << 16) | (x & 0xFFFF)) as isize);
             m.pt = to;
+            if m.message == WM_MOUSEMOVE {
+                with(|l| l.follow(Some(to)));
+            }
         }
         CallNextHookEx(None, code, wp, lp)
     }
@@ -1026,11 +1174,13 @@ unsafe fn place(h: HWND, p: &mut WINDOWPOS) {
 fn shown(menu: HMENU) {
     let root = with(|l| {
         let j = l.wins.iter().find(|w| w.menu == menu)?.joint.as_ref().filter(|j| j.from.is_none())?;
-        Some((l.root.as_mut()?.joined.take()?, j.left))
+        let root = l.root.as_mut().filter(|r| !r.joined)?;
+        root.joined = true;
+        Some((root.tell, j.left))
     });
-    if let Some((joined, left)) = root {
+    if let Some((tell, left)) = root {
         // SAFETY: the caller of `grow` keeps it alive while the menu is open.
-        unsafe { (*joined)(left) };
+        let _ = unsafe { (*tell)(Told::Joined(left)) };
     }
 }
 

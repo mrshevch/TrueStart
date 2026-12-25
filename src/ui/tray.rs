@@ -12,10 +12,10 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{PCWSTR, w};
 
 use super::menulook::{self, Item};
-use super::{menus, strings as s};
+use super::{light, menus, strings as s};
 use crate::config::{Language, Render};
 use crate::input::hooks;
-use crate::messages::{WM_APP_LANGUAGE, WM_APP_MENUS, WM_APP_MODE, WM_APP_RENDER, WM_APP_TRAY};
+use crate::messages::{WM_APP_LANGUAGE, WM_APP_LIGHT, WM_APP_MENUS, WM_APP_MODE, WM_APP_RENDER, WM_APP_TRAY};
 use crate::system::away::{self, Mode};
 use crate::system::stage2;
 use crate::win::message;
@@ -62,7 +62,7 @@ pub fn remove(hwnd: HWND) {
     }
 }
 
-/// `popup` counts these lines: 0 the switch, 2 and 3 the renderer, 4 and 5 the language, 6 the simple menus, 8 the exit.
+/// `popup` counts these lines: 0 the switch, 2 the look, 3 and 4 the renderer, 5 and 6 the language, 7 the simple menus, 9 the exit.
 fn items(first: s::Text, render: Render) -> Vec<Item> {
     let line = || Item { separator: true, ..Default::default() };
     let item = |text: s::Text, glyph, checked| Item { label: text.get().into(), glyph: Some(glyph), checked, ..Default::default() };
@@ -76,6 +76,7 @@ fn items(first: s::Text, render: Render) -> Vec<Item> {
     vec![
         item(first, "\u{E8AB}", false),
         line(),
+        item(s::TRAY_LIGHT, "\u{E790}", light::chosen()),
         group(s::RENDERING.get(), "\u{E7F4}", [(s::RENDER_GPU.get(), gpu), (s::RENDER_CPU.get(), !gpu)]),
         group(s::LANGUAGE, "\u{F2B7}", [(s::LANGUAGE_RU, ru), (s::LANGUAGE_EN, !ru)]),
         item(s::TRAY_SIMPLE, "\u{E8FD}", menulook::simple()),
@@ -87,11 +88,12 @@ fn items(first: s::Text, render: Render) -> Vec<Item> {
 /// The message that carries out a chosen setting; `None` for the other lines.
 fn setting(n: usize) -> Option<(u32, usize)> {
     Some(match n {
-        2 => (WM_APP_RENDER, Render::Hardware as usize),
-        3 => (WM_APP_RENDER, Render::Software as usize),
-        4 => (WM_APP_LANGUAGE, Language::Ru as usize),
-        5 => (WM_APP_LANGUAGE, Language::En as usize),
-        6 => (WM_APP_MENUS, 0),
+        2 => (WM_APP_LIGHT, 0),
+        3 => (WM_APP_RENDER, Render::Hardware as usize),
+        4 => (WM_APP_RENDER, Render::Software as usize),
+        5 => (WM_APP_LANGUAGE, Language::Ru as usize),
+        6 => (WM_APP_LANGUAGE, Language::En as usize),
+        7 => (WM_APP_MENUS, 0),
         _ => return None,
     })
 }
@@ -120,7 +122,7 @@ pub fn on_message(hwnd: HWND, wp: WPARAM, lp: LPARAM, render: Render) {
     match chosen {
         Some(0) if hooks::away() => go(hwnd, || change(Mode::Active)),
         Some(0) => go(hwnd, || change(Mode::Switched { blocked: false })),
-        Some(8) => go(hwnd, || change(Mode::Exited)),
+        Some(9) => go(hwnd, || change(Mode::Exited)),
         n => {
             if let Some((msg, choice)) = n.and_then(setting) {
                 // SAFETY: posting to our own window.
@@ -177,8 +179,9 @@ mod tests {
     fn each_line_of_the_menu_does_what_it_says() {
         let lines: Vec<Item> = items(s::TRAY_SWITCH, Render::Software).into_iter().flat_map(|mut i| if i.sub.is_empty() { vec![i] } else { std::mem::take(&mut i.sub) }).collect();
         let at = |label: &str| lines.iter().position(|i| i.label == label).unwrap();
-        assert_eq!((at(s::TRAY_SWITCH.get()), at(s::TRAY_EXIT.get()), lines.len()), (0, 8, 9));
+        assert_eq!((at(s::TRAY_SWITCH.get()), at(s::TRAY_EXIT.get()), lines.len()), (0, 9, 10));
         for (label, msg, choice) in [
+            (s::TRAY_LIGHT.get(), WM_APP_LIGHT, 0),
             (s::RENDER_GPU.get(), WM_APP_RENDER, Render::Hardware as usize),
             (s::RENDER_CPU.get(), WM_APP_RENDER, Render::Software as usize),
             (s::LANGUAGE_RU, WM_APP_LANGUAGE, Language::Ru as usize),
@@ -188,7 +191,7 @@ mod tests {
             assert_eq!(setting(at(label)), Some((msg, choice)), "{label}");
         }
         assert!(lines[at(s::RENDER_CPU.get())].checked && !lines[at(s::RENDER_GPU.get())].checked);
-        assert_eq!([0, 8].map(setting), [None, None]);
+        assert_eq!([0, 9].map(setting), [None, None]);
     }
 
     #[test]

@@ -94,6 +94,22 @@
 .item.amber.hot { background: rgb(150 82 0 / .55); }
 .powers .item { gap: var(--8); padding-right: calc(7 * var(--u)); }
 .powers .base { height: var(--button); padding-right: calc(26 * var(--u)); }
+/* The look "living light"; rows and lists: light.js */
+@media (forced-colors: none) {
+  .lit .row { --fill: none; --ring: none; border-radius: var(--8); }
+  .lit :is(.face, .field) { --fill: linear-gradient(#ffffff1b, #ffffff0f 50%, #ffffff0d 60%, #ffffff1f); --ring: linear-gradient(149deg, var(--a, #ffffff6b), var(--b, #ffffff1a) calc(19 * var(--u)), var(--z, #fff4) calc(42 * var(--u))); }
+  .lit .field { --a: #ffffff9e; --b: #ffffff3d; --z: #ffffff6b; border: 0; padding: 1px; background: var(--fill); }
+  .lit .block { --ring: linear-gradient(165deg, #ffffff6b, #ffffff1a 45%, #fff4); border-color: #0000; background: linear-gradient(#ffffff10, #ffffff0f 12%, #ffffff0d 90%, #ffffff12) border-box; }
+  .lit .held { --fill: #3d3d41; }
+  .lit .row::before { border: 0; background: var(--fill); }
+  /* In the rim the page is clear */
+  .lit .live { --in: #0000 calc(var(--12) / 2), #000 var(--12) calc(100% - var(--12)), #0000 calc(100% - var(--12) / 2); border-radius: var(--8); box-shadow: var(--shadow); }
+  .lit .panel { mask: linear-gradient(var(--in)) intersect, linear-gradient(90deg, var(--in)); }
+  .lit :is(.row, .field, .block, .live)::after, .lit .live::before { content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1px; background: var(--ring); pointer-events: none; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+  .lit .block::after { inset: -1px; }
+  .lit .live::before { padding: var(--12); backdrop-filter: brightness(1.25); }
+  .lit .live::after { --ring: linear-gradient(to bottom right, #fffe, #fff4 50%, #fffe); }
+}
 .simple { background: #2c2c2c; backdrop-filter: none; font-size: var(--12); border-radius: 0 !important; }
 .simple .item, .simple .rule { background: none; }
 .simple .item:is(.hot, .open) { background: #454545; }
@@ -116,6 +132,8 @@
 
 @media print, (prefers-reduced-transparency: reduce) {
   .acrylic { background-color: #23262d; backdrop-filter: none; }
+  .lit .panel { mask: none; }
+  .lit .live::before { display: none; }
 }
 @media (prefers-reduced-motion: reduce) {
   .nested { animation: none; }

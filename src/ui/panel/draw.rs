@@ -25,6 +25,7 @@ use crate::config::Render;
 use crate::search::EntryKind;
 use crate::ui::icons::{self, Key};
 use crate::ui::layout::{self, Place, Row, RowKind};
+use crate::ui::light;
 use crate::ui::menus;
 use crate::ui::searchbox::SearchBox;
 use crate::ui::strings as s;
@@ -176,6 +177,7 @@ impl Panel {
     pub(super) fn drop_target(&mut self) {
         self.avatar_bmp = None;
         self.bitmaps.clear();
+        self.lens_bmps.clear();
         self.target = None;
     }
 
@@ -267,8 +269,18 @@ impl Panel {
         Some((name, (px * self.scale()).round() as u32))
     }
 
-    /// Makes D2D bitmaps for cached row icons and asks the worker for missing ones; never extracts here.
+    /// Makes D2D bitmaps for the rim and for cached row icons, and asks the worker for missing ones; never extracts here.
     pub(super) fn sync_icons(&mut self) {
+        if let (true, Some(t)) = (self.lens_bmps.is_empty(), &self.target) {
+            let props = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
+            let make = |p: &super::lens::Part| {
+                let size = D2D_SIZE_U { width: p.w, height: p.px.len() as u32 / p.w };
+                // SAFETY: the pixels of the whole picture, which D2D copies.
+                unsafe { t.CreateBitmap(size, Some(p.px.as_ptr().cast()), p.w * 4, &props) }
+            };
+            // All or none: a rim with a side missing would look broken.
+            self.lens_bmps = self.lens.iter().map(make).collect::<Result<_>>().unwrap_or_default();
+        }
         // A missing folder keeps its cached icon but asks for none: a dead share would hold up the worker for 20 s.
         let missing = |k| matches!(k, RowKind::PinnedFolder(f) if !self.model.folder_info[f].1);
         for (k, missing) in self.rows.iter().filter_map(|r| Some((self.icon_key(r.kind)?, missing(r.kind)))).collect::<Vec<_>>() {
@@ -278,7 +290,8 @@ impl Panel {
             match icons::cached(&k) {
                 Some(h) => {
                     if let Some(b) = self.d2d_bitmap(h) {
-                        self.bitmaps.insert(k, b);
+                        let hue = icons::hue(&k);
+                        self.bitmaps.insert(k, (b, hue));
                     }
                 }
                 None if missing => {}
@@ -360,7 +373,8 @@ impl Panel {
         unsafe {
             t.Clear(Some(&rgba(0.0, 0.0, 0.0, 0.0)));
             let white = t.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 1.0), None)?;
-            let dim = t.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, DIM), None)?;
+            // The light at the bottom and the shading of the blocks make the ground brighter: less dimmed there, for the same contrast.
+            let dim = t.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, if light::on() { 0.88 } else { DIM }), None)?;
             let line = t.CreateSolidColorBrush(&rgba(1.0, 1.0, 1.0, 0.12), None)?;
             let accent = t.CreateSolidColorBrush(&self.accent, None)?;
             // A dragged row: opaque, so that the rows beneath do not show through, over a soft shadow.
@@ -378,20 +392,48 @@ impl Panel {
             let (face, edge, edge_focus) = (brush(0.08)?, brush(0.16)?, brush(0.32)?);
             let (lit, edge_hot) = (t.CreateSolidColorBrush(&LIT, None)?, t.CreateSolidColorBrush(&EDGE, None)?);
             let over: ID2D1DeviceContext = t.cast()?;
+            let pen = light::pen(sc);
             // The rim lies inside: Power's list covers its button exactly, and nothing may stick out.
-            let inner = |r: D2D_RECT_F| D2D_RECT_F { left: r.left + 0.5, top: r.top + 0.5, right: r.right - 0.5, bottom: r.bottom - 0.5 };
-            let rim = |r: D2D_RECT_F, b: &ID2D1SolidColorBrush| t.DrawRoundedRectangle(&shape(inner(r)), b, 1.0, None);
-            let control = |r: D2D_RECT_F, face: &ID2D1SolidColorBrush, edge: &ID2D1SolidColorBrush| {
+            let inner = |r: D2D_RECT_F| D2D_RECT_F { left: r.left + pen / 2.0, top: r.top + pen / 2.0, right: r.right - pen / 2.0, bottom: r.bottom - pen / 2.0 };
+            let rim = |r: D2D_RECT_F, b: &ID2D1Brush| {
+                // The curve of its outer edge is that of the shape itself.
+                let round = if light::on() { CORNER * sc - pen / 2.0 } else { CORNER * sc };
+                t.DrawRoundedRectangle(&D2D1_ROUNDED_RECT { rect: inner(r), radiusX: round, radiusY: round }, b, pen, None)
+            };
+            let control = |r: D2D_RECT_F, face: &ID2D1SolidColorBrush, edge: &ID2D1SolidColorBrush, hot: bool| -> Result<()> {
+                if light::on() {
+                    // How bright the edge is at the top left, in between and at the bottom right.
+                    let [a, b, c] = match edge.GetColor().a {
+                        a if a > 0.5 => [0.85, 0.55, 0.70],
+                        a if a > 0.3 => [0.62, 0.24, 0.42],
+                        _ => [0.42, 0.10, 0.27],
+                    };
+                    let (w, h) = (r.right - r.left, r.bottom - r.top);
+                    // A large block is shaded at its ends only.
+                    let shading = if h > 100.0 * sc { [(0.0, 0.063), (0.12, 0.06), (0.9, 0.05), (1.0, 0.072)] } else { light::SHADE[hot as usize] };
+                    let face = light::line(t, 1.0, (0.0, r.top), (0.0, r.bottom), &shading)?;
+                    t.FillRoundedRectangle(&shape(r), &face);
+                    rim(r, &light::line(t, 1.0, (r.left, r.top), (r.left + w.min(h) * 0.6, r.bottom), &[(0.0, a), (0.45, b), (1.0, c)])?.cast()?);
+                    return Ok(());
+                }
                 fill(inner(r), face);
                 rim(r, edge);
+                Ok(())
             };
-            let light = |r: D2D_RECT_F| {
+            // What the pointer is on. `at`: where the light stands; `control`: it has a shading under it.
+            let lit_up = |r: D2D_RECT_F, hue: Option<D2D1_COLOR_F>, at: f32, control: bool| -> Result<()> {
+                if light::on() {
+                    let (fill, edge) = light::glow(t, r, hue, at, [0.0; 2], control)?;
+                    t.FillRoundedRectangle(&shape(r), &fill);
+                    rim(r, &edge);
+                    return Ok(());
+                }
                 over.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_COPY);
                 fill(r, &lit);
                 over.SetPrimitiveBlend(D2D1_PRIMITIVE_BLEND_SOURCE_OVER);
                 rim(r, &edge_hot);
+                Ok(())
             };
-            let button = |r: D2D_RECT_F, hot: bool| if hot { light(r) } else { control(r, &face, &edge) };
             // Content padding from a container's edge; right rows already sit layout::I inside their block.
             let pad = |k: RowKind| if matches!(k, RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_) | RowKind::Todo(_) | RowKind::AddTodo) { PAD - layout::I } else { PAD } * sc;
             let hline = |x0: f32, x1: f32, y: f32| t.DrawLine(Vector2 { x: x0, y }, Vector2 { x: x1, y }, &line, 1.0, None);
@@ -399,12 +441,15 @@ impl Panel {
             // A light dark wash keeps white text readable over bright wallpapers.
             let wash = t.CreateSolidColorBrush(&rgba(0.0, 0.0, 0.0, WASH), None)?;
             t.FillRectangle(&rect(0.0, 0.0, self.size.0 as f32, self.size.1 as f32), &wash);
+            for (b, p) in self.lens_bmps.iter().zip(&self.lens) {
+                t.DrawBitmap(b, Some(&p.at), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
+            }
             // The right column sits on a block as tall as the left column (down to "All programs").
             let first_right = self.rows.iter().find(|r| matches!(r.kind, RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_)));
             let all = self.rows.iter().find(|r| r.kind == RowKind::AllPrograms);
             if let (Some(f), Some(a)) = (first_right, all) {
                 let i = (layout::I * sc).round();
-                button(D2D_RECT_F { left: f.x - i, top: f.y - i, right: f.x + f.w + i, bottom: a.y + a.h }, false);
+                control(D2D_RECT_F { left: f.x - i, top: f.y - i, right: f.x + f.w + i, bottom: a.y + a.h }, &face, &edge, false)?;
             }
 
             // Header: avatar (or an accent disc) and display name.
@@ -423,14 +468,14 @@ impl Panel {
             text(&self.name, &self.fonts.text, rect(name_x, cy - rad, self.rows.iter().find(|r| r.kind == RowKind::Notes).map_or(self.size.0 as f32, |r| r.x) - name_x - PAD * sc, 2.0 * rad), &white);
             let page = self.notes.open.then_some(&self.notes);
             if let Some(n) = page {
-                self.draw_page(t, n, &white, &dim, &|r| button(r, false))?;
+                self.draw_page(t, n, &white, &dim, &|r| control(r, &face, &edge, false))?;
             }
             // A line of typed text. A long one shows its end, where one types; breaks stand as "…".
-            let typed = |q: &SearchBox, hint: &str, on: bool, tr: D2D_RECT_F| -> Result<()> {
+            let typed = |q: &SearchBox, hint: &str, faint: &ID2D1SolidColorBrush, on: bool, tr: D2D_RECT_F| -> Result<()> {
                 let caret = |x: f32| t.FillRectangle(&rect(x, tr.top + 8.0 * sc, 1.0 * sc, tr.bottom - tr.top - 16.0 * sc), &white);
                 let on = on && self.caret == Some(true);
                 if q.text().is_empty() {
-                    text(hint, &self.fonts.text, tr, &dim);
+                    text(hint, &self.fonts.text, tr, faint);
                     if on {
                         caret(tr.left);
                     }
@@ -483,7 +528,7 @@ impl Panel {
             let held = self.drag.and_then(|d| Some((self.hot?, d.top?)));
             let order = self.rows.iter().copied().enumerate().filter(|&(i, _)| held.is_none_or(|(h, _)| h != i));
             for (i, r) in order.chain(held.map(|(i, y)| (i, Row { y, ..self.rows[i] }))) {
-                let hot = self.hot == Some(i) || r.kind == RowKind::Notes && self.icon_hot;
+                let hot = self.ahead.map_or(self.hot, |a| a.0) == Some(i) || r.kind == RowKind::Notes && self.icon_hot;
                 let area = page.and_then(|n| layout::band(r.kind).map(|b| n.at.bands[b]));
                 if let Some(a) = area {
                     if r.y >= a.y + a.h || r.y + r.h <= a.y {
@@ -494,7 +539,8 @@ impl Panel {
                 // Is this the field that is typed into?
                 let typing = page.is_some_and(|n| r.kind == match n.field { Field::Note => RowKind::Search, Field::Todo => RowKind::AddTodo, Field::Name => RowKind::ListName });
                 let chosen = matches!((page, r.kind), (Some(n), RowKind::Note(i)) if Some(&n.entries[i].path) == n.chosen.as_ref());
-                let open = self.open.filter(|&(o, _)| o == i);
+                // With the pointer on another row nothing stays here, although the list is still there.
+                let open = self.open.filter(|&(o, _)| o == i && (self.ahead.is_none() || hot));
                 let whole = rect(r.x, r.y, r.w, r.h);
                 let p = pad(r.kind);
                 // Rows with an icon column: the icon at the left edge, the text after it.
@@ -507,29 +553,62 @@ impl Panel {
                 };
                 // Dimmed text would be too faint on a highlight.
                 let quiet = if hot || chosen || open.is_some() { &white } else { &dim };
+                // The earlier look does not light up the field.
+                let light_x = self.ahead.map(|a| a.1).or(self.light_x);
+                let pointed = light::on() && hot && light_x.is_some();
+                let faint = if pointed { &white } else { &dim };
                 let label = rect(r.x + p + shift, r.y, r.w - 2.0 * p - shift, r.h);
+                let icon = self.icon_key(r.kind).and_then(|k| Some((self.bitmaps.get(&k)?, k.1 as f32)));
+                let hue = icon.and_then(|(b, _)| b.1);
+                // Without the pointer the light stands at the icon, on a small button in its middle.
+                let still = r.x + (p + if shift > 32.0 * sc { 12.0 } else { 10.0 } * sc).min(r.w / 2.0);
+                let at = light_x.filter(|_| hot).unwrap_or(still);
+                let light = |r| lit_up(r, hue, at, false);
+                // Under the pointer the light lies over the control; in the earlier look it takes its place.
+                let shaded = |edge: &ID2D1SolidColorBrush, hot: bool| -> Result<()> {
+                    if !hot || light::on() {
+                        control(whole, &face, edge, hot)?;
+                    }
+                    if hot { lit_up(whole, hue, at, true) } else { Ok(()) }
+                };
                 // Row backgrounds go under the icon, so a hover never washes it out. The row rect is the drawn rect.
                 match (r.kind, open) {
                     (_, Some((_, on_left))) => {
                         // One shape with its list: the side where they meet lies outside the clip.
                         let far = 2.0 * CORNER * sc;
-                        let (left, right) = layout::opened(&r, sc);
+                        let (left, right) = layout::opened(&r, sc, pen);
                         let whole = if on_left { D2D_RECT_F { left, ..whole } } else { D2D_RECT_F { right, ..whole } };
                         let long = if on_left { D2D_RECT_F { left: whole.left - far, ..whole } } else { D2D_RECT_F { right: whole.right + far, ..whole } };
                         t.PushAxisAlignedClip(&whole, D2D1_ANTIALIAS_MODE_ALIASED);
-                        light(long);
+                        if light::on() {
+                            let control = r.kind == RowKind::AllPrograms;
+                            t.FillRoundedRectangle(&shape(long), &light::dusk(t, if on_left { whole.left } else { whole.right }, on_left, sc)?);
+                            let end = light::FADE.0 * sc;
+                            let ends = if on_left { [end, 0.0] } else { [0.0, end] };
+                            let (glow, edge) = light::glow(t, whole, hue, at, ends, control)?;
+                            let shade = light::line(t, 1.0, (0.0, r.y), (0.0, r.y + r.h), &light::SHADE[1])?;
+                            light::faded(t, whole, ends, || {
+                                if control {
+                                    t.FillRoundedRectangle(&shape(long), &shade);
+                                }
+                                t.FillRoundedRectangle(&shape(long), &glow);
+                            })?;
+                            rim(long, &edge);
+                        } else {
+                            lit_up(long, None, 0.0, false)?;
+                        }
                         t.PopAxisAlignedClip();
                     }
                     // The brighter rim is where the keyboard is: in a field or on a row.
-                    _ if typing => control(whole, &face, if self.notes.keys { &edge } else { &edge_typing }),
-                    (RowKind::Search, _) => control(whole, &face, if page.is_some() { &edge } else { &edge_focus }),
-                    (RowKind::Notes, _) => button(whole, hot || page.is_some()),
+                    _ if typing => shaded(if self.notes.keys { &edge } else { &edge_typing }, pointed)?,
+                    (RowKind::Search, _) => shaded(if page.is_some() { &edge } else { &edge_focus }, pointed)?,
+                    (RowKind::Notes, _) => shaded(&edge, hot || page.is_some())?,
                     _ if page.is_some() && hot && self.notes.keys => {
-                        light(whole);
+                        light(whole)?;
                         rim(whole, &edge_typing);
                     }
-                    (RowKind::Note(_), _) if chosen => light(whole),
-                    (RowKind::AllPrograms | RowKind::Lock | RowKind::Sleep | RowKind::Power, _) => button(whole, hot),
+                    (RowKind::Note(_), _) if chosen => light(whole)?,
+                    (RowKind::AllPrograms | RowKind::Lock | RowKind::Sleep | RowKind::Power, _) => shaded(&edge, hot)?,
                     _ if hot && held.is_some() => {
                         for n in 1..=6 {
                             let e = n as f32 * sc;
@@ -539,15 +618,15 @@ impl Panel {
                         fill(whole, &lifted);
                         t.DrawRoundedRectangle(&shape(whole), &edge_hot, 1.0, None);
                     }
-                    _ if hot => light(whole),
+                    _ if hot => light(whole)?,
                     _ => {}
                 }
-                if let Some((b, px)) = self.icon_key(r.kind).and_then(|k| Some((self.bitmaps.get(&k)?, k.1 as f32))) {
+                if let Some(((b, _), px)) = icon {
                     let top = (r.y + (r.h - px) / 2.0).floor();
                     t.DrawBitmap(b, Some(&rect((r.x + p).round(), top, px, px)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
                 }
                 match r.kind {
-                    RowKind::Search if page.is_none() => typed(&self.search, s::SEARCH_PLACEHOLDER.get(), true, label)?,
+                    RowKind::Search if page.is_none() => typed(&self.search, s::SEARCH_PLACEHOLDER.get(), faint, true, label)?,
                     RowKind::Search | RowKind::AddTodo | RowKind::ListName => {
                         let (field, glyph) = match r.kind {
                             RowKind::Search => (Field::Note, "\u{E70F}"),
@@ -556,7 +635,7 @@ impl Panel {
                         };
                         let (q, hint) = self.notes.shown(field);
                         text(glyph, &self.fonts.icon, rect(r.x + p, r.y, 16.0 * sc, r.h), &white);
-                        typed(q, hint, typing, label)?;
+                        typed(q, hint, faint, typing, label)?;
                     }
                     RowKind::Notes => text("\u{E70B}", &self.fonts.icon, whole, &white),
                     RowKind::NewList => text("\u{E710}", &self.fonts.icon, whole, &white),
@@ -668,7 +747,7 @@ impl Panel {
     }
 
     /// Under the rows of the page: the sheet with its title and text, the captions and hints.
-    unsafe fn draw_page(&self, t: &ID2D1HwndRenderTarget, n: &Notes, white: &ID2D1SolidColorBrush, dim: &ID2D1SolidColorBrush, block: &dyn Fn(D2D_RECT_F)) -> Result<()> {
+    unsafe fn draw_page(&self, t: &ID2D1HwndRenderTarget, n: &Notes, white: &ID2D1SolidColorBrush, dim: &ID2D1SolidColorBrush, block: &dyn Fn(D2D_RECT_F) -> Result<()>) -> Result<()> {
         let sc = self.scale();
         let (at, pad) = (&n.at, PAD * sc);
         // SAFETY: as in `draw_content`.
@@ -679,7 +758,7 @@ impl Panel {
             };
             let clip = |r: layout::Rect| t.PushAxisAlignedClip(&rect(r.x, r.y, r.w, r.h), D2D1_ANTIALIAS_MODE_ALIASED);
             let sheet = at.sheet;
-            block(rect(sheet.x, sheet.y, sheet.w, sheet.h));
+            block(rect(sheet.x, sheet.y, sheet.w, sheet.h))?;
             if let (Some(e), Some(b)) = (n.entry(), self.rows.iter().find(|r| r.kind == RowKind::OpenNote)) {
                 text(&e.name, &self.fonts.title, rect(sheet.x + pad, b.y, b.x - sheet.x - 1.5 * pad, b.h), white);
             }
