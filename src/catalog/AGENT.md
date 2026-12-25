@@ -15,4 +15,5 @@ The program list, and the files of the pinned folders.
 - One unreadable item is skipped; it never ends the scan.
 - Scans run on workers only. Each worker starts through `win::com_thread`.
 - `recent.rs` reads nothing that may lie on the network: a dead share would hold up all files. Ask `reaches_network` first.
+- `recent.rs` leaves out the folder of the notes.
 - New logic goes into the pure files, where a test can reach it.

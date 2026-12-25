@@ -78,6 +78,28 @@ impl SearchBox {
         any
     }
 
+    /// Appends all of `t`, with its line breaks. True if the text changed.
+    pub fn paste_lines(&mut self, t: &str) -> bool {
+        let t: String = t.replace("\r\n", "\n").replace('\r', "\n").chars().filter(|c| !c.is_control() || matches!(c, '\n' | '\t')).collect();
+        if !t.is_empty() {
+            self.drop_selection();
+            self.text += &t;
+        }
+        !t.is_empty()
+    }
+
+    pub fn take(&mut self) -> String {
+        let t = std::mem::take(&mut self.text);
+        self.clear();
+        t
+    }
+
+    /// Text that was taken comes back, before what has been typed since.
+    pub fn put_back(&mut self, t: &str) {
+        let new = self.take();
+        self.text = if new.is_empty() { t.into() } else { format!("{t}\n{new}") };
+    }
+
     pub fn select_all(&mut self) {
         self.selected = !self.text.is_empty();
     }
@@ -149,6 +171,17 @@ mod tests {
         b.select_all();
         b.paste(&"я".repeat(1000));
         assert_eq!(b.text().chars().count(), PASTE_MAX);
+    }
+
+    #[test]
+    fn lines_are_kept_and_a_taken_text_comes_back() {
+        let mut b = with("x");
+        b.select_all();
+        assert!(b.paste_lines("a\r\n\tb\0\rc"));
+        assert_eq!(b.take(), "a\n\tb\nc");
+        b.insert('d');
+        b.put_back("abc");
+        assert_eq!(b.text(), "abc\nd");
     }
 
     #[test]

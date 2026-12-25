@@ -8,6 +8,7 @@ The panel's window, one `Panel` split by job.
 | `input.rs` | Window messages: pointer, keys, typing, timers |
 | `activate.rs` | What a row does |
 | `draw.rs` | Direct2D drawing |
+| `notes.rs` | The page of notes: its state, keys and rows; the files belong to `crate::notes` |
 
 - `show` is the measured path to the first frame, 50 ms at most. No disk or catalog work before it is drawn.
 - The order in `show` matters: cloaked, shown, in front, drawn, uncloaked. Another order gives grey instead of acrylic, or a
@@ -21,4 +22,7 @@ The panel's window, one `Panel` split by job.
 - Dimmed text must keep a contrast of 4.5 over a white window: `WASH` and `DIM` in `draw.rs` belong together, and so does `LIT`, the
   highlight. The menus use all three.
 - `Panel::open` is the row whose list is open. It is set when the list appears, not before: a slow folder is read first.
+- On the page of notes `hot` means the pointer or the keyboard; only with `notes.keys` do Enter, Space and Del mean the row. Without it the
+  keys belong to the field, or a resting pointer would swallow what is typed.
+- An answer for the page carries its `turn`. One of an older page must not change this one, but its text still comes back.
 - Check GPU and CPU rendering after a change in `draw.rs`.

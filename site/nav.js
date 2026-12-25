@@ -1,4 +1,4 @@
-// Marks the section on the screen in the taskbar, and loads the pictures below the first screen on scrolling.
+// Marks the section in the taskbar and loads the pictures on scrolling.
 const links = [...document.querySelectorAll('.taskbar a[href^="#"]')];
 const load = () => {
   for (const picture of document.querySelectorAll("noscript:not(.menu *)")) picture.outerHTML = picture.textContent;

@@ -31,6 +31,17 @@ pub enum RowKind {
     /// Search mode: the n-th result, and the trailing "search in Explorer" row.
     Result(usize),
     Explorer,
+    /// The button in the corner, on every page: it turns the page of notes on and off.
+    Notes,
+    /// The page of notes, left: "+" beside "To-dos", the name of a new list, the n-th list or note, the folder.
+    NewList,
+    ListName,
+    Note(usize),
+    NotesFolder,
+    /// Right: open in the editor, the n-th to-do, the field for the next one.
+    OpenNote,
+    Todo(usize),
+    AddTodo,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -83,6 +94,12 @@ const SEP: f32 = 9.0;
 /// Section caption band above the pinned and the recent programs.
 pub const CAPTION: f32 = 24.0;
 const RESULT_ROW: f32 = 36.0;
+/// The square buttons for the notes and for the editor.
+const NOTES_W: f32 = 32.0;
+/// The lists and notes take this much of the width; the sheet gets the rest.
+const LISTS_SHARE: f32 = 0.397;
+/// The title of the sheet, with the space around it.
+const SHEET_HEAD: f32 = I + NOTES_W + G;
 /// The lowest menu (px at 96 DPI) that still shows the five standard folders and every right-column row.
 pub const MIN_H: f32 = 654.0;
 
@@ -166,6 +183,7 @@ pub fn layout(c: &Counts, scale: f32, h: f32) -> (f32, f32, Vec<Row>) {
     rows.push(row(right_x, fy, POWER_H, POWER_H, RowKind::Lock));
     rows.push(row(right_x + step, fy, POWER_H, POWER_H, RowKind::Sleep));
     rows.push(row(right_x + 2.0 * step, fy, right_w - 2.0 * step, POWER_H, RowKind::Power));
+    rows.push(row(w - M - NOTES_W, M, NOTES_W, NOTES_W, RowKind::Notes));
     (w * s, h, rows)
 }
 
@@ -183,14 +201,139 @@ pub fn search_layout(n: usize, scale: f32, w: f32, h: f32) -> (f32, f32, Vec<Row
     let mut rows = vec![row(SEARCH_Y, SEARCH_H, RowKind::Search)];
     rows.extend((0..n).map(|i| row(TOP + i as f32 * RESULT_ROW, RESULT_ROW, RowKind::Result(i))));
     rows.push(row(TOP + n as f32 * RESULT_ROW, RESULT_ROW, RowKind::Explorer));
+    rows.push(self::row(s, w / s - M - NOTES_W, M, NOTES_W, NOTES_W, RowKind::Notes));
     (w, h, rows)
+}
+
+/// What the page of notes holds.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Page {
+    pub lists: usize,
+    pub notes: usize,
+    /// A new list is being named.
+    pub naming: bool,
+    /// The files have been read.
+    pub loaded: bool,
+    /// One is chosen, so the sheet has a title and the button for the editor.
+    pub chosen: bool,
+    pub todos: usize,
+    /// To-dos can be added.
+    pub add: bool,
+    /// Height of the text on the sheet, and of an error (window px).
+    pub text: f32,
+    pub error: f32,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Rect {
+    pub x: f32,
+    pub y: f32,
+    pub w: f32,
+    pub h: f32,
+}
+
+impl Rect {
+    pub fn holds(&self, x: f32, y: f32) -> bool {
+        x >= self.x && x < self.x + self.w && y >= self.y && y < self.y + self.h
+    }
+}
+
+/// The page of notes, in window px.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct PageLayout {
+    pub rows: Vec<Row>,
+    /// What scrolls: the lists and notes, and below its title the sheet. Rows may stick out of them.
+    pub bands: [Rect; 2],
+    /// How far each is scrolled, and how far it can be.
+    pub scroll: [f32; 2],
+    pub max: [f32; 2],
+    pub sheet: Rect,
+    /// Tops of the captions "To-dos" and "Notes".
+    pub captions: [f32; 2],
+    /// Where an error is shown.
+    pub error: Rect,
+}
+
+/// The band that a row scrolls with.
+pub fn band(k: RowKind) -> Option<usize> {
+    match k {
+        RowKind::NewList | RowKind::ListName | RowKind::Note(_) => Some(0),
+        RowKind::Todo(_) | RowKind::AddTodo => Some(1),
+        _ => None,
+    }
+}
+
+/// The page of notes in the place of the two columns of `home`; header, field and footer are those of `home`.
+pub fn page_layout(p: &Page, scale: f32, w: f32, h: f32, home: &[Row], scroll: [f32; 2]) -> PageLayout {
+    let s = scale;
+    let (width, bottom) = ((w / s).round(), h / s - FOOTER);
+    let left_w = ((width - 2.0 * M - G) * LISTS_SHARE).round();
+    let sheet_x = M + left_w + G;
+    let sheet_w = width - M - sheet_x;
+    let place = |x, y, w, rh| {
+        let r = row(s, x, y, w, rh, RowKind::Notes);
+        Rect { x: r.x, y: r.y, w: r.w, h: r.h }
+    };
+    let folder_y = bottom - LEFT_ROW;
+    let bands = [place(M, TOP, left_w, folder_y - G - TOP), place(sheet_x, TOP + SHEET_HEAD, sheet_w, bottom - TOP - SHEET_HEAD - I)];
+    let n = (p.lists + p.notes) as f32 + p.naming as u8 as f32;
+    // Without a note its hint takes a row.
+    let left_h = (2.0 * CAPTION + (n + (p.notes == 0) as u8 as f32) * LEFT_ROW) * s;
+    let right_h = ((p.todos + p.add as usize) as f32 * RIGHT_ROW) * s + p.text;
+    let max = [(left_h - bands[0].h).max(0.0).ceil(), (right_h - bands[1].h).max(0.0).ceil()];
+    let scroll = [scroll[0].clamp(0.0, max[0]).round(), scroll[1].clamp(0.0, max[1]).round()];
+    let up = |mut r: Row, by: f32| {
+        r.y -= by;
+        r
+    };
+    let mut rows: Vec<Row> = home.iter().filter(|r| r.kind == RowKind::Search).copied().collect();
+    let left = |y, kind| up(row(s, M, y, left_w, LEFT_ROW, kind), scroll[0]);
+    let mut y = TOP + CAPTION;
+    if p.loaded {
+        rows.push(up(row(s, M + left_w - CAPTION - I, TOP, CAPTION, CAPTION, RowKind::NewList), scroll[0]));
+    }
+    if p.naming {
+        rows.push(left(y, RowKind::ListName));
+        y += LEFT_ROW;
+    }
+    for i in 0..p.lists + p.notes {
+        if i == p.lists {
+            y += CAPTION;
+        }
+        rows.push(left(y, RowKind::Note(i)));
+        y += LEFT_ROW;
+    }
+    rows.push(row(s, M, folder_y, left_w, LEFT_ROW, RowKind::NotesFolder));
+    if p.chosen {
+        rows.push(row(s, width - M - I - NOTES_W, TOP + I, NOTES_W, NOTES_W, RowKind::OpenNote));
+    }
+    let todo = |i: usize, kind| up(row(s, sheet_x + I, TOP + SHEET_HEAD + i as f32 * RIGHT_ROW, sheet_w - 2.0 * I, RIGHT_ROW, kind), scroll[1]);
+    rows.extend((0..p.todos).map(|i| todo(i, RowKind::Todo(i))));
+    if p.add {
+        rows.push(todo(p.todos, RowKind::AddTodo));
+    }
+    rows.extend(home.iter().filter(|r| footer(r.kind) || r.kind == RowKind::Notes));
+    let lists = p.lists as f32 + p.naming as u8 as f32;
+    let caption = |y: f32| (y * s).round() - scroll[0];
+    PageLayout {
+        rows,
+        bands,
+        scroll,
+        max,
+        sheet: place(sheet_x, TOP, sheet_w, bottom - TOP),
+        captions: [caption(TOP), caption(TOP + CAPTION + lists * LEFT_ROW)],
+        // Down to the lower edge of a row, or it would cut one in two.
+        error: place(M, TOP, left_w, CAPTION + ((p.error / s + G - CAPTION) / LEFT_ROW).ceil().max(1.0) * LEFT_ROW),
+    }
 }
 
 /// The row under (x, y) in window pixels. Searched from the end, so the fixed rows
 /// (All programs, Power) win over middle-band rows that overflow beneath them.
-pub fn hit(rows: &[Row], x: f32, y: f32) -> Option<usize> {
+/// `bands` of the page of notes: a row that is scrolled out of its band is not there.
+pub fn hit(rows: &[Row], x: f32, y: f32, bands: Option<&[Rect; 2]>) -> Option<usize> {
+    let seen = |r: &Row| bands.zip(band(r.kind)).is_none_or(|(bands, b)| bands[b].holds(x, y));
     rows.iter()
-        .rposition(|r| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h)
+        .rposition(|r| x >= r.x && x < r.x + r.w && y >= r.y && y < r.y + r.h && seen(r))
 }
 
 #[derive(PartialEq)]
@@ -203,8 +346,9 @@ enum Col {
 fn col(k: RowKind) -> Col {
     match k {
         RowKind::PinnedProgram(_) | RowKind::Frequent(_) | RowKind::AllPrograms => Col::Left,
-        RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_) => Col::Right,
-        RowKind::Search | RowKind::Lock | RowKind::Sleep | RowKind::Power | RowKind::Result(_) | RowKind::Explorer => Col::Full,
+        RowKind::NewList | RowKind::ListName | RowKind::Note(_) | RowKind::NotesFolder => Col::Left,
+        RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_) | RowKind::OpenNote | RowKind::Todo(_) | RowKind::AddTodo => Col::Right,
+        RowKind::Search | RowKind::Lock | RowKind::Sleep | RowKind::Power | RowKind::Result(_) | RowKind::Explorer | RowKind::Notes => Col::Full,
     }
 }
 
@@ -252,7 +396,7 @@ pub fn navigate(rows: &[Row], current: usize, nav: Nav) -> usize {
         Nav::Down => match cc {
             // Search sits above both columns: the first left row (stored before the right ones).
             Col::Full if cur.kind == RowKind::Search => {
-                rows.iter().position(|r| col(r.kind) != Col::Full).unwrap_or(current)
+                rows.iter().position(|r| col(r.kind) != Col::Full && r.kind != RowKind::NewList).unwrap_or(current)
             }
             Col::Full => current,
             _ => {
@@ -271,7 +415,8 @@ pub fn navigate(rows: &[Row], current: usize, nav: Nav) -> usize {
         },
         Nav::Up => match cc {
             Col::Full if footer(cur.kind) => pick(
-                &mut (0..rows.len()).filter(|&i| col(rows[i].kind) != Col::Full),
+                // What is scrolled out below is not the lowest one.
+                &mut (0..rows.len()).filter(|&i| col(rows[i].kind) != Col::Full && band(rows[i].kind).is_none()),
                 &|r| -r.y,
             ),
             Col::Full => current,
@@ -308,6 +453,33 @@ mod tests {
     }
     fn idx(rows: &[Row], k: RowKind) -> usize {
         rows.iter().position(|r| r.kind == k).unwrap()
+    }
+
+    #[test]
+    fn the_page_of_notes_keeps_header_and_footer_and_scrolls_to_every_row() {
+        for scale in [1.0, 1.25, 1.5, 2.0] {
+            let (w, h, home) = layout(&c(2, 8, 2), scale, 654.0 * scale);
+            let page = |p: &Page, scroll| page_layout(p, scale, w, h, &home, scroll);
+            let p = Page { lists: 9, notes: 1000, loaded: true, chosen: true, todos: 40, add: true, ..Default::default() };
+            let (top, end) = (page(&p, [0.0; 2]), page(&p, [1e9; 2]));
+            for k in [RowKind::Search, RowKind::Lock, RowKind::Sleep, RowKind::Power, RowKind::Notes] {
+                assert_eq!(home[idx(&home, k)], top.rows[idx(&top.rows, k)]);
+            }
+            let inside = |l: &PageLayout, k| {
+                let (r, b) = (l.rows[idx(&l.rows, k)], l.bands[band(k).unwrap()]);
+                r.y >= b.y - 1.0 && r.y + r.h <= b.y + b.h + 1.0
+            };
+            assert!(inside(&top, RowKind::Note(0)) && inside(&top, RowKind::Todo(0)));
+            assert!(!inside(&top, RowKind::Note(1008)) && inside(&end, RowKind::Note(1008)) && inside(&end, RowKind::AddTodo));
+            assert_eq!(end.scroll, end.max);
+            // The columns end where those of the programs do.
+            let (all, folder) = (home[idx(&home, RowKind::AllPrograms)], top.rows[idx(&top.rows, RowKind::NotesFolder)]);
+            assert_eq!((all.y, all.h), (folder.y, folder.h));
+            assert_eq!(top.sheet.x + top.sheet.w, home[0].x + home[0].w);
+            assert_eq!(page(&Page { lists: 1, loaded: true, ..Default::default() }, [50.0; 2]).scroll, [0.0; 2]);
+            // Up from the footer: the folder, not a note scrolled out of sight.
+            assert_eq!(navigate(&top.rows, idx(&top.rows, RowKind::Lock), Nav::Up), idx(&top.rows, RowKind::NotesFolder));
+        }
     }
 
     #[test]
@@ -381,7 +553,7 @@ mod tests {
     fn search_layout_keeps_menu_size() {
         let (w, h, rows) = search_layout(3, 1.0, 536.0, 670.0);
         assert_eq!((w, h), (536.0, 670.0));
-        assert_eq!(rows.len(), 5); // search, 3 results, Explorer
+        assert_eq!(rows.len(), 6); // search, 3 results, Explorer, the button for the notes
         assert_eq!(rows[4].kind, RowKind::Explorer);
         assert_eq!((rows[1].x, rows[1].y, rows[1].w), (12.0, 104.0, 512.0));
     }
@@ -391,8 +563,8 @@ mod tests {
         let (_, _, rows) = layout(&c(2, 0, 1), 1.0, 2000.0);
         let p1 = idx(&rows, RowKind::PinnedProgram(1));
         let r = rows[p1];
-        assert_eq!(hit(&rows, r.x + 10.0, r.y + r.h / 2.0), Some(p1));
-        assert_eq!(hit(&rows, 100.0, 30.0), None); // header
+        assert_eq!(hit(&rows, r.x + 10.0, r.y + r.h / 2.0, None), Some(p1));
+        assert_eq!(hit(&rows, 100.0, 30.0, None), None); // header
     }
 
     #[test]

@@ -3,6 +3,8 @@
 const EN: &str = include_str!("../site/index.html");
 const RU: &str = include_str!("../site/ru/index.html");
 const MENU: &str = include_str!("../site/menu.js");
+/// Loaded at a press on its button, so it does not count for the first screen.
+const NOTES: &str = include_str!("../site/notes.js");
 
 fn values<'a>(page: &'a str, attribute: &str) -> Vec<&'a str> {
     let start = format!(" {attribute}=\"");
@@ -33,7 +35,9 @@ fn pages_load_nothing_from_other_sites() {
         assert!(files.len() > 2 && files.iter().all(|file| !file.contains("//")), "{files:?}");
     }
     assert!(!include_str!("../site/style.css").contains("//") && !include_str!("../site/menu.css").contains("//"));
-    assert!(!MENU.contains("http"));
+    assert!(!MENU.contains("http") && !NOTES.contains("http"));
+    // Nothing that is written on the page of notes is kept.
+    assert!(["Storage", "cookie", "indexedDB", "fetch"].iter().all(|word| !NOTES.contains(word)));
 }
 
 #[test]
@@ -49,14 +53,14 @@ fn taskbar_links_lead_to_a_section() {
 fn menu_says_what_the_program_says() {
     let strings = include_str!("../src/ui/strings.rs");
     let pages = include_str!("../src/search/settings_pages.rs");
-    let block = |start: &str, end: &str| MENU.split_once(start).unwrap().1.split_once(end).unwrap().0.lines().map(str::trim).filter(|line| !line.is_empty());
-    let texts: Vec<_> = block("const T = {", "};").collect();
-    assert!(texts.len() > 30);
+    let block = |file: &'static str, start: &str, end: &str| file.split_once(start).unwrap().1.split_once(end).unwrap().0.lines().map(str::trim).filter(|line| !line.is_empty());
+    let texts: Vec<_> = block(MENU, "const T = {", "};").chain(block(NOTES, "const T = {", "};")).collect();
+    assert!(texts.len() > 40);
     for line in texts {
         let (name, pair) = line.strip_suffix("],").unwrap().split_once(": [").unwrap();
         assert!(strings.contains(&format!("pub const {name}: Text = Text({pair});")), "{line}");
     }
-    let settings: Vec<_> = block("const PAGES = [", "];").collect();
+    let settings: Vec<_> = block(MENU, "const PAGES = [", "];").collect();
     assert!(settings.len() > 10);
     for line in settings {
         let pair = line.strip_prefix('[').unwrap().strip_suffix("],").unwrap();
@@ -70,7 +74,7 @@ fn menu_says_what_the_program_says() {
 
 #[test]
 fn copy_of_the_menu_brings_no_notifications() {
-    for text in [MENU, include_str!("../site/menu.css"), EN, RU] {
+    for text in [MENU, NOTES, include_str!("../site/menu.css"), EN, RU] {
         assert!(!text.contains("toast") && !text.contains("role=\"status\""));
     }
 }

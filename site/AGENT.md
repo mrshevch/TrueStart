@@ -8,6 +8,7 @@ The public page in the style of Windows 11: `index.html` in English, `ru/index.h
 | `nav.js` | Marks the section on the screen in the taskbar and loads the pictures below on scrolling. Without it the page still works |
 | `ocean.js` | The ocean: water, bubbles and fish on two canvases, the pointer, the presses and the button. Until it has loaded, and without it, the still ocean of `style.css` stands |
 | `menu.js`, `menu.css` | The working copy of the menu on the first screen. It starts nothing, and says nothing about it: a click only closes the open lists |
+| `notes.js` | The page of notes of that copy, with its own styles; loaded at the first press of its button and not counted for the first screen |
 | `menu.svg` | Drawings of the copy. Our own: Microsoft's icons may not be used on a site |
 | `icons.svg` | The icons of the page, used as `icons.svg#name`. The copy takes a few of them |
 | `wallpaper.svg` | The still ocean behind the glass, 1920 x 1000 |

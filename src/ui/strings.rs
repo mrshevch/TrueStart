@@ -106,6 +106,64 @@ pub fn explorer_row(q: &str) -> String {
     if russian() { format!("Искать «{q}» в Проводнике") } else { format!("Search for “{q}” in File Explorer") }
 }
 
+pub const NOTES_TIP: Text = Text("Заметки и дела (Tab)", "Notes and to-dos (Tab)");
+pub const NOTES_BACK: Text = Text("К программам (Shift+Tab)", "Back to programs (Shift+Tab)");
+pub const QUICK_NOTE: Text = Text("Быстрая заметка", "Quick note");
+pub const ANOTHER_NOTE: Text = Text("Ещё заметка", "Another note");
+pub const ANOTHER_TODO: Text = Text("Ещё дело", "Another to-do");
+pub const NEW_LIST: Text = Text("Новый список", "New list");
+/// The caption of the lists, and the name of the first one.
+pub const TODOS: Text = Text("Дела", "To-dos");
+pub const NOTES: Text = Text("Заметки", "Notes");
+/// The name of a note whose first line gives none.
+pub const NOTE: Text = Text("Заметка", "Note");
+pub const OPEN_NOTES: Text = Text("Открыть папку", "Open folder");
+pub const OPEN_IN_EDITOR: Text = Text("Открыть в редакторе", "Open in the editor");
+pub const MORE_IN_EDITOR: Text = Text("Дальше в редакторе", "More in the editor");
+pub const NO_NOTES: Text = Text("Напишите вверху и нажмите Enter", "Type above and press Enter");
+pub const READING_NOTES: Text = Text("Читаю заметки…", "Reading notes…");
+pub const DELETE: Text = Text("Удалить", "Delete");
+pub const DONE: Text = Text("сделано", "done");
+pub const NOT_DONE: Text = Text("не сделано", "not done");
+pub const ALL_DONE: Text = Text("Всё сделано", "All done");
+pub const EMPTY_LIST: Text = Text("Пока пусто", "Nothing yet");
+pub const JUST_NOW: Text = Text("Сейчас", "Just now");
+pub const YESTERDAY: Text = Text("Вчера", "Yesterday");
+pub const NOTES_AWAY: Text = Text("папка «Notes» недоступна.", "the folder “Notes” is not available.");
+pub const FILE_BUSY: Text = Text("файл занят другой программой.", "another program is using the file.");
+pub const FILE_GONE: Text = Text("файла больше нет.", "the file is gone.");
+pub const NO_ACCESS: Text = Text("файл только для чтения или нет доступа.", "the file is read-only or access is denied.");
+pub const DISK_FULL: Text = Text("на диске нет места.", "the disk is full.");
+pub const NOT_IN_ENCODING: Text = Text("в кодировке файла нет таких символов.", "the file’s encoding lacks these characters.");
+pub const LIST_TOO_LONG: Text = Text("список слишком длинный для меню.", "the list is too long for the menu.");
+
+pub fn done_of(done: usize, all: usize) -> String {
+    if russian() { format!("Сделано {done} из {all}") } else { format!("{done} of {all} done") }
+}
+
+pub fn more_lines(n: usize) -> String {
+    if !russian() {
+        return format!("{n} more lines");
+    }
+    let word = match (n % 10, n % 100) {
+        (_, 11..=14) => "строк",
+        (1, _) => "строка",
+        (2..=4, _) => "строки",
+        _ => "строк",
+    };
+    format!("Ещё {n} {word}")
+}
+
+/// `retry`: the text is back in its field, and Enter tries again.
+pub fn note_failed(why: &str, retry: bool) -> String {
+    match (russian(), retry) {
+        (true, true) => format!("Не удалось сохранить: {why} Enter – попробовать ещё раз"),
+        (true, false) => format!("Не получилось: {why}"),
+        (false, true) => format!("Could not save: {why} Press Enter to try again"),
+        (false, false) => format!("That did not work: {why}"),
+    }
+}
+
 pub const PIN_TO_TRUESTART: Text = Text("Закрепить в TrueStart", "Pin to TrueStart");
 pub const PIN_REJECTED: Text = Text(
     "Закрепить можно только программы (.exe, .lnk) и папки с этого компьютера.",
