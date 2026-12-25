@@ -188,9 +188,9 @@ pub fn layout(c: &Counts, scale: f32, h: f32) -> (f32, f32, Vec<Row>) {
 }
 
 /// From where to where a row reaches while its list is open. In the right column it goes on to the rim of the right block: the list
-/// covers that line with its own.
-pub fn opened(r: &Row, scale: f32) -> (f32, f32) {
-    let i = if matches!(r.kind, RowKind::Recent | RowKind::PinnedFolder(_)) { (I * scale).round() - 1.0 } else { 0.0 };
+/// covers that line, `pen` px wide, with its own.
+pub fn opened(r: &Row, scale: f32, pen: f32) -> (f32, f32) {
+    let i = if matches!(r.kind, RowKind::Recent | RowKind::PinnedFolder(_)) { (I * scale).round() - pen } else { 0.0 };
     (r.x - i, r.x + r.w + i)
 }
 
@@ -523,9 +523,11 @@ mod tests {
             // The buttons under the block are as wide as the block; its rim is the outermost pixel.
             let (lock, power) = (rows[idx(&rows, RowKind::Lock)], rows[idx(&rows, RowKind::Power)]);
             let [recent, folder] = [RowKind::Recent, RowKind::PinnedFolder(0)].map(|k| rows[idx(&rows, k)]);
-            assert_eq!(opened(&recent, scale), opened(&folder, scale));
-            assert_eq!(opened(&folder, scale), (lock.x + 1.0, power.x + power.w - 1.0), "{scale}");
-            assert_eq!(opened(&power, scale), (power.x, power.x + power.w));
+            for pen in [1.0, 2.0] {
+                assert_eq!(opened(&recent, scale, pen), opened(&folder, scale, pen));
+                assert_eq!(opened(&folder, scale, pen), (lock.x + pen, power.x + power.w - pen), "{scale}");
+                assert_eq!(opened(&power, scale, pen), (power.x, power.x + power.w));
+            }
         }
     }
 

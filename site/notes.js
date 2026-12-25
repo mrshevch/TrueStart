@@ -88,6 +88,17 @@ const css = `
 .notes [aria-checked=true] path { visibility: visible; }
 .notes [aria-checked=true]:not(:hover) { color: rgb(255 255 255 / .83); }
 .notes [aria-checked=true] span { text-decoration: line-through; }
+/* The look "living light": the colours are those of menu.css */
+@media (forced-colors: none) {
+  .lit .noted [aria-label="${pick(["Заметки и дела", "Notes and to-dos"])}"] { --fill: var(--glow); --ring: var(--rim); }
+  .lit .notes :is(h3, .title) button { --icon: 50%; }
+  .lit .notes :is(button, form, .sheet) { position: relative; background-origin: border-box; }
+  .lit .notes > form { --rim: linear-gradient(149deg, #ffffff9e, #ffffff3d 19u, #ffffff6b 42u); border-color: transparent; background: linear-gradient(#ffffff1b, #ffffff0f 50%, #ffffff0d 60%, #ffffff1f) border-box; }
+  .lit .notes > form:focus-within { --rim: linear-gradient(#fff9 0 0); }
+  .lit .notes button:is(:hover, [aria-current]) { border-color: transparent; background-image: var(--glow); background-color: transparent; }
+  .lit .notes .sheet { border-color: transparent; background: linear-gradient(#ffffff10, #ffffff0f 12%, #ffffff0d 90%, #ffffff12) border-box; }
+  .lit .notes :is(button:is(:hover, [aria-current]), .sheet, .notes > form)::after { content: ""; position: absolute; inset: -1px; border-radius: inherit; padding: 1px; background: var(--rim, linear-gradient(165deg, #ffffff6b, #ffffff1a 45%, #ffffff45)); pointer-events: none; mask: linear-gradient(#000 0 0) content-box exclude, linear-gradient(#000 0 0); }
+}
 @media (pointer: coarse) { .notes input { font-size: max(16px, 14u); } }
 @media (forced-colors: active) {
   .notes :is(form, .sheet, button[aria-current], button:hover) { border-color: ButtonBorder; }

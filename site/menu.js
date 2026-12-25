@@ -1,6 +1,6 @@
 // A working copy of the menu, after src/ui. It starts nothing.
 const page = document.documentElement, { lang } = page, ru = lang === "ru";
-const pick = (texts) => texts[ru ? 0 : 1];
+export const pick = (texts) => texts[ru ? 0 : 1];
 
 // As in src/ui/strings.rs: tests/site.rs compares them.
 const T = {
@@ -26,6 +26,7 @@ const T = {
   CLOSE_LIST: ["Закрыть список", "Close the list"],
   TRAY_SWITCH: ["Стандартный Пуск", "Windows Start menu"],
   TRAY_RETURN: ["Вернуть TrueStart", "Return to TrueStart"],
+  TRAY_LIGHT: ["Живой свет", "Living light"],
   TRAY_SIMPLE: ["Простые меню", "Simple menus"],
   TRAY_EXIT: ["Выход", "Exit"],
   TRAY_AWAY: ["TrueStart: работает стандартный Пуск", "TrueStart: the Windows Start menu is active"],
@@ -47,30 +48,8 @@ const T = {
 };
 for (const name in T) T[name] = pick(T[name]);
 
-// Of src/search/settings_pages.rs, compared by the same test.
-const PAGES = [
-  ["Дисплей", "Display"],
-  ["Звук", "Sound"],
-  ["Питание и спящий режим", "Power & sleep"],
-  ["Bluetooth и устройства", "Bluetooth & devices"],
-  ["Принтеры и сканеры", "Printers & scanners"],
-  ["Мышь", "Mouse"],
-  ["Wi-Fi", "Wi-Fi"],
-  ["VPN", "VPN"],
-  ["Фон", "Background"],
-  ["Цвета", "Colors"],
-  ["Панель задач", "Taskbar"],
-  ["Установленные приложения", "Installed apps"],
-  ["Приложения по умолчанию", "Default apps"],
-  ["Автозагрузка", "Startup apps"],
-  ["Дата и время", "Date & time"],
-  ["Конфиденциальность", "Privacy"],
-  ["Микрофон", "Microphone"],
-  ["Центр обновления Windows", "Windows Update"],
-];
-
 // Names, and whether it is a shortcut: only those have a file and an administrator.
-const APPS = {
+export const APPS = {
   photos: ["Фотографии", "Photos"],
   calc: ["Калькулятор", "Calculator"],
   terminal: ["Терминал", "Terminal"],
@@ -92,8 +71,8 @@ const APPS = {
   services: ["Службы", "Services", 1],
   pc: ["Управление компьютером", "Computer Management", 1],
 };
-const name = (id) => pick(APPS[id]);
-const SHOWN = ["paint", "snip", "media", "edge", "store", "notepad", "help", "photos", "calc", "terminal"];
+export const name = (id) => pick(APPS[id]);
+export const SHOWN = ["paint", "snip", "media", "edge", "store", "notepad", "help", "photos", "calc", "terminal"];
 const GROUPS = [
   [["Специальные возможности", "Accessibility"], ["magnifier", "narrator"]],
   [["Средства Windows", "Windows Tools"], ["gauge", "clean", "clock", "log", "info", "perf", "services", "pc"]],
@@ -117,36 +96,8 @@ let folders = [
     dir("folder", "В дорогу", "Road trip", dir("media", "Поехали.mp3", "Here we go.mp3")), dir("media", "Шум дождя.mp3", "Rain.mp3")),
 ];
 
-/* Search: src/search/mod.rs */
-
-const fold = (s) => s.toLowerCase().replaceAll("ё", "е");
-const byName = (a, b) => (fold(a.text) < fold(b.text) ? -1 : 1);
-const EN = "`qwertyuiop[]asdfghjkl;'zxcvbnm,.", RU = "ёйцукенгшщзхъфывапролджэячсмитьбю";
-const swap = (q) => [...q].map((c) => RU[EN.indexOf(c)] ?? EN[RU.indexOf(c)] ?? c).join("");
-/** Every word of the query begins another word of the name. */
-const each = ([q, ...rest], names) => !q || names.some((w, i) => w.startsWith(q) && each(rest, names.toSpliced(i, 1)));
-const tier = (name, q) => {
-  const w = name.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
-  if (name === q) return 0;
-  if (name.startsWith(q)) return 1;
-  if (w.slice(1).some((x) => x.startsWith(q)) || (/\s/.test(q) && each(q.split(/\s+/), w))) return 2;
-  if (q.length > 1 && w.map((x) => x[0]).join("").startsWith(q)) return 3;
-  return name.includes(q) ? 4 : 9;
-};
-const index = [
-  ...Object.keys(APPS).map((id) => ({ id, text: name(id), names: [name(id)] })),
-  // A page of the settings is found by either name.
-  ...PAGES.map((page) => ({ text: pick(page), names: page })),
-];
-const search = (text) => {
-  const q = text.toLowerCase(), typed = fold(q), other = fold(swap(q));
-  // Found only through the other keyboard layout, it comes after the same tier as typed.
-  const rank = (e) => Math.min(...e.names.map(fold).flatMap((n) => [tier(n, typed) * 2, tier(n, other) * 2 + 1]));
-  return index.map((e) => [rank(e), e]).filter(([r]) => r < 18)
-    .sort(([r, a], [s, b]) => r - s || !a.id - !b.id || place(a) - place(b) || byName(a, b)).slice(0, 10).map(([, e]) => e);
-};
-// Those started most often come first, the others after them.
-const place = (e) => (SHOWN.indexOf(e.id) + 99) % 99;
+export const fold = (s) => s.toLowerCase().replaceAll("ё", "е");
+export const byName = (a, b) => (fold(a.text) < fold(b.text) ? -1 : 1);
 
 /* The page */
 
@@ -163,6 +114,7 @@ const live = make(`<div class="live"><div class="panel acrylic"><img src="${base
 <div class="field"><input maxlength="256" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="${T.SEARCH_PLACEHOLDER}" aria-label="${T.SEARCH_PLACEHOLDER}"
 role="combobox" aria-haspopup="tree" aria-expanded="true" aria-controls="rows"></div><div id="rows" role="tree" aria-label="TrueStart"></div></div></div>`);
 const layer = make("<div></div>"), looks = live.classList;
+page.classList.add("lit");
 const panel = live.firstChild, field = live.querySelector("input"), rowsBox = panel.lastChild;
 box.append(live);
 document.body.append(layer);
@@ -177,7 +129,7 @@ const H = 669, FIRST = 128, ROW = 40;
 let u, W, spot;
 let pins = ["photos", "calc", "terminal"], open = true, simple = false, gpu = true, away = "", emptied = false, drag = null;
 /** The panel, then the open lists. `grown`: beside its row, else a small menu at a point. */
-const levels = [{ el: panel, items: [], hot: -1, grown: true }];
+export const levels = [{ el: panel, items: [], hot: -1, grown: true }];
 
 /** To whole pixels of the screen: a list has to meet its row exactly. */
 const snap = (v) => Math.round(v * devicePixelRatio) / devicePixelRatio;
@@ -190,7 +142,9 @@ const visible = () => {
   return open && Math.min(r.bottom, bottomEdge()) - Math.max(r.top, 0) >= Math.min(r.height, bottomEdge()) * 0.9;
 };
 const clamp = (v, low, high) => Math.max(low, Math.min(v, high));
-const query = () => field.value.trim();
+let search;
+const glow = () => import("./light.js");
+const query = () => (search ? field.value.trim() : "");
 
 /* The context menus: src/ui/menus.rs */
 
@@ -291,7 +245,7 @@ function layout() {
 /** A part of the panel, in px of the program. */
 const part = (cls, x, y, w, h, body = "", more = 'role="none"') => {
   const [l, t] = [snap(x * u), snap(y * u)];
-  return `<div class="${cls}" ${more} style="left:${l}px;top:${t}px;width:${snap((x + w) * u) - l}px;height:${snap((y + h) * u) - t}px">${body}</div>`;
+  return `<div class="${cls}" ${more} style="left:${l}px;top:${t}px;width:${snap((x + w) * u) - l}px;--row:${snap((y + h) * u) - t}px;height:var(--row)">${body}</div>`;
 };
 /** What a row or an item shows. */
 const inner = (it) => (it.icon ? icon(it.icon, it.size ?? 20) : it.glyph ? line(it.glyph) : "")
@@ -327,6 +281,8 @@ function light(n, i) {
   l.hot = i;
   l.el.querySelector(".hot")?.classList.remove("hot");
   el?.classList.add("hot");
+  const { icon } = l.items[i] ?? {};
+  if (icon) glow().then((m) => el.style.setProperty("--c", m.default[icon]));
   if (!n) field.setAttribute("aria-activedescendant", el?.id ?? "");
   return el;
 }
@@ -377,6 +333,7 @@ function show(items, from, where, { cls = "", grown, keys, unit = u } = {}) {
 style="--u:${unit}px;--row:${snap((cls ? 36 : 32) * unit)}px;max-height:${bottomEdge()}px">${items.map((it, n) => it.rule ? '<div class="rule" role="separator"></div>'
     : `<div class="item ${it.cls ?? ""}" tabindex="-1" ${names(it, n, "on" in it ? `menuitemcheckbox" aria-checked="${it.on}` : "menuitem")}${it.off ? ' aria-disabled="true"' : ""}>${inner({ size: 16, end: it.on && "tick", ...it })}</div>`).join("")}</div>`);
   layer.append(el);
+  glow();
   const w = Math.ceil(rect(el).width * devicePixelRatio) / devicePixelRatio, { x, y, left, width = w } = where(w, rect(el).height);
   // The menu of the taskbar stays with it while the page scrolls.
   const fixed = bar.contains(from) || levels.at(-1).fixed;
@@ -392,7 +349,7 @@ style="--u:${unit}px;--row:${snap((cls ? 36 : 32) * unit)}px;max-height:${bottom
 }
 
 /** Where a list has grown out of a row the two have no rim and no round corner between them. */
-function joints() {
+export function joints() {
   levels.forEach((l, n) => {
     if (!n) return;
     const me = rect(l.el), r = snap(8 * l.unit), square = [0, 0, 0, 0], next = levels[n + 1];
@@ -480,6 +437,7 @@ const settings = (e) => {
   show([
     { glyph: "swap", text: away ? T.TRAY_RETURN : T.TRAY_SWITCH, act: () => setAway(away ? "" : "off") },
     { rule: true },
+    { glyph: "palette", text: T.TRAY_LIGHT, on: page.matches(".lit"), act: () => page.classList.toggle("lit") },
     { glyph: "screen", text: T.RENDERING, sub: () => [render(T.RENDER_GPU, true), render(T.RENDER_CPU, false)] },
     { glyph: "icons.svg#globe", text: "Язык / Language", sub: () => [tongue("Русский", ru), tongue("English", !ru)] },
     { glyph: "icons.svg#list", text: T.TRAY_SIMPLE, on: simple, act: () => { simple = !simple; } },
@@ -523,7 +481,9 @@ const modal = () => levels.findLastIndex((l) => !l.grown);
 
 /** `now`: a list opens without the delay. */
 function hover(now) {
-  const over = document.elementFromPoint(mouse.x, mouse.y), n = levelOf(over), child = levels[n + 1];
+  const over = document.elementFromPoint(mouse.x, mouse.y), n = levelOf(over), child = levels[n + 1], place = over?.closest(".row, .item, .field, .notes button");
+  if (place) glow();
+  place?.style.setProperty("--x", mouse.x - rect(place).left + "px");
   if (n < Math.max(modal(), 0)) {
     stop();
     // Beside everything only a row whose list is open stays lit, and the selected result.
@@ -751,7 +711,8 @@ addEventListener("keydown", (e) => {
   looks.add("keys");
   does[e.key]();
 });
-field.addEventListener("input", () => {
+field.addEventListener("input", async () => {
+  search ??= (await import("./search.js")).default;
   close(1);
   render();
 });

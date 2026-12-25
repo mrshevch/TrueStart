@@ -76,13 +76,19 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 | P10 | Look at the icons | Every program, folder and right-column row has one, sharp at the current scaling; Корзина shows empty or full as it is |
 | P11 | Repeat P7–P10 with the CPU renderer | The same picture; switch back to the GPU afterwards |
 | P12 | Change the scaling, then the resolution, with the menu open; open it again | It closes at the change; then text and icons are sharp and nothing is cut off |
+| P11a | With "Живой свет" open the menu over a colourful picture, over a white window and over a black one, with a magnifier, at 100%, 150% and 200% | A clear rim as wide on all sides, in which the picture is bent; round corners without a gap or a dark pixel. Over white all text is readable, also on the row under the pointer, on "Выключение" and on a to-do. Over black nothing glows |
+| P11b | Close the menu and open it at once; open it by a click on Start with its tooltip showing; switch from the system Start | No trace of the menu, of the tooltip or of the system Start in the rim |
+| P11c | With the menu open restart the graphics driver (Win+Ctrl+Shift+B) | The menu is drawn again in full, with its rim |
 | P12a | Pin a folder with a very long name | Its name ends with an ellipsis before the arrow |
 
 ### Mouse
 
 | # | Do | Expect |
 |---|---|---|
-| P13 | Move over the rows, then out of the panel | One row at a time is highlighted under its icon; none after leaving |
+| P13 | Move over the rows, then out of the panel | One row at a time is highlighted; none after leaving |
+| P13a | With "Живой свет": move along one row, then choose rows with the arrows, then move the mouse a little | The light is under the pointer and follows it without a visible delay; with the keys it stands at the icon, then goes back to the pointer |
+| P13b | With "Живой свет" go from one folder to the next, slowly and fast, while the list of the first is open: in "Все программы", in the right column, and from a folder to an empty place of the panel | The light is on the new row at once. Nothing is left on the old one, neither colour nor edge, and it never flashes back. The list that is still open has a whole rim, and it stays open while the pointer heads for it |
+| P13c | With "Живой свет" point at the search field, Lock, Sleep, "Выключение" and the icon of the notes; on the page of notes leave the pointer on a note and press only Shift | The whole control gets brighter, no part of it darker, in white. With Shift the light stays at the pointer |
 | P14 | Rest on "Все программы", then on a pinned folder | The first cascade opens by itself after the system menu delay; the second at once, also when the hand drifts sideways |
 | P15 | Pass quickly over "Все программы" to another row | No cascade opens (with the system menu delay at 0, `MenuShowDelay`, it may) |
 | P16 | Click the search field | A blinking caret appears; before the click there is none |
@@ -179,12 +185,13 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 |---|---|---|
 | L1 | Open every kind of menu over a colourful window | Blurred and translucent like the panel, round corners except where a list meets its row; every text is whole |
 | L2 | Move over the rows with the mouse and with the arrow keys, fast as well | One highlight of clearer glass with a thin light edge, over the whole row, also on an unavailable item; no traces on the rows left behind |
+| L2a | With "Живой свет" move over the rows of every kind of menu, along the row of an open folder up to its list, and over the four rows of "Выключение" | The light has the colour of the icon, white without one, and follows the pointer. No step in colour where a row meets its list |
 | L3 | Over a white window: a list, an empty folder, "Выше" of the first program | All of it is readable; "Выше" is clearly dimmer than the other items |
 | L4 | With another program in front open the tray menu ten times: left click, right click, Enter | Blurred each time, never flat grey. A click elsewhere closes it, after Esc the earlier window is in front |
 | L5 | Right-click a program inside "Все программы", press Esc | Only the small menu closes, the list goes on working |
 | L6 | Open a folder for the first time after the start and rest on a row | Icons appear; the text gets no bolder, nothing flashes |
 | L7 | Turn a contrast theme on, open every kind; turn it off | On: opaque, only the theme's colours, the selected row in its selection colour. Off: translucent again at the next opening |
-| L8 | Turn "Эффекты прозрачности" off, open a list with a submenu and a right-click menu; turn it on | Off: one even dark colour, no black or see-through areas. On: blurred again |
+| L8 | Turn "Эффекты прозрачности" off, or start battery saver; open the panel, a list with a submenu and a right-click menu; turn it on | Off: one even dark colour, no rim of glass, no black or see-through areas; the light in the rows stays. On: blurred again, with the rim |
 | L9 | Text size of Windows at 150%, then scaling at 100% and 150% | Text and rows grow with both, nothing is cut. Where "Все программы" would be wider than the screen, its text is just small enough to show every column |
 | L10 | Two monitors with different scaling: the panel on one, the tray menu on the other | Text and rows fit the monitor the menu is on |
 | L11 | Tray icon > "Простые меню"; open every kind; restart TrueStart; choose it again | Marked, and all menus opaque, dark and square at once and after the restart; then unmarked and translucent again |
@@ -272,7 +279,8 @@ Build: `cargo build --release`, then `ISCC.exe installer\truestart.iss`. Run the
 
 - "Стандартный Пуск", then Win, Ctrl+Esc, a click and a finger tap on Start, ten times each: the system Start opens every time, TrueStart never. "Вернуть TrueStart": the other way round. UAC asks only where Start is or was blocked, also right after signing in.
 - Decline UAC at the switch, at "Выход" and at the return: nothing changes, no box.
-- The icon's menu: the switch, a line, "Отрисовка" and "Язык / Language" with an arrow to the right, "Простые меню", a line, "Выход". Every item has an icon, and the texts begin in one line, as in the right-click menu of a program; the mark of "Простые меню" is on the right, under the arrows, and moves nothing.
+- The icon's menu: the switch, a line, "Живой свет", "Отрисовка" and "Язык / Language" with an arrow to the right, "Простые меню", a line, "Выход". Every item has an icon, and the texts begin in one line, as in the right-click menu of a program; the marks of "Живой свет" and "Простые меню" are on the right, under the arrows, and move nothing.
+- "Живой свет", twice, with a restart of TrueStart in between: the mark goes, panel and menus look plain and dark, also after the restart; then the light is back. In each of the two, "Простые меню" changes only the menus.
 - With another program in front choose a rendering, a language and "Простые меню": that program is in front again each time, also after Esc. In a submenu the first Esc closes only the submenu.
 - Without the mouse: Win+B, to the icon, Enter, arrows, Right, Enter: a rendering can be chosen.
 - Open the icon's menu, press Esc, then Down, Down, Enter; the same after "Стандартный Пуск": no program starts.
@@ -297,6 +305,7 @@ Copy `assets/` into a copy of `site/` and serve that folder. Both languages.
 - SITE-4: Scroll a little: the pictures below appear and nothing moves. The same page printed, and with JavaScript blocked, shows them too.
 - SITE-5: With a contrast theme, with transparency off and with animations off in Windows: everything is readable, jumps do not glide. The contrast theme shows no ocean, also when it is switched on while the page is open, and the ocean is back when it is switched off; with animations off it still moves. Printed, moving or stopped, the page has no ocean.
 - SITE-6: The copy of the menu, in a wide window: rest on "All apps" and on a folder in it, go diagonally into the list, then straight down the rows. The list opens after 0.4 s without a gap or line at its row, stays on the diagonal and closes on the way down. A click on a folder opens its list at once. Turn the wheel with the pointer on a row: the row now under it is lit.
+- SITE-6a: In the copy point at the field, the buttons and the rows: white light on the controls, the colour of the icon on the rows. Go from a folder to the next while its list is open: the old row is an ordinary one at once, as in the program (P13b).
 - SITE-7: In the copy pin, unpin and move by right-click, drag a pinned program and a recent one, unpin all and drag one up, press Esc during a drag. Rows and drop zone behave as in the program; during a drag nothing else reacts.
 - SITE-8: In the copy type "pa", "зф", "display", `<b>`. Paint comes first for the first two, markup appears as text. Without a click in the field the first letter goes in once.
 - SITE-9: The fish in the taskbar, with both buttons: every line of the settings works. After "Exit" and after "Windows Start menu" a click on Start brings menu and fish back at once. A click on any row, Lock, Sleep and Power included, brings nothing up in the corner; with 11 programs pinned "Pin" is grey.

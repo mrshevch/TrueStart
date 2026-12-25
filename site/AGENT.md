@@ -9,6 +9,8 @@ The public page in the style of Windows 11: `index.html` in English, `ru/index.h
 | `ocean.js` | The ocean: water, bubbles and fish on two canvases, the pointer, the presses and the button. Until it has loaded, and without it, the still ocean of `style.css` stands |
 | `menu.js`, `menu.css` | The working copy of the menu on the first screen. It starts nothing, and says nothing about it: a click only closes the open lists |
 | `notes.js` | The page of notes of that copy, with its own styles; loaded at the first press of its button and not counted for the first screen |
+| `search.js` | The search of that copy, loaded at the first letter and not counted either |
+| `light.js` | The light in the rows and lists of that copy, how it goes with the pointer while a list is open, its styles and the colour of each drawing; loaded at the first touch of the pointer or a key and not counted either |
 | `menu.svg` | Drawings of the copy. Our own: Microsoft's icons may not be used on a site |
 | `icons.svg` | The icons of the page, used as `icons.svg#name`. The copy takes a few of them |
 | `wallpaper.svg` | The still ocean behind the glass, 1920 x 1000 |
@@ -39,6 +41,10 @@ The public page in the style of Windows 11: `index.html` in English, `ru/index.h
 - A change in the look, the sizes, the delays or the rules of `src/ui` is repeated by hand in `menu.js` and `menu.css`; the test
   compares only the texts. Sizes there are px of the program times `--u`, and lists are put on whole pixels of the screen.
 - The lists stand beside the panel in the page, not in it: glass inside glass would not blur what is behind both.
+- The copy has two looks. The class `lit` on `html` is the new one; without it every pixel must stay as before, so its rules all begin
+  with `.lit` and stand inside `forced-colors: none`. The rim is clear only because `.panel` is masked there: glass inside glass sees nothing.
+- A new coloured drawing in `menu.svg` needs its colour in `light.js`: the strongest hue, as `src/ui/light.rs` finds it. The test checks
+  that it is there and dark enough for white text.
 - One thing differs from the program: a click on a folder also opens its list, because there is no File Explorer to open.
 - The picture of the menu stands in for the copy without scripts. `nav.js` must leave its `<noscript>` alone, or both are shown.
 - The pictures below stand in `<noscript>`, and `nav.js` takes them out. The `aspect-ratio` around each is the size of its file:

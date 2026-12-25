@@ -13,6 +13,7 @@ use crate::catalog::App;
 use crate::config::PinnedProgram;
 use crate::messages::WM_APP_PLACE;
 use crate::ui::layout::{self, Nav, RowKind};
+use crate::ui::light;
 use crate::ui::menus::{launch_of, launch_target, menu_delay};
 use crate::win::{clipboard_text, post_box};
 
@@ -82,7 +83,13 @@ impl Panel {
                         }
                     }
                 }
+                let moved = self.light_x.replace(x) != Some(x);
+                // The row first, then the picture: otherwise the light jumps back to the old row for one frame.
+                let (ahead, was) = (self.ahead.take().is_some(), self.hot);
                 self.set_hot(hit);
+                if self.hot == was && (ahead || moved && light::on() && (icon || hit.is_some() && hit == was)) {
+                    self.paint();
+                }
             }
             WM_TIMER if wp.0 == TRIM_TIMER => {
                 // SAFETY: a timer on our own window; (MAX, MAX) is the documented "empty the working set" request.
@@ -140,6 +147,7 @@ impl Panel {
                 let mut pt = POINT::default();
                 // SAFETY: a valid out pointer and plain queries.
                 if unsafe { GetCursorPos(&mut pt).is_err() || WindowFromPoint(pt) != self.hwnd } {
+                    self.ahead = None;
                     self.set_hot(None);
                 }
             }
@@ -194,6 +202,11 @@ impl Panel {
             }
             // The tray menu leaves the keyboard with the hidden window.
             WM_KEYDOWN if self.visible => {
+                // Tab, the arrows and the keys beside them move the highlight.
+                if (VK_PRIOR.0..=VK_DOWN.0).contains(&(wp.0 as u16)) || wp.0 as u16 == VK_TAB.0 {
+                    self.light_x = None;
+                    self.ahead = None;
+                }
                 // SAFETY: plain query.
                 if VIRTUAL_KEY(wp.0 as u16) == VK_INSERT && unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0 {
                     self.on_char(CTRL_V);

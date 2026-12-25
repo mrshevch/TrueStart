@@ -367,8 +367,8 @@ pub fn prefetch(owner: HWND) {
 }
 
 /// Shows the cascade of the panel's row at `anchor` (screen px) and returns what was chosen. Submenus fill as they open.
-/// `joined` is told once the list has its place, and on which side of the row.
-pub fn open_cascade(owner: HWND, anchor: RECT, root: CascadeRoot, joined: &mut dyn FnMut(bool)) -> Option<Picked> {
+/// `tell` hears once the list has its place, and where the pointer goes.
+pub fn open_cascade(owner: HWND, anchor: RECT, root: CascadeRoot, tell: &mut dyn FnMut(menulook::Told) -> bool) -> Option<Picked> {
     ANCHOR.set(anchor);
     let at = POINT { x: anchor.right, y: anchor.top };
     let _dressed = menulook::dress(at)?;
@@ -394,7 +394,7 @@ pub fn open_cascade(owner: HWND, anchor: RECT, root: CascadeRoot, joined: &mut d
         // The root fills on its own WM_INITMENUPOPUP, like every submenu.
         m.subs.insert(menu.0 as isize, (node, false));
         MENU.with(|x| *x.borrow_mut() = Some(m));
-        menulook::grow(menu, anchor, joined);
+        menulook::grow(menu, anchor, tell);
         let hook = SetWindowsHookExW(WH_MSGFILTER, Some(filter), None, GetCurrentThreadId()).ok();
         TRACKING.set(true);
         icons::hold(true);
@@ -555,6 +555,9 @@ unsafe extern "system" fn filter(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
         let msg = unsafe { &*(lp.0 as *const MSG) };
         if msg.message == WM_LBUTTONUP && open_dir_under(msg.pt) {
             return LRESULT(1);
+        }
+        if msg.message == WM_MOUSEMOVE {
+            menulook::pointer_moved(msg.pt);
         }
         if msg.message == WM_MOUSEMOVE
             && let Some((owner, root)) = with_model(|m| Some((m.owner, m.root)))

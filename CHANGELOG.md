@@ -6,6 +6,10 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 
 ### Added
 
+- A new look, "Living light". The rim of the menu bends what lies behind it like a lens, and the row under the pointer glows in the colour of
+  its icon. The light follows the pointer, in the menu and in all its lists. Text, layout and sizes are as before.
+- "Living light" in the menu of the icon near the clock switches between the new look and the earlier one. The choice is kept, and the new
+  look is the one to start with.
 - Notes and to-dos in the menu. Press Tab, or click the new icon at the top right, type a thought and press Enter: it is saved. Tab once more
   adds to a list of to-dos, a click ticks one. Text that was not finished when the menu closed is still there the next time.
 - They are plain files in Documents\Notes: notes as `.txt`, lists as `.todo`. The arrow beside a title opens the file in the editor. What is
@@ -33,7 +37,7 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
   also at the edge of the screen.
 - Lists and menus open at once, without the fade of Windows. Only a folder inside a list still fades in where that animation is on.
 - What the pointer is on turns into clearer glass with a thin light edge, in the menu and in all its lists; in Power's list the glass is
-  coloured.
+  coloured. "Living light" shows it as light under the pointer instead.
 - The right-click menus and the menu of the icon near the clock have icons, and rows as high as Power's. The rows of lists are as high
   as the folders in the right column.
 - Icons are drawn at their own size and are sharp, also at 125% and 175%. Arrows and check marks come from the icon font of Windows,
@@ -50,6 +54,7 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 - The menus follow a contrast theme of Windows with its colours, and their rows grow with the text size set in Windows.
 - "All apps" appears after about 0.025 s and is complete after about 0.045 s, instead of 0.013 s, and lists are a little wider. With a large text size and very
   many programs its text is smaller than elsewhere, so that all of them are on the screen.
+- With the new look the menu appears after about 0.024 s instead of 0.010 s, 0.028 s at worst. With the earlier look it is as fast as before.
 - About 5 MB more memory while the menu is open; hidden, no more than before.
 - The [website](https://mrshevch.github.io/TrueStart/) looks like Windows 11: frosted glass, a taskbar to move between the sections, always
   dark, and the same on 1080p, 2K and 4K screens.

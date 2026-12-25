@@ -9,10 +9,12 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::time::Duration;
 
 use windows::Win32::Foundation::{HWND, LPARAM, SIZE};
+use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::Graphics::Gdi::{DeleteObject, HBITMAP};
 use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY};
 use windows::core::PCWSTR;
 
+use super::light;
 use crate::messages::WM_APP_ICON;
 use crate::win::{com_thread, post_box, wide};
 
@@ -51,8 +53,8 @@ impl<K: Eq + Hash + Clone, V> Lru<K, V> {
 /// Shell parsing name (path or `shell:` URI) and size in physical pixels.
 pub type Key = (String, u32);
 
-/// An owned GDI bitmap, deleted when the cache drops it.
-pub struct Bitmap(HBITMAP);
+/// An owned GDI bitmap, deleted when the cache drops it, and the colour of its light.
+pub struct Bitmap(HBITMAP, Option<D2D1_COLOR_F>);
 
 impl Drop for Bitmap {
     fn drop(&mut self) {
@@ -112,6 +114,11 @@ pub fn cached(k: &Key) -> Option<HBITMAP> {
     CACHE.with(|c| c.borrow_mut().get(k).map(|b| b.0))
 }
 
+/// The colour a row with this icon glows in, if the icon is there and has one.
+pub fn hue(k: &Key) -> Option<D2D1_COLOR_F> {
+    CACHE.with(|c| c.borrow_mut().get(k)?.1)
+}
+
 /// Queues an extraction unless the icon is cached or already requested; the result arrives as WM_APP_ICON.
 /// `idle`: nobody looks at it yet, so it waits behind everything else.
 pub fn request(ui: HWND, k: Key, idle: bool) {
@@ -137,7 +144,7 @@ fn send(ui: HWND, k: Key, idle: bool) {
                 // A failed item is skipped.
                 let Ok(h) = extract(&k) else { return };
                 if post_box(HWND(ui as _), WM_APP_ICON, (k, h.0 as isize)).is_err() {
-                    drop(Bitmap(h));
+                    drop(Bitmap(h, None));
                 }
             })
         });
@@ -153,7 +160,7 @@ pub unsafe fn on_result(lp: LPARAM) -> Key {
     // SAFETY: per the contract above.
     let (k, h) = *unsafe { Box::from_raw(lp.0 as *mut (Key, isize)) };
     PENDING.with(|p| p.borrow_mut().remove(&k));
-    CACHE.with(|c| c.borrow_mut().put(k.clone(), Bitmap(HBITMAP(h as _))));
+    CACHE.with(|c| c.borrow_mut().put(k.clone(), Bitmap(HBITMAP(h as _), light::of(HBITMAP(h as _)))));
     k
 }
 
@@ -271,6 +278,17 @@ mod tests {
         std::thread::sleep(Duration::from_millis(50)); // the report follows the delivery
         ask("dead 1", false);
         assert_eq!([next(), next()], ["start dead 1", "done dead 1"]);
+    }
+
+    #[test]
+    fn a_row_glows_in_the_colour_of_its_icon() {
+        // SAFETY: COM for this thread only.
+        let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED) };
+        // The folder icon of Windows is yellow.
+        let h = extract(&("C:\\Windows".into(), 48)).unwrap();
+        let c = light::of(h).unwrap();
+        drop(Bitmap(h, None));
+        assert!(c.r > c.b * 1.5 && c.g > c.b * 1.5, "{c:?}");
     }
 
     #[test]

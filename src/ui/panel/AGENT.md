@@ -8,11 +8,12 @@ The panel's window, one `Panel` split by job.
 | `input.rs` | Window messages: pointer, keys, typing, timers |
 | `activate.rs` | What a row does |
 | `draw.rs` | Direct2D drawing |
+| `lens.rs` | The rim that bends what lies behind the menu: a copy of the screen, taken once per opening |
 | `notes.rs` | The page of notes: its state, keys and rows; the files belong to `crate::notes` |
 
-- `show` is the measured path to the first frame, 50 ms at most. No disk or catalog work before it is drawn.
-- The order in `show` matters: cloaked, shown, in front, drawn, uncloaked. Another order gives grey instead of acrylic, or a
-  menu without the keyboard.
+- `show` is the measured path to the first frame, 50 ms at most; with the lens it takes about 24. No disk or catalog work before it is drawn.
+- The order in `show` matters: cloaked, shown, in front, copied for the lens, drawn, uncloaked. Another order gives grey instead of acrylic, a
+  menu without the keyboard, or a rim that shows the menu itself.
 - During a drag the model holds the program at its new place and `Drag` the old one; a recent program changes from `frequent`
   to `pinned` and back (`carry`). Whatever else replaces the model or the rows calls `end_drag` first, or a stale index
   aborts the program: call `relayout`, not `lay_out`.
@@ -22,6 +23,8 @@ The panel's window, one `Panel` split by job.
 - Dimmed text must keep a contrast of 4.5 over a white window: `WASH` and `DIM` in `draw.rs` belong together, and so does `LIT`, the
   highlight. The menus use all three.
 - `Panel::open` is the row whose list is open. It is set when the list appears, not before: a slow folder is read first.
+- While a list is open `hot` stays at its row, or the next list would not open; `ahead` says where the pointer really is, and the light goes
+  by that. On a movement set `hot` first and paint then, or the light jumps back for one frame.
 - On the page of notes `hot` means the pointer or the keyboard; only with `notes.keys` do Enter, Space and Del mean the row. Without it the
   keys belong to the field, or a resting pointer would swallow what is typed.
 - An answer for the page carries its `turn`. One of an older page must not change this one, but its text still comes back.
