@@ -531,7 +531,7 @@ impl Panel {
                     }
                     _ => {}
                 }
-                let text = s::note_failed(&why, retry);
+                let text = s::note_failed(&why, retry, notes::on());
                 if now {
                     self.say(&text);
                     (self.notes.slow, self.notes.err) = (false, Some(text));

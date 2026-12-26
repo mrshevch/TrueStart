@@ -10,10 +10,12 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
   its icon. The light follows the pointer, in the menu and in all its lists. Text, layout and sizes are as before.
 - "Living light" in the menu of the icon near the clock switches between the new look and the earlier one. The choice is kept, and the new
   look is the one to start with.
-- Notes and to-dos in the menu. Press Tab, or click the new icon at the top right, type a thought and press Enter: it is saved. Tab once more
-  adds to a list of to-dos, a click ticks one. Text that was not finished when the menu closed is still there the next time.
-- They are plain files in Documents\Notes: notes as `.txt`, lists as `.todo`. The arrow beside a title opens the file in the editor. What is
-  deleted in the menu goes to the Recycle Bin.
+- "Experimental" in the menu of the icon near the clock: ideas on trial, each off until you switch it on. An experiment may change or go.
+- The first experiment: notes and to-dos in the menu. Once "Notes" is switched on, press Tab, or click the icon at the top right, type a
+  thought and press Enter: it is saved. Tab once more adds to a list of to-dos, a click ticks one. Text that was not finished when the menu
+  closed is still there the next time.
+- Notes are plain files in Documents\Notes: notes as `.txt`, lists as `.todo`. The arrow beside a title opens the file in the editor. What is
+  deleted in the menu goes to the Recycle Bin. Switching the notes off leaves the files alone.
 - "Recent files" stands above the folders in the right column: the 15 newest files of the pinned folders and of the folders right inside
   them, new and changed ones, each with the name of its folder. TrueStart looks for them itself when the menu opens; the history of
   Windows is neither needed nor switched on.

@@ -84,9 +84,8 @@ TrueStart"; the settings; and "Exit". The icon is grey while the system Start is
 appears.
 
 Every setting is in this menu, none in the panel: "Living light", a mark for the look (see "Living light"), "Rendering" (GPU or CPU)
-and "Язык / Language", a submenu each, and "Simple menus", a mark for the look of all menus (see "Look of the menus"). A
-choice applies at once and is saved, also while the
-system Start is in use. Without a taskbar there is no icon, so the settings then wait for Explorer.
+and "Язык / Language", a submenu each, "Simple menus", a mark for the look of all menus (see "Look of the menus"), and "Experimental", a submenu of
+ideas on trial with a mark each. A choice applies at once and is saved, also while the system Start is in use. Without a taskbar there is no icon, so the settings then wait for Explorer.
 
 Switching keeps the menu running, but its hooks let everything pass. Both choices hold until the next sign-in, also after a
 crash; a start by hand ends an exit, an install or a new block ends both
@@ -159,7 +158,7 @@ history is not used: it is off for people who do not want it, and TrueStart must
   ahead does not count. Hidden and system files, unfinished downloads (`UNFINISHED`) and links are left out.
 - A worker searches at the start and at each opening, one search at a time; what is asked for meanwhile gives one more. The list waits
   100 ms at most, then shows what the last search found: with 50,000 files in a folder it is there after 141 ms (worst of 20).
-- The folder of the notes is left out: ten new notes would take ten of the fifteen places.
+- While the notes are switched on their folder is left out: ten new notes would take ten of the fifteen places.
 - Nothing on the network is read, also not where a pinned folder is a link to a share or lies behind one: one dead share would hold up
   the files of all folders for 20 s.
 - The row stands above the folders. On a low screen the folders go first, then this row, never the rows below.
@@ -209,7 +208,11 @@ submenus and screen readers work as in any Windows menu, and each item keeps its
 
 ## Notes and to-dos
 
-Tab, or the icon at the top right, puts a page of notes in the place of the two columns. The menu always opens on the programs. Header, search
+An experiment, off by default: "Эксперименты" > "Заметки" in the tray menu switches it (`notes::on`), `[experimental]` in the config keeps it. While
+it is off there is no icon, Tab does nothing and no file is touched; the drafts stay in memory. A switch while the menu is open shows at the
+next opening.
+
+Switched on, Tab, or the icon at the top right, puts a page of notes in the place of the two columns. The menu always opens on the programs. Header, search
 field and footer stay where they are; the search field becomes the field for a note. Notes are plain files in `Documents\Notes`, `.txt` for a
 note and `.todo` for a list ([ADR 0007](adr/0007-notes-are-plain-files.md)).
 
@@ -262,7 +265,12 @@ render = "hardware"   # or "software"
 language = "auto"     # as Windows; or "ru", "en"
 menus = "glass"       # or "simple"
 look = "light"        # or "frosted"
+
+[experimental]
+notes = false
 ```
+
+An experiment is on only with `true`; anything else means off and never makes the file a damaged one.
 
 Pins and usage counts follow in the same file.
 
@@ -297,8 +305,7 @@ elevated half and the Explorer entry follow that administrator's language.
 - The menu on the first screen is a working copy in JavaScript with made-up folders. It starts nothing and stores nothing. It is kept
   by hand: whoever changes the look or the behaviour of the menu changes `site/menu.js` and `site/menu.css` too. Its texts are compared with
   `strings.rs`. Without scripts a picture takes its place.
-- `site/notes.js` is the page of notes of that copy. It is loaded at the first press of its button, so the first screen stays small. What is
-  written there stays in the window.
+- Experiments are not shown on the site. So the copy differs from the program in one line: its tray menu has no "Experimental".
 - `THIRD-PARTY-NOTICES.txt` is made by hand. After a change in Cargo.lock compare it with
   `cargo tree -e normal,no-proc-macro`. The setup puts it next to the program.
 

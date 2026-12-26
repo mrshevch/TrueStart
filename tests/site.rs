@@ -3,9 +3,7 @@
 const EN: &str = include_str!("../site/index.html");
 const RU: &str = include_str!("../site/ru/index.html");
 const MENU: &str = include_str!("../site/menu.js");
-/// Loaded at a press on its button, so it does not count for the first screen.
-const NOTES: &str = include_str!("../site/notes.js");
-/// These two as well: at the first letter, and at the first touch of the pointer or a key.
+/// Not counted for the first screen: they are loaded at the first letter, and at the first touch of the pointer or a key.
 const SEARCH: &str = include_str!("../site/search.js");
 const LIGHT: &str = include_str!("../site/light.js");
 
@@ -38,9 +36,7 @@ fn pages_load_nothing_from_other_sites() {
         assert!(files.len() > 2 && files.iter().all(|file| !file.contains("//")), "{files:?}");
     }
     assert!(!include_str!("../site/style.css").contains("//") && !include_str!("../site/menu.css").contains("//"));
-    assert!([MENU, NOTES, SEARCH, LIGHT].iter().all(|file| !file.contains("http")));
-    // Nothing that is written on the page of notes is kept.
-    assert!(["Storage", "cookie", "indexedDB", "fetch"].iter().all(|word| !NOTES.contains(word)));
+    assert!([MENU, SEARCH, LIGHT].iter().all(|file| !file.contains("http")));
 }
 
 #[test]
@@ -57,7 +53,7 @@ fn menu_says_what_the_program_says() {
     let strings = include_str!("../src/ui/strings.rs");
     let pages = include_str!("../src/search/settings_pages.rs");
     let block = |file: &'static str, start: &str, end: &str| file.split_once(start).unwrap().1.split_once(end).unwrap().0.lines().map(str::trim).filter(|line| !line.is_empty());
-    let texts: Vec<_> = block(MENU, "const T = {", "};").chain(block(NOTES, "const T = {", "};")).collect();
+    let texts: Vec<_> = block(MENU, "const T = {", "};").collect();
     assert!(texts.len() > 40);
     for line in texts {
         let (name, pair) = line.strip_suffix("],").unwrap().split_once(": [").unwrap();
@@ -77,8 +73,16 @@ fn menu_says_what_the_program_says() {
 
 #[test]
 fn copy_of_the_menu_brings_no_notifications() {
-    for text in [MENU, NOTES, SEARCH, LIGHT, include_str!("../site/menu.css"), EN, RU] {
+    for text in [MENU, SEARCH, LIGHT, include_str!("../site/menu.css"), EN, RU] {
         assert!(!text.contains("toast") && !text.contains("role=\"status\""));
+    }
+}
+
+/// They are an experiment of the program (docs/architecture.md); a page that names them says one can use them at once.
+#[test]
+fn site_does_not_mention_the_notes() {
+    for text in [EN, RU, MENU, SEARCH, LIGHT] {
+        assert!(["Notes", "to-do", "notes.js", "Заметки", "аметк"].iter().all(|word| !text.contains(word)));
     }
 }
 
@@ -94,8 +98,8 @@ fn white_text_is_readable_on_the_light_of_every_drawing() {
         let [r, g, b] = hue.split(' ').map(light).collect::<Vec<_>>()[..] else { panic!("{name}") };
         assert!(1.05 / (0.2126 * r + 0.7152 * g + 0.0722 * b + 0.05) >= 4.5, "{name}");
     }
-    // The coloured drawings stand first in the file, the page of a file is part of others; the lines follow from the notes on
-    let sheet = include_str!("../site/menu.svg").split_once("id=\"i-pad\"").unwrap().0;
+    // The coloured drawings stand first in the file, the page of a file is part of others; the lines follow from the lock on
+    let sheet = include_str!("../site/menu.svg").split_once("id=\"i-lock\"").unwrap().0;
     let drawn: Vec<_> = sheet.split(" id=\"i-").skip(1).map(|rest| rest.split('"').next().unwrap()).filter(|name| !["dir", "page"].contains(name)).collect();
     assert!(drawn.len() > 30);
     for name in drawn {

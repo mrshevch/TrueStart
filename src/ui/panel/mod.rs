@@ -467,7 +467,8 @@ impl Panel {
         let c = Counts { pinned_programs: self.model.pinned.len(), frequent: self.model.frequent.len(), pinned_folders: self.model.folders.len(), browser: self.model.browser.is_some(), editor: self.model.editor.is_some(), screenshot: self.model.launches.contains_key(SNIPPING_ID) };
         let (w, h, mut rows) = layout::layout(&c, self.scale(), self.menu_h);
         if self.searching() {
-            let (w, h, rows) = layout::search_layout(self.results.len(), self.scale(), w, h);
+            let (w, h, mut rows) = layout::search_layout(self.results.len(), self.scale(), w, h);
+            rows.retain(|r| r.kind != RowKind::Notes || crate::notes::on());
             (self.rows, self.size) = (rows, (w.ceil() as i32, h.ceil() as i32));
             return;
         }
@@ -476,6 +477,7 @@ impl Panel {
         rows.retain(|r| match r.kind {
             RowKind::PinnedProgram(_) | RowKind::Frequent(_) => r.y + r.h <= ap.0 + 0.5,
             RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_) => r.y + r.h <= ap.1 + 0.5,
+            RowKind::Notes => crate::notes::on(),
             _ => true,
         });
         self.rows = rows;

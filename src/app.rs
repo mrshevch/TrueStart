@@ -425,6 +425,14 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 });
                 return LRESULT(0);
             }
+            WM_APP_NOTES_ON => {
+                notes::set_on(wp.0 != 0);
+                with_state(|s| {
+                    s.cfg.experimental.notes = notes::on();
+                    s.save();
+                });
+                return LRESULT(0);
+            }
             WM_APP_NOTES => {
                 // SAFETY: lParam is the box posted by the notes worker; reclaimed exactly once.
                 NOTES.with_borrow_mut(|n| n.push(*Box::from_raw(lp.0 as *mut Reply)));
@@ -631,6 +639,7 @@ fn run_app(auto: bool) -> Result<i32> {
         menus::set_folder_cap(state.cfg.folder_cascade_cap);
         menulook::set_simple(state.cfg.menus == Menus::Simple);
         light::choose(state.cfg.look == Look::Light);
+        notes::set_on(state.cfg.experimental.notes);
         let hwnd = create_window()?;
         let mut panel = Panel::new(hwnd, state.cfg.render)?;
         panel.set_model(state.model());

@@ -8,7 +8,7 @@
 | `menulook.rs` | The look of every popup menu |
 | `light.rs` | The look "living light": is it on, the colour of an icon, the light and the lit edges; used by the panel and the menus |
 | `sheet.rs` | The glass under a menu, a window of its own |
-| `tray.rs` | The tray icon and its menu; the switch runs on its own thread, because UAC waits |
+| `tray.rs` | The tray icon and its menu; `popup` counts its lines, those of the submenus too, so a new line moves the numbers in `setting`; the switch runs on its own thread, because UAC waits |
 | `icons.rs` | Icons: a cache on the UI thread, one worker that extracts; behind an extraction of over 1 s a new one goes on |
 | `searchbox.rs` | Pure: the text of the search field |
 | `strings.rs` | Every text, Russian and English |

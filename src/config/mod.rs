@@ -20,6 +20,15 @@ pub struct Config {
     pub language: Language,
     pub menus: Menus,
     pub look: Look,
+    /// Read by `parse`: a derived reader adds 9 KB to the program.
+    #[serde(skip_deserializing)]
+    pub experimental: Experimental,
+}
+
+/// Ideas on trial, switched on in the tray menu.
+#[derive(Serialize, Debug, Clone, PartialEq, Default)]
+pub struct Experimental {
+    pub notes: bool,
 }
 
 /// Direct2D render target type. Hardware falls back to software if creation fails.
@@ -104,6 +113,7 @@ impl Default for Config {
             language: Language::default(),
             menus: Menus::default(),
             look: Look::default(),
+            experimental: Experimental::default(),
         }
     }
 }
@@ -127,10 +137,12 @@ pub enum LoadOutcome {
 
 fn parse(text: &[u8]) -> Option<Config> {
     // Invalid UTF-8 counts as corrupt too.
-    std::str::from_utf8(text)
-        .ok()
-        .filter(|t| !t.trim().is_empty()) // zero-length file = post-crash artifact
-        .and_then(|t| toml::from_str(t).ok())
+    let t = std::str::from_utf8(text).ok().filter(|t| !t.trim().is_empty())?; // zero-length file = post-crash artifact
+    let mut c: Config = toml::from_str(t).ok()?;
+    // Anything but `true` means off, for the same reason as in `Render`.
+    let table = toml::de::DeTable::parse(t).ok()?;
+    c.experimental.notes = table.get_ref().get("experimental").and_then(|e| e.get_ref().get("notes")).and_then(|n| n.get_ref().as_bool()) == Some(true);
+    Some(c)
 }
 
 /// The language alone. Unlike `load` it leaves a corrupt file where it is, for the menu to report.
@@ -311,6 +323,24 @@ mod tests {
         }
         let c = Config { menus: Menus::Simple, ..Default::default() };
         assert_eq!(parse(toml::to_string(&c).unwrap().as_bytes()), Some(c));
+    }
+
+    #[test]
+    fn a_wrong_experiment_is_off_and_keeps_the_pins() {
+        let pins = "[[pinned_programs]]\nid = \"a\"\n[usage.a]\ncount = 3\n";
+        for (text, want) in [
+            ("", false),
+            ("[experimental]\n", false),
+            ("[experimental]\nfuture = 1\n", false),
+            ("[experimental]\nnotes = \"yes\"\n", false),
+            ("[experimental]\nnotes = 1\n", false),
+            ("experimental = true\n", false),
+            ("[experimental]\nnotes = true\nfuture = 1\n", true),
+        ] {
+            let c = parse(format!("{text}{pins}").as_bytes()).expect(text);
+            assert_eq!((c.experimental.notes, c.pinned_programs.len(), c.usage.len()), (want, 1, 1), "{text}");
+            assert_eq!(parse(toml::to_string_pretty(&c).unwrap().as_bytes()), Some(c), "{text}");
+        }
     }
 
     #[test]
