@@ -307,7 +307,7 @@ impl Panel {
             _ => return,
         };
         if let RowKind::Frequent(i) = to {
-            m.frequent.insert(i, App { desc: m.descs.get(&p.id).cloned(), launch: launch_of(&p.target), id: p.id, name: p.name });
+            m.frequent.insert(i, App { desc: m.descs.get(&p.id).cloned(), launch: launch_of(&p.target), id: p.id, name: p.name, exe: None });
         } else if let RowKind::PinnedProgram(i) = to {
             m.pinned.insert(i, p);
         }
@@ -547,7 +547,7 @@ mod tests {
         // 14 recent programs, more than fit: "A", "B", ...
         let model = |pins: &str| PanelModel {
             pinned: pins.chars().map(|c| PinnedProgram { id: c.into(), name: c.into(), target: c.into() }).collect(),
-            frequent: ('A'..='N').map(|c| App { id: c.into(), name: c.into(), desc: None, launch: launch_of(&c.to_string()) }).collect(),
+            frequent: ('A'..='N').map(|c| App { id: c.into(), name: c.into(), desc: None, launch: launch_of(&c.to_string()), exe: None }).collect(),
             ..Default::default()
         };
         // The program of row `k` is pressed and moved by `dy` px at 96 DPI.

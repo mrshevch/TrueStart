@@ -40,6 +40,7 @@ The public page in the style of Windows 11: `index.html` in English, `ru/index.h
 - A turn is finished before the next one starts (`hold`), or a frightened fish twitches at the edge.
 - A change in the look, the sizes, the delays or the rules of `src/ui` is repeated by hand in `menu.js` and `menu.css`; the test
   compares only the texts. Sizes there are px of the program times `--u`, and lists are put on whole pixels of the screen.
+- The recent programs of the copy are a list of their own in `layout`: seven beside the three pins, none that stands in the right column.
 - The lists stand beside the panel in the page, not in it: glass inside glass would not blur what is behind both.
 - The copy has two looks. The class `lit` on `html` is the new one; without it every pixel must stay as before, so its rules all begin
   with `.lit` and stand inside `forced-colors: none`. The rim is clear only because `.panel` is masked there: glass inside glass sees nothing.
