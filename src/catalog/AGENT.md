@@ -12,6 +12,7 @@ The program list, and the files of the pinned folders.
 
 - `identity` makes the id that pins, usage counts and duplicates rely on, and it is saved in the user's config. Changing it
   loses their pins.
+- `App::exe` is empty for a shortcut with arguments: many share cmd.exe, so the file alone does not name the program.
 - One unreadable item is skipped; it never ends the scan.
 - Scans run on workers only. Each worker starts through `win::com_thread`.
 - `recent.rs` reads nothing that may lie on the network: a dead share would hold up all files. Ask `reaches_network` first.

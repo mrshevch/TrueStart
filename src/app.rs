@@ -104,7 +104,9 @@ impl State {
                 p.target = menus::launch_target(l);
             }
         }
-        PanelModel { pinned, frequent, folders: self.cfg.pinned_folders.clone(), folder_info, index, launches, descs, browser, editor }
+        let mut m = PanelModel { pinned, frequent: Vec::new(), folders: self.cfg.pinned_folders.clone(), folder_info, index, launches, descs, browser, editor };
+        m.frequent = frequent.into_iter().filter(|a| !m.on_right(a)).collect();
+        m
     }
 
     /// Apps (with their launch targets, for activation) and Settings pages; rebuilt with the model, not per keystroke.
@@ -805,7 +807,7 @@ mod tests {
     #[test]
     fn a_pin_follows_its_renamed_shortcut() {
         let pin = |id: &str| config::PinnedProgram { id: id.into(), name: id.into(), target: r"C:\App 1.2.lnk".into() };
-        let app = catalog::App { id: "app".into(), name: "App".into(), desc: None, launch: catalog::Launch::Link(r"C:\App 1.3.lnk".into()) };
+        let app = catalog::App { id: "app".into(), name: "App".into(), desc: None, launch: catalog::Launch::Link(r"C:\App 1.3.lnk".into()), exe: None };
         let state = State {
             cfg: Config { pinned_programs: vec![pin("app"), pin("gone")], ..Default::default() },
             saver: None,
@@ -816,6 +818,45 @@ mod tests {
         };
         let targets: Vec<_> = state.model().pinned.into_iter().map(|p| p.target).collect();
         assert_eq!(targets, [r"C:\App 1.3.lnk", r"C:\App 1.2.lnk"]);
+    }
+
+    #[test]
+    fn recent_programs_have_no_row_elsewhere() {
+        const TERMINAL: &str = "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App";
+        let powershell = std::env::var("WINDIR").unwrap().to_lowercase() + r"\system32\windowspowershell\v1.0\powershell.exe";
+        let app = |id: &str, exe: Option<&str>| catalog::App { id: id.into(), name: id.into(), desc: None, launch: catalog::Launch::Link(format!("{id}.lnk").into()), exe: exe.map(Into::into) };
+        let handler = |exe: &str, id: Option<&str>| Some(Handler { name: "x".into(), launch: catalog::Launch::Link(exe.into()), app_id: id.map(Into::into) });
+        let mut apps = vec![
+            app("pinned", None),
+            app("Microsoft.Windows.Explorer", None),
+            app("Microsoft.Windows.Shell.RunDialog", None),
+            app("Microsoft.ScreenSketch_8wekyb3d8bbwe!App", None),
+            app("windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel", None),
+            app(TERMINAL, None),
+            app("308046B0AF4A39CB", Some(r"C:\Firefox\firefox.exe")),
+            app("308046B0AF4A39CB;Private", Some(r"C:\Firefox\private_browsing.exe")),
+            app("Chrome", None),
+            app("dev shell", None),
+            app(&powershell, Some(&powershell)),
+        ];
+        let recent = |apps: &[catalog::App], defaults| {
+            // Every second one was used; the others only fill free places.
+            let usage = apps.iter().step_by(2).map(|a| (a.id.clone(), config::Usage { count: 1.0, last_launch: now_unix() })).collect();
+            let pinned_programs = vec![config::PinnedProgram { id: "pinned".into(), name: String::new(), target: String::new() }];
+            let catalog = Some(Rc::new(Folder { apps: apps.to_vec(), ..Default::default() }));
+            let state = State { cfg: Config { pinned_programs, usage, ..Default::default() }, saver: None, catalog, seed_pending: false, defaults, folders: HashMap::new() };
+            let mut ids: Vec<_> = state.model().frequent.into_iter().map(|a| a.id).collect();
+            ids.sort();
+            ids
+        };
+        // Windows names no id for Firefox; the shortcut of Chrome has arguments, so its file is not known.
+        let defaults = || (handler(r"c:\firefox\FIREFOX.exe", None), handler(r"C:\chrome.exe", Some("Chrome")));
+        assert_eq!(recent(&apps, defaults()), ["308046B0AF4A39CB;Private", &powershell, "dev shell"]);
+        // Other defaults: the old ones are back.
+        assert_eq!(recent(&apps, (None, None)), ["308046B0AF4A39CB", "308046B0AF4A39CB;Private", "Chrome", &powershell, "dev shell"]);
+        // Without Terminal, PowerShell has its row.
+        apps.retain(|a| a.id != TERMINAL);
+        assert_eq!(recent(&apps, defaults()), ["308046B0AF4A39CB;Private", "dev shell"]);
     }
 
     #[test]

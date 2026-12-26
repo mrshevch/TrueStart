@@ -7,18 +7,20 @@ use std::path::PathBuf;
 pub struct Handler {
     pub name: String,
     pub launch: Launch,
+    /// Also of an unpackaged program, if Windows names it: Firefox has none here.
+    pub app_id: Option<String>,
 }
 
 /// Pure decision from what the association API returned. A packaged app id (`…!App`) wins;
 /// otherwise an existing exe that is not the "Open with" picker; else nothing to show.
 pub fn handler_from_parts(friendly: Option<String>, exe: Option<PathBuf>, app_id: Option<String>) -> Option<Handler> {
     let name = friendly.map(|n| n.trim().to_string()).filter(|n| !n.is_empty())?;
-    let launch = match (app_id.filter(|a| a.contains('!')), exe) {
+    let launch = match (app_id.clone().filter(|a| a.contains('!')), exe) {
         (Some(a), _) => Launch::Packaged(a),
         (None, Some(e)) if e.is_file() && !e.to_string_lossy().to_lowercase().ends_with("openwith.exe") => Launch::Link(e),
         _ => return None,
     };
-    Some(Handler { name, launch })
+    Some(Handler { name, launch, app_id })
 }
 
 /// `(browser, editor)` from the shell associations, which honour the user's per-user choice.
@@ -57,7 +59,7 @@ mod tests {
     #[test]
     fn packaged_app_id_wins() {
         let h = handler_from_parts(Some("Блокнот".into()), std::env::current_exe().ok(), Some("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App".into()));
-        assert_eq!(h, Some(Handler { name: "Блокнот".into(), launch: Launch::Packaged("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App".into()) }));
+        assert_eq!(h, Some(Handler { name: "Блокнот".into(), launch: Launch::Packaged("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App".into()), app_id: Some("Microsoft.WindowsNotepad_8wekyb3d8bbwe!App".into()) }));
     }
 
     #[test]
@@ -73,6 +75,6 @@ mod tests {
     #[test]
     fn existing_exe_is_link() {
         let exe = std::env::current_exe().unwrap();
-        assert_eq!(handler_from_parts(Some("Firefox".into()), Some(exe.clone()), Some("308046B0AF4A39CB".into())), Some(Handler { name: "Firefox".into(), launch: Launch::Link(exe) }));
+        assert_eq!(handler_from_parts(Some("Firefox".into()), Some(exe.clone()), Some("308046B0AF4A39CB".into())), Some(Handler { name: "Firefox".into(), launch: Launch::Link(exe), app_id: Some("308046B0AF4A39CB".into()) }));
     }
 }

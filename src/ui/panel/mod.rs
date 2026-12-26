@@ -9,7 +9,7 @@ mod notes;
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use windows::UI::ViewManagement::UISettings;
 use windows::Win32::Foundation::*;
@@ -65,6 +65,17 @@ pub struct PanelModel {
     /// The user's default browser and text editor; rows are shown only for resolved ones.
     pub browser: Option<Handler>,
     pub editor: Option<Handler>,
+}
+
+impl PanelModel {
+    /// Whether the right column has a row for the program.
+    pub fn on_right(&self, a: &catalog::App) -> bool {
+        let starts = |exe: &Path| a.exe.as_ref().is_some_and(|e| e.to_string_lossy().to_lowercase() == exe.to_string_lossy().to_lowercase());
+        [EXPLORER_ID, RUN_ID, SNIPPING_ID, TERMINAL_ID].contains(&a.id.as_str())
+            || SETTINGS_APP.strip_prefix(r"shell:AppsFolder\") == Some(&a.id)
+            || !self.launches.contains_key(TERMINAL_ID) && starts(&powershell())
+            || [&self.browser, &self.editor].into_iter().flatten().any(|h| h.app_id.as_ref() == Some(&a.id) || matches!(&h.launch, Launch::Link(exe) if starts(exe)))
+    }
 }
 
 /// A search result row: what to show and what Enter does.
@@ -161,9 +172,16 @@ const SLOW_TIMER: usize = 8;
 
 /// Its icon shows whether the bin is full, so it is extracted again on every show.
 const RECYCLE_BIN: &str = "shell:RecycleBinFolder";
+const EXPLORER_ID: &str = "Microsoft.Windows.Explorer";
+const RUN_ID: &str = "Microsoft.Windows.Shell.RunDialog";
 const SNIPPING_ID: &str = "Microsoft.ScreenSketch_8wekyb3d8bbwe!App";
 const TERMINAL_ID: &str = "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App";
 const SETTINGS_APP: &str = r"shell:AppsFolder\windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
+
+/// Stands in the right column where Windows Terminal is not installed.
+fn powershell() -> PathBuf {
+    (std::env::var("WINDIR").unwrap_or_default() + r"\System32\WindowsPowerShell\v1.0\powershell.exe").into()
+}
 
 fn report(what: &str, r: Result<()>) {
     #[cfg(debug_assertions)]

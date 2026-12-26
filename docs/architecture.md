@@ -233,6 +233,9 @@ note and `.todo` for a list ([ADR 0007](adr/0007-notes-are-plain-files.md)).
   when the menu opens the list is read again, but only if an undocumented registry key says that one was installed, updated or
   removed since the last scan (or less than 60 s before it). If the key cannot be read, it is read again on every open.
 - Recent programs are ranked by launches that lose half their weight every 30 days. A launch ages the old weight, then adds 1.
+- A program with a row of its own, pinned or in the right column (`PanelModel::on_right`), does not stand among the recent ones, but its
+  launches count. The default browser and editor are known by their id or by the program that a shortcut without arguments starts,
+  because Windows does not name an id for every one.
 - A program is identified by its AppUserModelID, else its target and arguments, else its path. Pins, usage and duplicates
   use that id. A pin starts what the list has under its id, because an update may rename the shortcut.
 - Programs start through Explorer, so they are its children, as with the system Start. If a program already has a window,

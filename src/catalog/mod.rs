@@ -47,6 +47,8 @@ pub struct App {
     /// Shown under the name; None when there is none or it only repeats the name.
     pub desc: Option<String>,
     pub launch: Launch,
+    /// The program behind a shortcut without arguments.
+    pub exe: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Default)]
@@ -151,6 +153,7 @@ pub fn build_tree(
             desc: description(&l.comment, &l.display_name),
             name: l.display_name,
             launch: Launch::Link(l.full_path),
+            exe: l.target.filter(|_| l.args.is_empty()),
         });
     }
     for p in packaged {
@@ -162,6 +165,7 @@ pub fn build_tree(
             desc: description(&p.comment, &p.name),
             name: p.name,
             launch: Launch::Packaged(p.aumid),
+            exe: None,
         });
     }
     finish(root)

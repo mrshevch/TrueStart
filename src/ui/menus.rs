@@ -701,7 +701,7 @@ mod tests {
 
     #[test]
     fn pin_packaged_round_trips_and_moves() {
-        let app = |id: &str| App { id: id.into(), name: id.into(), desc: None, launch: Launch::Packaged(format!("{id}!App")) };
+        let app = |id: &str| App { id: id.into(), name: id.into(), desc: None, launch: Launch::Packaged(format!("{id}!App")), exe: None };
         let mut c = Config::default();
         let t = |id: &str| ContextTarget::Program { app: app(id), pinned: false, up: false, down: false };
         assert!(apply_pin(&mut c, &t("a"), ContextAction::Pin));

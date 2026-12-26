@@ -72,10 +72,10 @@ export const APPS = {
   pc: ["Управление компьютером", "Computer Management", 1],
 };
 export const name = (id) => pick(APPS[id]);
-export const SHOWN = ["paint", "snip", "media", "edge", "store", "notepad", "help", "photos", "calc", "terminal"];
+export const SHOWN = "paint snip media edge store notepad help photos calc terminal".split(" ");
 const GROUPS = [
   [["Специальные возможности", "Accessibility"], ["magnifier", "narrator"]],
-  [["Средства Windows", "Windows Tools"], ["gauge", "clean", "clock", "log", "info", "perf", "services", "pc"]],
+  [["Средства Windows", "Windows Tools"], "gauge clean clock log info perf services pc".split(" ")],
 ];
 
 // Made-up folders; their files show the icon of their program.
@@ -125,7 +125,7 @@ fetch(base + "menu.svg").then((r) => r.text()).then((svg) => {
 });
 
 const H = 669, FIRST = 128, ROW = 40;
-/** The size of one px of the program, and the width of the panel in them. */
+/** One px of the program, and the width of the panel in them. */
 let u, W, spot;
 let pins = ["photos", "calc", "terminal"], open = true, simple = false, gpu = true, away = "", emptied = false, drag = null;
 /** The panel, then the open lists. `grown`: beside its row, else a small menu at a point. */
@@ -179,7 +179,7 @@ const appMenu = (id, inList) => [
 const dirMenu = (d, inList) => [openIt, ...pinLines(folders, d, 5, inList)];
 
 const appItem = (id) => ({ icon: id, text: name(id), menu: () => appMenu(id, true) });
-/** The files of the pinned folders and of those in them, by their place there: mixed. */
+/** The files of the pinned folders and of those in them, mixed. */
 const newest = () => {
   const files = new Map();
   const read = (d) => d.sub().forEach((f, at) => (f.sub ? read(f) : files.set(f, { ...f, at, tag: d.text, label: f.text + ", " + d.text })));
@@ -212,7 +212,7 @@ function layout() {
   };
   pins.forEach(app);
   y += 24;
-  SHOWN.filter((id) => !pins.includes(id)).forEach(app);
+  "paint media store help magnifier gauge info photos calc".split(" ").filter((id) => !pins.includes(id)).forEach(app);
   rows.push({ cls: "left face", text: T.ALL_PROGRAMS, sub: allApps, x: 12, y: all, w: left, h: ROW });
   y = 108;
   const right = (icon, text, more) => {

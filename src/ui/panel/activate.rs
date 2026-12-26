@@ -9,7 +9,7 @@ use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::Result;
 
-use super::{Hit, Panel, RECYCLE_BIN, SNIPPING_ID, TERMINAL_ID, report};
+use super::{Hit, Panel, RECYCLE_BIN, SNIPPING_ID, TERMINAL_ID, powershell, report};
 use crate::catalog::defaults::Handler;
 use crate::catalog::{self, Launch};
 use crate::input::hooks;
@@ -93,7 +93,7 @@ impl Panel {
     pub(super) fn terminal(&self) -> (Launch, &'static str) {
         match self.model.launches.get(TERMINAL_ID) {
             Some(l) => (l.clone(), s::TERMINAL.get()),
-            None => (Launch::Link((std::env::var("WINDIR").unwrap_or_default() + r"\System32\WindowsPowerShell\v1.0\powershell.exe").into()), s::POWERSHELL),
+            None => (Launch::Link(powershell()), s::POWERSHELL),
         }
     }
 
@@ -242,7 +242,7 @@ impl Panel {
         let t = match self.rows[i].kind {
             RowKind::PinnedProgram(p) => {
                 let pin = &self.model.pinned[p];
-                let app = catalog::App { id: pin.id.clone(), name: pin.name.clone(), desc: None, launch: menus::launch_of(&pin.target) };
+                let app = catalog::App { id: pin.id.clone(), name: pin.name.clone(), desc: None, launch: menus::launch_of(&pin.target), exe: None };
                 ContextTarget::Program { app, pinned: true, up: p > 0, down: p + 1 < np }
             }
             RowKind::Frequent(f) => {
@@ -258,7 +258,7 @@ impl Panel {
                 let Hit { name, id, .. } = &self.results[k];
                 let Some(launch) = self.model.launches.get(id).cloned() else { return };
                 let pinned = self.model.pinned.iter().any(|p| &p.id == id);
-                ContextTarget::Program { app: catalog::App { id: id.clone(), name: name.clone(), desc: None, launch }, pinned, up: false, down: false }
+                ContextTarget::Program { app: catalog::App { id: id.clone(), name: name.clone(), desc: None, launch, exe: None }, pinned, up: false, down: false }
             }
             RowKind::Note(n) => return self.note_menu(n, at),
             RowKind::Place(Place::RecycleBin) => return self.bin_menu(at),

@@ -17,6 +17,7 @@ The panel's window, one `Panel` split by job.
 - During a drag the model holds the program at its new place and `Drag` the old one; a recent program changes from `frequent`
   to `pinned` and back (`carry`). Whatever else replaces the model or the rows calls `end_drag` first, or a stale index
   aborts the program: call `relayout`, not `lay_out`.
+- A new row for a program in the right column also goes into `PanelModel::on_right`, or the program stands under "Recent" as well.
 - A click needs press and release on one row. No cascade opens while the left button is down: its menu would take the
   release.
 - After a choice call `leave`, not `hide`: it also stops the second half of a double-click.

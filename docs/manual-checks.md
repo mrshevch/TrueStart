@@ -99,6 +99,7 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 | P17c2 | With `MenuShowDelay` 0, click a pinned folder and "Все программы" whose cascade is open, ten times each, moving a little | Every click on the folder opens it in Explorer; none is lost |
 | P17d | Go diagonally from a pinned folder into its cascade over other rows, fast and slowly; also where the cascade stands to the left | The cascade stays open |
 | P17e | Leave the pointer on a frequent program, install or remove another one | No row moves until the menu is closed; the next opening shows the change |
+| P17f | Start the browser, the editor, Terminal, Snipping Tool, Settings and Explorer from the search, open the menu again; then choose another default browser in Windows and open the menu twice | None of them is under "Недавние". The new browser is gone from there, the old one is back at its rank |
 
 ### Keyboard
 
@@ -306,7 +307,7 @@ Copy `assets/` into a copy of `site/` and serve that folder. Both languages.
 - SITE-5: With a contrast theme, with transparency off and with animations off in Windows: everything is readable, jumps do not glide. The contrast theme shows no ocean, also when it is switched on while the page is open, and the ocean is back when it is switched off; with animations off it still moves. Printed, moving or stopped, the page has no ocean.
 - SITE-6: The copy of the menu, in a wide window: rest on "All apps" and on a folder in it, go diagonally into the list, then straight down the rows. The list opens after 0.4 s without a gap or line at its row, stays on the diagonal and closes on the way down. A click on a folder opens its list at once. Turn the wheel with the pointer on a row: the row now under it is lit.
 - SITE-6a: In the copy point at the field, the buttons and the rows: white light on the controls, the colour of the icon on the rows. Go from a folder to the next while its list is open: the old row is an ordinary one at once, as in the program (P13b).
-- SITE-7: In the copy pin, unpin and move by right-click, drag a pinned program and a recent one, unpin all and drag one up, press Esc during a drag. Rows and drop zone behave as in the program; during a drag nothing else reacts.
+- SITE-7: In the copy pin, unpin and move by right-click, drag a pinned program and a recent one, unpin all and drag one up, press Esc during a drag. Rows and drop zone behave as in the program; during a drag nothing else reacts. Nothing that stands in the right column is ever under "Recent", also not Terminal after it was unpinned.
 - SITE-8: In the copy type "pa", "зф", "display", `<b>`. Paint comes first for the first two, markup appears as text. Without a click in the field the first letter goes in once.
 - SITE-9: The fish in the taskbar, with both buttons: every line of the settings works. After "Exit" and after "Windows Start menu" a click on Start brings menu and fish back at once. A click on any row, Lock, Sleep and Power included, brings nothing up in the corner; with 11 programs pinned "Pin" is grey.
 - SITE-10: On a phone, or emulated at 390 and 320 px: a tap opens a folder, holding opens the context menu, a swipe scrolls, the field does not zoom the page, which is as wide as the window. In Russian the arrow of Power stands in its button, and beside the word in the open list.

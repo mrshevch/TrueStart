@@ -23,6 +23,9 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 
 ### Changed
 
+- "Recent" no longer repeats programs that have their own row in the right column: the default browser and editor, Terminal, Snipping Tool,
+  Settings, File Explorer and Run. The next programs take their places. Launches still count, so a program that loses its row comes back
+  at its old rank. The copy of the menu on the website does the same.
 - With "Recent files" in place, a menu on a low screen shows one folder fewer.
 - The website says in fewer words why TrueStart exists: a Start menu made for a PC, not for a phone. The copy of the menu there no longer
   brings up notifications.
