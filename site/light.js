@@ -1,5 +1,5 @@
-// The light of the rows and lists in the copy of the menu, with its own styles, after src/ui/light.rs; loaded at the first touch
-// of the pointer or a key.
+// The light of the rows and lists in the copy of the menu, and of the sections in the taskbar, with its own
+// styles, after src/ui/light.rs; loaded at the first touch of the pointer or a key.
 // --x is the pointer, --c the colour of the icon; without it the light is white.
 import { joints, levels } from "./menu.js";
 
@@ -37,6 +37,12 @@ document.head.append(Object.assign(document.createElement("style"), { textConten
   .lit .base { background: #0006; }
   .lit .list:not(.simple) .item:is(.hot, .open) { background: var(--glow) #0006; }
   .lit .list:not(.simple) .item:is(.hot, .open)::before { border-image: var(--rim) 1; }
+  .taskbar a[style*="--x"] {
+    background: radial-gradient(9.75rem 150% at var(--x) 50%, rgb(var(--c) / .95), rgb(var(--c) / .62) 40%, rgb(var(--c) / .22)), #ffffff0d;
+  }
+  .taskbar a[style*="--x"]:not([aria-current])::after {
+    background: radial-gradient(70% 99rem at var(--x) 50%, color-mix(in srgb, rgb(var(--c) / .95) 35%, #fffffff2), color-mix(in srgb, rgb(var(--c) / .5) 60%, #ffffff80) 50%, #ffffff38);
+  }
 }
 ` }));
 
@@ -75,3 +81,10 @@ const colours = {
   file: "66 115 162", recent: "18 107 221",
 };
 export default colours;
+
+// Not by :hover: that would stay after a tap.
+for (const tile of document.querySelectorAll('.taskbar a ~ [href^="#"]')) {
+  tile.style.setProperty("--c", colours[tile.querySelector("use").href.baseVal.split("#i-")[1]]);
+  tile.onpointermove = (e) => e.pointerType !== "touch" && tile.style.setProperty("--x", `${e.x - tile.getBoundingClientRect().x}px`);
+  tile.onpointerleave = () => tile.style.removeProperty("--x");
+}

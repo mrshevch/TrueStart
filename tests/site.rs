@@ -48,6 +48,17 @@ fn taskbar_links_lead_to_a_section() {
     }
 }
 
+/// light.js lights each of the four in the colour of its drawing, and finds that colour by the name.
+#[test]
+fn sections_in_the_taskbar_have_a_coloured_drawing() {
+    for page in [EN, RU] {
+        let bar = page.split_once("</nav>").unwrap().0;
+        let drawings: Vec<_> = bar.split("menu.svg#i-").skip(1).filter_map(|rest| rest.split('"').next()).collect();
+        assert_eq!(drawings.len(), 4);
+        assert!(drawings.iter().all(|name| LIGHT.contains(&format!(" {name}: \"")) && include_str!("../site/menu.svg").contains(&format!("id=\"i-{name}\""))), "{drawings:?}");
+    }
+}
+
 #[test]
 fn menu_says_what_the_program_says() {
     let strings = include_str!("../src/ui/strings.rs");
@@ -88,7 +99,7 @@ fn site_does_not_mention_the_notes() {
 
 #[test]
 fn white_text_is_readable_on_the_light_of_every_drawing() {
-    let hues: Vec<_> = LIGHT.split_once("const colours = {").unwrap().1.split('"').collect();
+    let hues: Vec<_> = LIGHT.split_once("const colours = {").unwrap().1.split_once("};").unwrap().0.split('"').collect();
     let hues: Vec<(&str, &str)> = hues.as_chunks::<2>().0.iter().map(|c| (c[0].trim_matches(|c: char| !c.is_alphabetic()), c[1])).collect();
     for (name, hue) in &hues {
         let light = |v: &str| {
