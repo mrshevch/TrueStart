@@ -8,6 +8,7 @@ use std::io::{self, ErrorKind, Read, Write};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -110,6 +111,18 @@ pub struct Reply {
 enum Msg {
     Job(u32, Job),
     Flush(Sender<()>),
+}
+
+/// An experiment: off until it is chosen in the tray menu.
+static ON: AtomicBool = AtomicBool::new(false);
+
+pub fn on() -> bool {
+    ON.load(Relaxed)
+}
+
+/// The panel takes it over at its next layout, at the latest when it opens.
+pub fn set_on(on: bool) {
+    ON.store(on, Relaxed);
 }
 
 static WORKER: OnceLock<Sender<Msg>> = OnceLock::new();

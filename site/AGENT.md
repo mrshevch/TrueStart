@@ -8,7 +8,6 @@ The public page in the style of Windows 11: `index.html` in English, `ru/index.h
 | `nav.js` | Marks the section on the screen in the taskbar and loads the pictures below on scrolling. Without it the page still works |
 | `ocean.js` | The ocean: water, bubbles and fish on two canvases, the pointer, the presses and the button. Until it has loaded, and without it, the still ocean of `style.css` stands |
 | `menu.js`, `menu.css` | The working copy of the menu on the first screen. It starts nothing, and says nothing about it: a click only closes the open lists |
-| `notes.js` | The page of notes of that copy, with its own styles; loaded at the first press of its button and not counted for the first screen |
 | `search.js` | The search of that copy, loaded at the first letter and not counted either |
 | `light.js` | The light in the rows and lists of that copy, how it goes with the pointer while a list is open, its styles and the colour of each drawing; loaded at the first touch of the pointer or a key and not counted either |
 | `menu.svg` | Drawings of the copy. Our own: Microsoft's icons may not be used on a site |
@@ -16,6 +15,7 @@ The public page in the style of Windows 11: `index.html` in English, `ru/index.h
 | `wallpaper.svg` | The still ocean behind the glass, 1920 x 1000 |
 | `fish.svg` | What is in front of it: bubbles, the big fish and the school on one sheet. `style.css` cuts out three layers for the still ocean, `ocean.js` takes its fish and bubbles from it |
 
+- What is behind "Experimental" in the program is not mentioned here, and the tray menu of the copy leaves that line out on purpose.
 - Change both languages together, and keep the facts the same as in the READMEs.
 - The texts tell one story: after Windows 7 Start was built like a phone's screen, TrueStart is a menu made for a PC. Short, about what
   people get; figures only that they feel. What speaks against us (no signature, memory that is not freed by itself) stays on the page.

@@ -195,13 +195,12 @@ const allApps = () => [
 
 function layout() {
   const q = query(), rows = [], foot = { cls: "foot face", y: H - 44, w: 32, h: 32 };
-  const pad = { ...foot, glyph: "pad", text: pick(["Заметки и дела", "Notes and to-dos"]), x: W - 44, y: 12, act: async () => (await import("./notes.js")).default(live, setOpen) };
   if (q) {
     const found = search(q).map((e) => e.id
       ? { icon: e.id, text: e.text, menu: () => appMenu(e.id) }
       : { icon: "settings", text: e.text, tag: T.SETTING_TAG });
     found.push({ icon: "explorer", text: pick([`Искать «${q}» в Проводнике`, `Search for “${q}” in File Explorer`]) });
-    return [...found.map((r, i) => ({ ...r, cls: "wide", x: 12, y: 104 + 36 * i, w: W - 24, h: 36 })), pad];
+    return found.map((r, i) => ({ ...r, cls: "wide", x: 12, y: 104 + 36 * i, w: W - 24, h: 36 }));
   }
   const left = Math.round((W - 32) * 0.55), rx = 20 + left, rw = W - 12 - rx, all = H - 92;
   let y = pins.length ? FIRST : 104;
@@ -234,7 +233,6 @@ function layout() {
   tool("snip", T.SCREENSHOT);
   right("run", T.RUN);
   rows.push(
-    pad,
     { ...foot, glyph: "lock", text: T.LOCK, x: rx },
     { ...foot, glyph: "moon", text: T.SLEEP, x: rx + 40 },
     { ...foot, cls: "foot face power", glyph: "power", text: T.POWER, x: rx + 80, w: rw - 80, end: "open", pop: true, act: powerList },
@@ -306,7 +304,6 @@ function setOpen(on) {
   open = on;
   close(1);
   looks.toggle("closed", !on);
-  looks.remove("noted");
   field.value = "";
   render();
 }
@@ -481,7 +478,7 @@ const modal = () => levels.findLastIndex((l) => !l.grown);
 
 /** `now`: a list opens without the delay. */
 function hover(now) {
-  const over = document.elementFromPoint(mouse.x, mouse.y), n = levelOf(over), child = levels[n + 1], place = over?.closest(".row, .item, .field, .notes button");
+  const over = document.elementFromPoint(mouse.x, mouse.y), n = levelOf(over), child = levels[n + 1], place = over?.closest(".row, .item, .field");
   if (place) glow();
   place?.style.setProperty("--x", mouse.x - rect(place).left + "px");
   if (n < Math.max(modal(), 0)) {

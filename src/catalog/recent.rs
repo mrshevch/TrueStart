@@ -52,7 +52,7 @@ pub fn refresh(folders: Vec<PinnedFolder>, label: fn(&PinnedFolder) -> String) {
         while std::mem::take(&mut s.again) {
             let folders = s.folders.clone();
             drop(s);
-            let notes = crate::notes::folder().unwrap_or_default();
+            let notes = if crate::notes::on() { crate::notes::folder().unwrap_or_default() } else { PathBuf::new() };
             let found = search(&folders, &notes, label);
             s = SEARCH.lock().unwrap();
             if s.folders == folders {
@@ -70,7 +70,7 @@ pub fn latest() -> Option<Vec<RecentFile>> {
     DONE.wait_timeout_while(s, Duration::from_millis(100), |s| s.running).unwrap().0.found.clone()
 }
 
-/// `notes` is left out: the menu has a page for them.
+/// `notes` is left out: the menu has a page for them. Empty while it has none.
 fn search(folders: &[PinnedFolder], notes: &Path, label: fn(&PinnedFolder) -> String) -> Vec<RecentFile> {
     let mut found = Vec::new();
     let other = |p: &Path| p.to_string_lossy().to_lowercase() != notes.to_string_lossy().to_lowercase();

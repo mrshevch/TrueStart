@@ -88,7 +88,7 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 | P13 | Move over the rows, then out of the panel | One row at a time is highlighted; none after leaving |
 | P13a | With "Живой свет": move along one row, then choose rows with the arrows, then move the mouse a little | The light is under the pointer and follows it without a visible delay; with the keys it stands at the icon, then goes back to the pointer |
 | P13b | With "Живой свет" go from one folder to the next, slowly and fast, while the list of the first is open: in "Все программы", in the right column, and from a folder to an empty place of the panel | The light is on the new row at once. Nothing is left on the old one, neither colour nor edge, and it never flashes back. The list that is still open has a whole rim, and it stays open while the pointer heads for it |
-| P13c | With "Живой свет" point at the search field, Lock, Sleep, "Выключение" and the icon of the notes; on the page of notes leave the pointer on a note and press only Shift | The whole control gets brighter, no part of it darker, in white. With Shift the light stays at the pointer |
+| P13c | With "Живой свет" and the notes switched on, point at the search field, Lock, Sleep, "Выключение" and the icon of the notes; on the page of notes leave the pointer on a note and press only Shift | The whole control gets brighter, no part of it darker, in white. With Shift the light stays at the pointer |
 | P14 | Rest on "Все программы", then on a pinned folder | The first cascade opens by itself after the system menu delay; the second at once, also when the hand drifts sideways |
 | P15 | Pass quickly over "Все программы" to another row | No cascade opens (with the system menu delay at 0, `MenuShowDelay`, it may) |
 | P16 | Click the search field | A blinking caret appears; before the click there is none |
@@ -150,7 +150,13 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 | P40 | Open any of these menus, click another window | The menu and the panel both close |
 | P41 | Click Lock; Sleep; an item of "Выключение" | The panel closes and the action follows. Last, as they interrupt the session |
 | P42 | Open, press Alt+F4 | The panel closes; `truestart.exe` keeps running |
-| P42a | Press Win, Tab, write a thought, press Enter; look into `Documents\Notes` | "Ещё заметка" in the empty field, the note is on top of its section and opened, its file is there |
+| P42-1 | Notes off (as after the installation): open the menu, type a letter, press Tab, Shift+Tab and hold Tab; rest, click and right-click in the top right corner | No icon, no tip, no highlight; the selection stays, Enter starts it, `Documents\Notes` is not made |
+| P42-2 | Tray icon > "Эксперименты" > "Заметки"; open the menu; restart TrueStart; choose it again | Marked, the icon is there at the first opening and after the restart; then unmarked and gone, the files in `Documents\Notes` untouched |
+| P42-3 | Save a file in `Documents\Notes`, open "Недавние файлы" with the notes off, then on | Off: it is in the list. On: it is not |
+| P42-4 | Begin a note and a to-do, switch the notes off, open and close the menu, switch them on | Both texts are back |
+| P42-5 | Make the folder of the notes unreachable, press Enter on a note, close the menu and switch the notes off at once | A box: "Не удалось сохранить: …" with the reason and no word of Enter; the text is back after switching on |
+| P42-6 | Walk to "Эксперименты" > "Заметки" with Narrator, notes on and off | It says whether the line is marked |
+| P42a | The rows P42a to P42k need the notes switched on. Press Win, Tab, write a thought, press Enter; look into `Documents\Notes` | "Ещё заметка" in the empty field, the note is on top of its section and opened, its file is there |
 | P42b | Tab again, write a to-do, Enter; click it twice; close the menu, open the page | It stands above "Ещё дело"; the click strikes it through, the second one takes that back. A ticked one is gone from the next page, `+ ` stands before it in the file |
 | P42c | Click the arrow at the right of a list, then of a note; write a note and press Shift+Enter | The program for `.txt` opens each file, Windows asks nothing; the menu closes |
 | P42d | Begin a note, close the menu with Win, with Esc, by a click elsewhere; open the page each time | The text is still there |
@@ -180,7 +186,7 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 
 ### Look of the menus
 
-"Every kind" is: "Все программы" with a subfolder, a pinned folder, right-click on a program, a folder, the bin and Браузер, "Выключение", the tray icon with both submenus.
+"Every kind" is: "Все программы" with a subfolder, a pinned folder, right-click on a program, a folder, the bin and Браузер, "Выключение", the tray icon with its three submenus.
 
 | # | Do | Expect |
 |---|---|---|
@@ -212,6 +218,7 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 
 ## Rendering switch
 
+- Tray icon: each line does what it says, "Стандартный Пуск" and "Выход" included. "Эксперименты" stands right under "Простые меню" and has one line.
 - Tray icon > "Отрисовка" has "Видеокарта (GPU)" and "Процессор (CPU)", the current one marked.
 - Picking the other choice switches the rendering at once, without a restart, and the panel redraws correctly.
 - After a restart the saved choice is used (config.toml `render` matches).
@@ -317,7 +324,6 @@ Copy `assets/` into a copy of `site/` and serve that folder. Both languages.
 - SITE-14: In a wide window press on bubbles, big and small: each breaks into seven small ones that rise and fade, nothing else moves, and it rises again from below. With the ocean stopped the small ones still fly and the bubble stays away. In a window of 1100x650 the ocean stands; a pressed bubble there is back after 10 s. The pointer stays an arrow, and a double press selects no text. Right button, a drag from the menu that ends over a bubble, and a press on a window or on text pop nothing; an open list closes as before, and letters typed then go to the search.
 - SITE-15: In a wide window move the pointer into the school: the fish near it dart apart and gather again within 5 s; swept through at the edge of the window, no fish turns back and forth. Rest the pointer in the water below the text, also far from the big fish: it swims there, stops in front of the pointer, and goes its way 3 s after the last movement. Press the big fish: it darts out to the right with bubbles and comes back from the right after 8 s; more presses change nothing, and stopped it does not react. Over the menu, a list or the taskbar the fish take no notice of the pointer.
 - SITE-16: Compare the page with the one before the change in the task manager of the browser, a minute after opening: while the ocean moves at most 15 points of one processor core and 10 points of the graphics card more. Stopped, or in a background tab, the graphics card does nothing for it.
-- SITE-17: In the copy click the icon at the top right: the page of notes looks as in the program. Tick a to-do, add one, write a note `<b>`, make a list, click the icon twice, type into the search afterwards. Markup appears as text, the ticked one is gone from the second page, Esc closes the menu. The same at 390 px. After a reload everything is as at first.
 
 ## Blocking the system Start
 

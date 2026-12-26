@@ -12,6 +12,7 @@ use super::{CARET_TIMER, CASCADE_TIMER, Drag, Panel, SLOW_TIMER, TIP_AFTER_MS, T
 use crate::catalog::App;
 use crate::config::PinnedProgram;
 use crate::messages::WM_APP_PLACE;
+use crate::notes;
 use crate::ui::layout::{self, Nav, RowKind};
 use crate::ui::light;
 use crate::ui::menus::{launch_of, launch_target, menu_delay};
@@ -202,6 +203,9 @@ impl Panel {
             }
             // The tray menu leaves the keyboard with the hidden window.
             WM_KEYDOWN if self.visible => {
+                if wp.0 as u16 == VK_TAB.0 && !self.notes.open && !notes::on() {
+                    return Some(LRESULT(0));
+                }
                 // Tab, the arrows and the keys beside them move the highlight.
                 if (VK_PRIOR.0..=VK_DOWN.0).contains(&(wp.0 as u16)) || wp.0 as u16 == VK_TAB.0 {
                     self.light_x = None;
@@ -465,6 +469,38 @@ mod tests {
         assert_eq!(p.hot, Some(1));
         p.wndproc(WM_MOUSELEAVE, WPARAM(0), LPARAM(0));
         assert_eq!(p.hot, Some(1));
+    }
+
+    #[test]
+    fn notes_are_there_only_when_switched_on() {
+        // SAFETY: as above.
+        let h = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap();
+        let mut p = Panel::new(h, Render::Software).unwrap();
+        p.pretend_visible();
+        let mut tab = |on| {
+            notes::set_on(on);
+            let mut there = Vec::new();
+            for typed in [true, false] {
+                if typed {
+                    p.search.on_utf16(u16::from(b'a'));
+                } else {
+                    p.search.clear();
+                }
+                p.requery();
+                p.relayout();
+                there.push(p.rows.iter().any(|r| r.kind == RowKind::Notes));
+            }
+            let rows: Vec<_> = p.rows.iter().filter(|r| r.kind != RowKind::Notes).map(|r| (r.x, r.y, r.w, r.h)).collect();
+            p.light_x = Some(5.0);
+            p.wndproc(WM_KEYDOWN, WPARAM(VK_TAB.0 as usize), LPARAM(0));
+            (there, p.notes.open, p.light_x.is_some(), rows)
+        };
+        let off = tab(false);
+        assert_eq!((&off.0[..], off.1, off.2), (&[false, false][..], false, true));
+        let on = tab(true);
+        notes::set_on(false);
+        assert_eq!((&on.0[..], on.1), (&[true, true][..], true));
+        assert_eq!(on.3, off.3);
     }
 
     #[test]

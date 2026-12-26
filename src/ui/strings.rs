@@ -81,6 +81,7 @@ pub const TRAY_SWITCH: Text = Text("Стандартный Пуск", "Windows S
 pub const TRAY_RETURN: Text = Text("Вернуть TrueStart", "Return to TrueStart");
 pub const TRAY_LIGHT: Text = Text("Живой свет", "Living light");
 pub const TRAY_SIMPLE: Text = Text("Простые меню", "Simple menus");
+pub const EXPERIMENTAL: Text = Text("Эксперименты", "Experimental");
 pub const TRAY_EXIT: Text = Text("Выход", "Exit");
 pub const TRAY_AWAY: Text = Text("TrueStart: работает стандартный Пуск", "TrueStart: the Windows Start menu is active");
 pub const OPEN_FOLDER: Text = Text("Открыть папку…", "Open folder…");
@@ -155,13 +156,15 @@ pub fn more_lines(n: usize) -> String {
     format!("Ещё {n} {word}")
 }
 
-/// `retry`: the text is back in its field, and Enter tries again.
-pub fn note_failed(why: &str, retry: bool) -> String {
-    match (russian(), retry) {
-        (true, true) => format!("Не удалось сохранить: {why} Enter – попробовать ещё раз"),
-        (true, false) => format!("Не получилось: {why}"),
-        (false, true) => format!("Could not save: {why} Press Enter to try again"),
-        (false, false) => format!("That did not work: {why}"),
+/// `kept`: the text is back in its field, and with the notes switched `on` Enter tries again.
+pub fn note_failed(why: &str, kept: bool, on: bool) -> String {
+    match (russian(), kept, on) {
+        (true, true, true) => format!("Не удалось сохранить: {why} Enter – попробовать ещё раз"),
+        (true, true, false) => format!("Не удалось сохранить: {why}"),
+        (true, false, _) => format!("Не получилось: {why}"),
+        (false, true, true) => format!("Could not save: {why} Press Enter to try again"),
+        (false, true, false) => format!("Could not save: {why}"),
+        (false, false, _) => format!("That did not work: {why}"),
     }
 }
 
@@ -252,5 +255,12 @@ mod tests {
         for t in [START_BLOCKED, START_RESTORED] {
             assert!(t.0.contains(&format!("«{}»", TRAY_SWITCH.0)) && t.1.contains(&format!("choose {}.", TRAY_SWITCH.1)));
         }
+    }
+
+    #[test]
+    fn a_note_that_is_not_saved_says_so_and_names_enter_only_where_it_works() {
+        let (on, off) = (note_failed("why", true, true), note_failed("why", true, false));
+        assert!(on.starts_with(&off) && on.contains("Enter") && !off.contains("Enter"), "{on} / {off}");
+        assert_ne!(off, note_failed("why", false, false));
     }
 }

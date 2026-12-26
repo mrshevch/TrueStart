@@ -5,7 +5,7 @@ import { joints, levels } from "./menu.js";
 
 document.head.append(Object.assign(document.createElement("style"), { textContent: `
 @media (forced-colors: none) {
-  .lit :is(.row, .item, .field), .lit .notes button {
+  .lit :is(.row, .item, .field) {
     --icon: calc(22 * var(--u));
     --at: var(--x, var(--icon));
     --glow: radial-gradient(var(--far, 70%) 99rem at var(--at) 50%, #ffffff1c, var(--none, #ffffff0f));

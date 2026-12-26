@@ -1,6 +1,6 @@
 # 0007. Notes are plain files in Documents\Notes
 
-Status: **accepted** (2026-12-25, user's choice).
+Status: **accepted** (2026-12-25, user's choice). Since 2026-12-26 the notes are an experiment, off by default; the files are as decided here.
 
 ## Context
 
