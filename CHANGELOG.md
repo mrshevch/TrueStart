@@ -36,6 +36,8 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 - The website shows a living ocean behind the glass instead of the dark wallpaper: light and currents move, bubbles rise, and goldfish
   swim about freely. The school darts away from the pointer, and the big fish comes to look at it. A click on the big fish sends it off,
   and it is back after a while; a click pops a bubble. In wide windows it moves, and a button in the taskbar of the page stops it.
+- The sections in the taskbar of the website look like the minimized programs of Windows 7, in the style of the menu: tiles of one width
+  with a coloured icon. The tile under the pointer glows in the colour of its icon, and the light follows the pointer.
 - The Russian website has a shorter headline.
 - A list is one shape with what opened it, as Power's already was: "All apps", the pinned folders and the folders inside a list open
   without a gap, a line or a round corner between them, and the row stays lit while its list is open. A list always touches its row,

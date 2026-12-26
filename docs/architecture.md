@@ -305,6 +305,8 @@ elevated half and the Explorer entry follow that administrator's language.
 - The menu on the first screen is a working copy in JavaScript with made-up folders. It starts nothing and stores nothing. It is kept
   by hand: whoever changes the look or the behaviour of the menu changes `site/menu.js` and `site/menu.css` too. Its texts are compared with
   `strings.rs`. Without scripts a picture takes its place.
+- The four sections in the taskbar of the page are controls of the menu too: `menu.css` draws them, whichever look the copy shows, and
+  `light.js` lights them in the colour of their icon. Until it has loaded, and without scripts, a tile only gets lighter under the mouse.
 - Experiments are not shown on the site. So the copy differs from the program in one line: its tray menu has no "Experimental".
 - `THIRD-PARTY-NOTICES.txt` is made by hand. After a change in Cargo.lock compare it with
   `cargo tree -e normal,no-proc-macro`. The setup puts it next to the program.
