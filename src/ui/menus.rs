@@ -309,7 +309,8 @@ impl Model {
                 }
                 if l.truncated {
                     menulook::add(menu, 0, None, Item { separator: true, ..Model::entry("", None) });
-                    self.item(menu, s::OPEN_FOLDER.get(), Picked::Open(dir.clone()), None);
+                    // The look "BBS 90s" has no empty place in front of a text.
+                    self.item(menu, s::OPEN_FOLDER.get(), Picked::Open(dir.clone()), if menulook::in_bbs() { folder_icon() } else { None });
                 }
             }
         }
@@ -356,7 +357,7 @@ pub fn prefetch(owner: HWND) {
         icons::forget();
     }
     // SAFETY: plain query on our own window.
-    let px = 16 * unsafe { GetDpiForWindow(owner) }.max(96) / 96;
+    let px = menulook::icon_px(unsafe { GetDpiForWindow(owner) }.max(96));
     CATALOG.with(|c| {
         let c = c.borrow();
         let apps = c.iter().flat_map(|t| &t.apps).map(|a| launch_target(&a.launch));
@@ -385,7 +386,7 @@ pub fn open_cascade(owner: HWND, anchor: RECT, root: CascadeRoot, tell: &mut dyn
             root: menu,
             tree: CATALOG.with(|c| c.borrow().clone()),
             cap: CAP.get(),
-            px: 16 * GetDpiForWindow(owner).max(96) / 96,
+            px: menulook::icon_px(GetDpiForWindow(owner).max(96)),
             subs: HashMap::new(),
             cmds: Vec::new(),
             slots: Vec::new(),

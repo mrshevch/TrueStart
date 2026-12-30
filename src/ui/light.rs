@@ -1,4 +1,4 @@
-//! The look "living light": the light under the pointer, the lit edges, and whether they are wanted at all.
+//! Which look the menu has, and the parts of "living light": the light under the pointer and the lit edges.
 
 use std::cell::Cell;
 use std::ffi::c_void;
@@ -12,29 +12,37 @@ use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::WindowsAndMessaging::{SPI_GETHIGHCONTRAST, SystemParametersInfoW};
 use windows::core::{Interface, Result};
 
+use crate::config::Look;
+
 thread_local! {
-    /// The choice in the tray menu; without it the menu looks as up to 0.2.0.
-    static CHOSEN: Cell<bool> = const { Cell::new(true) };
-    /// The same without a contrast theme, as of the last `refresh`.
-    static ON: Cell<bool> = const { Cell::new(true) };
+    /// The choice in the tray menu.
+    static CHOSEN: Cell<Look> = const { Cell::new(Look::Light) };
+    /// The look in use, as of the last `refresh`.
+    static LOOK: Cell<Look> = const { Cell::new(Look::Light) };
 }
 
-pub fn chosen() -> bool {
+pub fn chosen() -> Look {
     CHOSEN.get()
 }
 
-pub fn choose(on: bool) {
-    CHOSEN.set(on);
+/// The open menu does not change; the next one asks when it opens (`refresh`).
+pub fn choose(look: Look) {
+    CHOSEN.set(look);
     refresh();
 }
 
-pub fn on() -> bool {
-    ON.get()
+pub fn look() -> Look {
+    LOOK.get()
 }
 
-/// Before a menu opens: a contrast theme has no coloured light.
+/// Is it living light?
+pub fn on() -> bool {
+    look() == Look::Light
+}
+
+/// Before a menu opens: in a contrast theme it is the plain look, which brings no colours of its own.
 pub fn refresh() {
-    ON.set(chosen() && !contrast_theme());
+    LOOK.set(if contrast_theme() { Look::Frosted } else { chosen() });
 }
 
 pub fn contrast_theme() -> bool {
@@ -44,12 +52,12 @@ pub fn contrast_theme() -> bool {
     asked.is_ok() && hc.dwFlags.contains(HCF_HIGHCONTRASTON)
 }
 
-/// Width of the lit edges, px.
+/// Width of the edges, px.
 pub fn pen(scale: f32) -> f32 {
-    if on() { scale.floor().max(1.0) } else { 1.0 }
+    if look() == Look::Frosted { 1.0 } else { scale.floor().max(1.0) }
 }
 
-fn luminance(c: [f32; 3]) -> f32 {
+pub(super) fn luminance(c: [f32; 3]) -> f32 {
     let f = |v: f32| if v <= 0.04045 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
     0.2126 * f(c[0]) + 0.7152 * f(c[1]) + 0.0722 * f(c[2])
 }
@@ -89,6 +97,11 @@ fn hue(pixels: &[u32]) -> Option<D2D1_COLOR_F> {
 
 /// `hue` of an icon.
 pub fn of(icon: HBITMAP) -> Option<D2D1_COLOR_F> {
+    hue(&pixels(icon).0)
+}
+
+/// The pixels of an icon, BGRA from the top row down, and its width.
+pub fn pixels(icon: HBITMAP) -> (Vec<u32>, usize) {
     let mut b = BITMAP::default();
     // SAFETY: a live bitmap, a valid header and a buffer of the size it names.
     unsafe {
@@ -98,7 +111,7 @@ pub fn of(icon: HBITMAP) -> Option<D2D1_COLOR_F> {
         let dc = GetDC(None);
         GetDIBits(dc, icon, 0, b.bmHeight as u32, Some(px.as_mut_ptr().cast()), &mut BITMAPINFO { bmiHeader: header, ..Default::default() }, DIB_RGB_COLORS);
         ReleaseDC(None, dc);
-        hue(&px)
+        (px, b.bmWidth as usize)
     }
 }
 

@@ -2,6 +2,7 @@
 //! Show path: cloak → ShowWindow → draw → uncloak; the target lives while hidden.
 
 mod activate;
+mod bbs;
 mod draw;
 mod input;
 mod lens;
@@ -207,6 +208,17 @@ pub(super) fn glass(hwnd: HWND) -> Result<()> {
     unsafe { DwmExtendFrameIntoClientArea(hwnd, &m) }
 }
 
+/// Glass, or for the look "BBS 90s" nothing behind what is drawn, square corners and no line around it.
+fn material(hwnd: HWND, bbs: bool) -> Result<()> {
+    glass(hwnd)?;
+    if bbs {
+        dwm_set(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE.0)?;
+        dwm_set(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0)?;
+        dwm_set(hwnd, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE as i32)?;
+    }
+    Ok(())
+}
+
 /// XP's menu took about 62% of a 1024x768 screen's height; the work area excludes the taskbar.
 const MENU_SHARE: f32 = 0.65;
 
@@ -273,7 +285,8 @@ fn cursor_info() -> Option<TaskbarInfo> {
 
 impl Panel {
     pub fn new(hwnd: HWND, render: Render) -> Result<Panel> {
-        glass(hwnd)?;
+        let bbs = super::bbs::on();
+        material(hwnd, bbs)?;
         // SAFETY: factory creation and window queries on the UI thread.
         let (d2d, dw, dpi, screen_h) = unsafe {
             (
@@ -283,7 +296,7 @@ impl Panel {
                 GetSystemMetrics(SM_CYSCREEN),
             )
         };
-        let fonts = Fonts::new(&dw, dpi as f32 / 96.0)?;
+        let fonts = Fonts::new(&dw, dpi as f32 / 96.0, bbs)?;
         let mut p = Panel {
             hwnd,
             render,
@@ -495,8 +508,8 @@ impl Panel {
             let centre = POINT { x: (at.monitor.left + at.monitor.right) / 2, y: (at.monitor.top + at.monitor.bottom) / 2 };
             let (mut dx, mut dy) = (0, 0);
             if GetDpiForMonitor(MonitorFromPoint(centre, MONITOR_DEFAULTTONEAREST), MDT_EFFECTIVE_DPI, &mut dx, &mut dy).is_ok() && dx != self.dpi && dx >= 96 {
-                match Fonts::new(&self.dw, dx as f32 / 96.0) {
-                    Ok(f) => (self.dpi, self.fonts) = (dx, f),
+                match Fonts::new(&self.dw, dx as f32 / 96.0, self.fonts.bbs) {
+                    Ok(f) => (self.dpi, self.fonts, self.avatar_bmp) = (dx, f, None),
                     Err(e) => report("text format", Err(e)),
                 }
             }
@@ -525,8 +538,63 @@ impl Panel {
             let _ = SetWindowPos(self.hwnd, None, 0, 0, self.size.0, self.size.1, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE);
             let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
             self.paint();
-            let _ = ShowWindow(self.hwnd, SW_HIDE);
             SetTimer(Some(self.hwnd), TRIM_TIMER, TRIM_AFTER_MS, None);
+            // "BBS 90s" stays ready, as after `hide`.
+            if self.fonts.bbs {
+                return;
+            }
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
+        }
+        let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 0);
+    }
+
+    /// Puts on the look in use if it is not the one of the last opening. The two looks of glass wear the same.
+    fn wear(&mut self) {
+        let bbs = super::bbs::on();
+        if bbs == self.fonts.bbs {
+            return;
+        }
+        match Fonts::new(&self.dw, self.scale(), bbs) {
+            Ok(f) => self.fonts = f,
+            // Without them it stays as it was: the menu has to open.
+            Err(e) => return report("text format", Err(e)),
+        }
+        // The other looks open from a hidden window: glass first seen inactive stays grey.
+        // SAFETY: plain window call on our own window.
+        unsafe {
+            let _ = ShowWindow(self.hwnd, SW_HIDE);
+        }
+        report("material", material(self.hwnd, bbs));
+        self.bitmaps.clear();
+        self.avatar_bmp = None;
+    }
+
+    /// Showing a window takes Windows 8 ms. "BBS 90s" pays them when it closes, while nobody waits: its window stands ready, cloaked.
+    /// It has no glass, which would turn grey from this. Not while the menu of the tray icon is open: this window owns its lists,
+    /// and what a cloaked window owns is cloaked too.
+    pub fn stand_ready(&self, on: bool) {
+        if self.visible || !self.fonts.bbs {
+            return;
+        }
+        // SAFETY: plain window calls on our own window.
+        unsafe {
+            if on {
+                let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 1);
+                let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
+            } else {
+                let _ = ShowWindow(self.hwnd, SW_HIDE);
+                let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 0);
+            }
+        }
+    }
+
+    /// The first frame: draws it and lets the window be seen.
+    fn first_frame(&mut self) {
+        self.paint();
+        // Drawn already: drop the WM_PAINT that ShowWindow queued.
+        // SAFETY: plain window call on our own window.
+        unsafe {
+            let _ = ValidateRect(Some(self.hwnd), None);
         }
         let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 0);
     }
@@ -535,6 +603,7 @@ impl Panel {
     fn show(&mut self, at: Option<TaskbarInfo>) {
         hooks::dismiss_host();
         light::refresh();
+        self.wear();
         self.at = at.or_else(cursor_info);
         self.accent = accent();
         self.hot = None;
@@ -544,6 +613,10 @@ impl Panel {
         // SAFETY: plain window calls on our own window.
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_SHOWNORMAL);
+            // Taking the foreground is 5 ms of waiting for Windows. "BBS 90s" has no glass to keep from turning grey: it is seen first.
+            if self.fonts.bbs {
+                self.first_frame();
+            }
             // Foreground before the first visible frame: DWM draws solid grey instead of acrylic for a
             // window first seen inactive, and keeps it grey after activation until the next show.
             let _ = SetForegroundWindow(self.hwnd);
@@ -565,11 +638,10 @@ impl Panel {
                 self.lens = lens::take(self.hwnd, self.scale()).unwrap_or_default();
             }
             // The rim has its own line of light; the grey one Windows draws would lie over it.
-            let _ = dwm_set(self.hwnd, DWMWA_BORDER_COLOR, if self.lens.is_empty() { DWMWA_COLOR_DEFAULT } else { DWMWA_COLOR_NONE } as i32);
-            self.paint();
-            // Drawn already: drop the WM_PAINT that ShowWindow queued.
-            let _ = ValidateRect(Some(self.hwnd), None);
-            let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 0);
+            if !self.fonts.bbs {
+                let _ = dwm_set(self.hwnd, DWMWA_BORDER_COLOR, if self.lens.is_empty() { DWMWA_COLOR_DEFAULT } else { DWMWA_COLOR_NONE } as i32);
+                self.first_frame();
+            }
         }
         hooks::set_panel_rect(self.screen_rect());
         self.announce();
@@ -611,7 +683,9 @@ impl Panel {
         unsafe {
             let _ = KillTimer(Some(self.hwnd), CASCADE_TIMER);
             let _ = KillTimer(Some(self.hwnd), CARET_TIMER);
+            // Hidden in every look: that hands the foreground back to the program before.
             let _ = ShowWindow(self.hwnd, SW_HIDE);
+            self.stand_ready(true);
             SetTimer(Some(self.hwnd), TRIM_TIMER, TRIM_AFTER_MS, None);
         }
         // The render target keeps only the panel's own icons while hidden.

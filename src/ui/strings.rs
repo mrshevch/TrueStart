@@ -66,6 +66,8 @@ pub const VIDEOS: Text = Text("Видео", "Videos");
 pub const MUSIC: Text = Text("Музыка", "Music");
 pub const RUN: Text = Text("Выполнить…", "Run…");
 pub const NOT_FOUND: Text = Text("(не найдена)", "(not found)");
+/// The same in the wide letters of the look "BBS 90s".
+pub const GONE: Text = Text("(нет)", "(none)");
 pub const POWER: Text = Text("Выключение", "Power");
 pub const LOCK: Text = Text("Заблокировать", "Lock");
 pub const SLEEP: Text = Text("Спящий режим", "Sleep");
@@ -79,7 +81,10 @@ pub const OTHERS_SIGNED_IN: Text = Text(
 );
 pub const TRAY_SWITCH: Text = Text("Стандартный Пуск", "Windows Start menu");
 pub const TRAY_RETURN: Text = Text("Вернуть TrueStart", "Return to TrueStart");
+pub const TRAY_LOOK: Text = Text("Стиль", "Style");
 pub const TRAY_LIGHT: Text = Text("Живой свет", "Living light");
+pub const TRAY_FROSTED: Text = Text("Матовое стекло", "Frosted glass");
+pub const TRAY_BBS: Text = Text("BBS 90-х", "BBS 90s");
 pub const TRAY_SIMPLE: Text = Text("Простые меню", "Simple menus");
 pub const EXPERIMENTAL: Text = Text("Эксперименты", "Experimental");
 pub const TRAY_EXIT: Text = Text("Выход", "Exit");

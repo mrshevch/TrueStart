@@ -7,13 +7,18 @@ The panel's window, one `Panel` split by job.
 | `mod.rs` | The window, showing and hiding, the model |
 | `input.rs` | Window messages: pointer, keys, typing, timers |
 | `activate.rs` | What a row does |
-| `draw.rs` | Direct2D drawing |
+| `draw.rs` | Direct2D drawing; what every look needs to know about the rows (`shown`, `block`, `indent`) |
+| `bbs.rs` | The whole picture in the look "BBS 90s", instead of `draw_content` |
 | `lens.rs` | The rim that bends what lies behind the menu: a copy of the screen, taken once per opening |
 | `notes.rs` | The page of notes: its state, keys and rows; the files belong to `crate::notes` |
 
 - `show` is the measured path to the first frame, 50 ms at most; with the lens it takes about 24. No disk or catalog work before it is drawn.
 - The order in `show` matters: cloaked, shown, in front, copied for the lens, drawn, uncloaked. Another order gives grey instead of acrylic, a
   menu without the keyboard, or a rim that shows the menu itself.
+- "BBS 90s" has no glass, so it is the fast one: closed, its window stays shown but cloaked, and `show` draws and uncloaks it before it takes
+  the foreground, about 1.5 ms instead of 10. So `visible`, not `IsWindowVisible`, says whether the menu is open, and `wear` hides the window
+  before it takes another look. What a cloaked window owns is cloaked too: whoever opens a window of ours over the closed panel calls
+  `stand_ready(false)` first, as the tray menu does, or nobody can see it.
 - During a drag the model holds the program at its new place and `Drag` the old one; a recent program changes from `frequent`
   to `pinned` and back (`carry`). Whatever else replaces the model or the rows calls `end_drag` first, or a stale index
   aborts the program: call `relayout`, not `lay_out`.
@@ -30,4 +35,8 @@ The panel's window, one `Panel` split by job.
 - On the page of notes `hot` means the pointer or the keyboard; only with `notes.keys` do Enter, Space and Del mean the row. Without it the
   keys belong to the field, or a resting pointer would swallow what is typed.
 - An answer for the page carries its `turn`. One of an older page must not change this one, but its text still comes back.
-- Check GPU and CPU rendering after a change in `draw.rs`.
+- The panel changes its look in `wear` only, when it opens. Until then `light::on()` and `ui::bbs::on()` may already say something else:
+  what draws or lays out "BBS 90s" here asks `fonts.bbs`.
+- In `bbs.rs` everything begins and ends on whole pixels in one of its colours; a test looks at each pixel. Text goes through `Ink`, or a
+  letter of a Windows font moves the rest off the grid.
+- Check GPU and CPU rendering after a change in `draw.rs` or `bbs.rs`.

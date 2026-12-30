@@ -83,7 +83,7 @@ Both mouse buttons open the same menu: "Windows Start menu", which switches to i
 TrueStart"; the settings; and "Exit". The icon is grey while the system Start is in use. It is added again when a new taskbar
 appears.
 
-Every setting is in this menu, none in the panel: "Living light", a mark for the look (see "Living light"), "Rendering" (GPU or CPU)
+Every setting is in this menu, none in the panel: "Style" (the three looks, see "Living light" and "BBS 90s"), "Rendering" (GPU or CPU)
 and "Язык / Language", a submenu each, "Simple menus", a mark for the look of all menus (see "Look of the menus"), and "Experimental", a submenu of
 ideas on trial with a mark each. A choice applies at once and is saved, also while the system Start is in use. Without a taskbar there is no icon, so the settings then wait for Explorer.
 
@@ -94,7 +94,8 @@ the return puts it back, unless somebody else is signed in. UAC asks each time; 
 
 ## Panel
 
-- One popup window, created at start and then only shown and hidden. Direct2D and DirectWrite on the system's acrylic.
+- One popup window, created at start and then only shown and hidden. Direct2D and DirectWrite on the system's acrylic. In "BBS 90s" it has
+  no acrylic and opens in another order, see there. What follows about glass and light is not true of that look.
 - It takes the foreground while cloaked, before its first frame: a window first composed inactive gets solid grey instead
   of acrylic.
 - While the system Start or Search is in front, Windows refuses the foreground to the menu. Every way of opening therefore
@@ -124,7 +125,7 @@ the return puts it back, unless somebody else is signed in. UAC asks each time; 
 ### Living light
 
 The look to start with; `look = "frosted"` brings back the plain one, in which every pixel is as it was before. Both are drawn by the same
-code, and `ui/light.rs` knows which is on. It is off in a contrast theme.
+code. `ui/light.rs` knows which look is chosen and which is in use: a contrast theme always gets the plain one. The panel asks when it opens.
 
 - The rim of the panel is a lens, 10 px at 100% (`ui/panel/lens.rs`). `show` copies the screen behind the menu once, when the menu has the
   keyboard but is not visible yet: earlier, letters typed at once would go to another window; later, the menu would see itself. Only the four sides are
@@ -140,6 +141,25 @@ code, and `ui/light.rs` knows which is on. It is off in a contrast theme.
   the panel `Panel::ahead`, which `menulook::pointer_moved` feeds.
 - Towards its list the light of the open row fades on the last 64 px, so that both meet without a step in colour.
 - The lists have the light and the lit edges, but no lens: glass over glass is hard to read.
+
+### BBS 90s
+
+`look = "bbs"`: a bulletin board of the 1990s, black, opaque, in the 16 colours of DOS and one grey for what is unavailable. The rows and their
+places are those of the other looks; `ui/panel/bbs.rs` draws the panel, `ui/menubbs.rs` the lists, `ui/bbs.rs` has the colours, the font and the pictures.
+"Simple menus" and a contrast theme win over it. An older TrueStart reads the value as "Living light".
+
+- The letters are those of DOS. Nothing foreign is shipped: `vga850.fon`, `vga866.fon`, `app850.fon` and `app866.fon` of Windows are read when first
+  needed and turned into an outline font in memory, a box for each run of pixels. Where they are missing or broken it is Consolas.
+- The font is used in whole multiples only, the nearest to 12 px times the scaling, so its size jumps where the layout grows evenly. At 175% on a low screen
+  "Выключение" is as wide as its button, and the word moves to the left (`button_text`).
+- Everything begins and ends on a whole pixel, without smoothing. Letters of another font keep whole widths, or the rest of the line would leave the grid.
+- Program icons become dots of 2 px (at 100%) in the 16 colours, line icons are pictures of 8 x 8 dots. The account picture keeps its colours.
+- It is the fastest look. Showing a window takes Windows about 8 ms, and here they are paid when the menu closes: the closed window stays shown but
+  cloaked (`Panel::stand_ready`). Opening draws one frame, uncloaks it and only then takes the foreground, which glass does not allow. First frame after
+  1.6 to 2.2 ms (worst: 2.7), against 10 to 13 in the plain look on the same days; seen from another program 1.2 to 1.8 ms.
+- What a cloaked window owns is cloaked too. The tray menu belongs to this window, so while it is open the closed panel is hidden the ordinary way.
+- "All apps" with 97 programs is seen after 19 to 25 ms, as fast as in the plain look or faster; about one opening in twenty takes up to 41 ms. The cause
+  is not known.
 
 ## Cascades and icons
 
@@ -176,7 +196,7 @@ Every popup menu, also that of the tray icon, is the system's own menu dressed b
 submenus and screen readers work as in any Windows menu, and each item keeps its text as the item's string for them.
 
 - While a `Dressed` lives, a hook catches each new menu window, takes away its frame and keeps the transparency of what is drawn
-  in it. Under it lies a window of ours with the glass (`ui/sheet.rs`): the picture behind it, blurred by DWM and coloured by the
+  in it. What follows about glass is not true of "BBS 90s", whose lists are opaque and square. Under it lies a window of ours with the glass (`ui/sheet.rs`): the picture behind it, blurred by DWM and coloured by the
   compositor just as DWM colours the panel, cut to the menu's outline. DWM's own acrylic can round all corners of a window or none, and
   a list needs both kinds. With transparency effects off, or in battery saver, the glass is plain dark grey; if the compositor is not
   to be had, the menus are the simple ones.
@@ -189,7 +209,7 @@ submenus and screen readers work as in any Windows menu, and each item keeps its
   heed that flag. Where the menu animation of Windows is on, its default, a list inside a list still fades in within 0.2 s over glass
   that is there at once ([KNOWN_ISSUES.md](KNOWN_ISSUES.md)).
 - Rows are drawn with Direct2D into one 32-bit buffer and copied, because the menu's own DC has no transparency. The wash
-  is the panel's. The highlight is the panel's, in both looks, and fills the whole row, unavailable items are 50% white.
+  is the panel's. The highlight is the panel's, in every look, and fills the whole row, unavailable items are 50% white.
 - Drawing is on the CPU and through a WIC bitmap: "All apps" with 97 programs is seen after 23 ms (worst of 22: 32)
   and complete after 43 ms. With 54 rows the GPU took 102 ms, the CPU straight into a DC 37 ms, this way 29 ms.
 - In a contrast theme, and with `menus = "simple"`, the menus are opaque with square corners: in the theme's colours, or as
@@ -264,7 +284,7 @@ folder_cascade_cap = 30
 render = "hardware"   # or "software"
 language = "auto"     # as Windows; or "ru", "en"
 menus = "glass"       # or "simple"
-look = "light"        # or "frosted"
+look = "light"        # or "frosted", "bbs"
 
 [experimental]
 notes = false

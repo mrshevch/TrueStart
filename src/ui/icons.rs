@@ -285,7 +285,9 @@ mod tests {
         // SAFETY: COM for this thread only.
         let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_APARTMENTTHREADED) };
         // The folder icon of Windows is yellow.
-        let h = extract(&("C:\\Windows".into(), 48)).unwrap();
+        let get = || extract(&("C:\\Windows".into(), 48));
+        // On a busy PC the shell sometimes answers E_PENDING at first.
+        let h = (0..50).find_map(|_| get().inspect_err(|_| std::thread::sleep(Duration::from_millis(100))).ok()).unwrap_or_else(|| get().unwrap());
         let c = light::of(h).unwrap();
         drop(Bitmap(h, None));
         assert!(c.r > c.b * 1.5 && c.g > c.b * 1.5, "{c:?}");

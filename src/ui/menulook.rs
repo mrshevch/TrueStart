@@ -23,10 +23,13 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Interface, PCWSTR, PWSTR, Result, w};
 
 use super::icons::{self, Key};
-use super::light;
+use super::{bbs, light};
 use super::panel::{CORNER, DIM, EDGE, LIT, SMALL, TEXT, WASH, dwm_set};
 use super::sheet::{self, Sheet};
 use super::strings as s;
+
+#[path = "menubbs.rs"]
+mod menubbs;
 
 /// One menu item.
 #[derive(Default)]
@@ -61,6 +64,8 @@ struct PowerList {
     at: RECT,
     row_h: i32,
     button_h: i32,
+    /// With larger text the list is wider than the button.
+    button_w: i32,
     /// The button's text and arrow, which do not follow the text size of Windows.
     font: IDWriteTextFormat,
     arrow: IDWriteTextFormat,
@@ -194,7 +199,10 @@ impl Canvas {
         unsafe {
             let wic = wic.CreateBitmap(w as u32, h as u32, &GUID_WICPixelFormat32bppPBGRA, WICBitmapCacheOnLoad)?;
             let target = d2d.CreateWicBitmapRenderTarget(&wic, &props)?;
-            target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+            target.SetTextAntialiasMode(if in_bbs() { D2D1_TEXT_ANTIALIAS_MODE_ALIASED } else { D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE });
+            if in_bbs() {
+                target.SetAntialiasMode(D2D1_ANTIALIAS_MODE_ALIASED);
+            }
             let brush = target.CreateSolidColorBrush(&grey(1.0, 1.0), None)?;
             let (dib, bits) = bitmap(w, h)?;
             let mem = CreateCompatibleDC(None);
@@ -276,6 +284,16 @@ pub fn set_simple(on: bool) {
     SIMPLE.set(on);
 }
 
+/// Are the menus in the look "BBS 90s"? The simple ones are not, nor is anything in a contrast theme.
+pub fn in_bbs() -> bool {
+    bbs::on() && !simple()
+}
+
+/// The size of the icons in a list, px.
+pub fn icon_px(dpi: u32) -> u32 {
+    (if in_bbs() { 20 } else { 16 }) * dpi / 96
+}
+
 /// While it lives, the menus of this thread get the look; a menu on top of another one shares it.
 pub struct Dressed(bool);
 
@@ -312,6 +330,10 @@ fn colours() -> Colours {
         };
         let text = sys(COLOR_WINDOWTEXT);
         return Colours { bg: sys(COLOR_WINDOW), hot: sys(COLOR_HIGHLIGHT), line: text, text, hot_text: sys(COLOR_HIGHLIGHTTEXT), off: sys(COLOR_GRAYTEXT), contrast: true };
+    }
+    // Before the question for the glass, which would make it.
+    if in_bbs() {
+        return Colours { bg: bbs::BACK, hot: bbs::LIT, line: bbs::LINE, text: bbs::TEXT, hot_text: bbs::LIT_TEXT, off: bbs::OFF, contrast: false };
     }
     let white = grey(1.0, 1.0);
     if simple() || !sheet::available() {
@@ -377,6 +399,9 @@ fn cut(texts: &[f32], per_col: i32, max: f32, scale: f32, work_w: f32) -> f32 {
 }
 
 fn font(dw: &IDWriteFactory, text_scale: f32) -> Result<IDWriteTextFormat> {
+    if in_bbs() {
+        return bbs::font(dw, text_scale, DWRITE_TEXT_ALIGNMENT_LEADING);
+    }
     if simple() { format(dw, SMALL, 12.0 * text_scale) } else { format(dw, TEXT, 14.0 * text_scale) }
 }
 
@@ -405,9 +430,11 @@ fn glyphs(dw: &IDWriteFactory, px: f32) -> Result<IDWriteTextFormat> {
 /// The largest text scale up to `text_scale`, but not under `scale`, at which all columns are on the screen: a menu does not
 /// scroll sideways. `widths` are those of the texts at `text_scale`.
 fn fitting(widths: &[f32], text_scale: f32, scale: f32, work: (f32, f32)) -> f32 {
+    // The pixel font has a few sizes only: the rows get lower before the letters get smaller.
+    let letter = |t: f32| if in_bbs() { bbs::size(t).cell } else { t };
     let mut t = text_scale;
     while t > scale {
-        let texts: Vec<f32> = widths.iter().map(|x| x * t / text_scale).collect();
+        let texts: Vec<f32> = widths.iter().map(|x| x * letter(t) / letter(text_scale)).collect();
         if width(&texts, per_col(work.1, scale, t), max_text(work.0, scale, t), scale) <= work.0 {
             return t;
         }
@@ -446,7 +473,8 @@ pub fn on_button(b: D2D_RECT_F, items: &[Item]) {
         let actions = items.iter().filter(|i| matches!(i.power, Some(PowerRow::Action(..))));
         let widest = actions.filter_map(|i| Some(l.layout(&i.label, &l.font)?.1)).fold(1.0, f32::max);
         let around = (POWER_TEXT + POWER_END) * l.scale;
-        let t = power_scale(widest, b.right.round() - b.left.round() - around, l.text_scale, l.scale);
+        // The pixel font has no size in between: that list gets wider.
+        let t = if in_bbs() { l.text_scale } else { power_scale(widest, b.right.round() - b.left.round() - around, l.text_scale, l.scale) };
         // The simple look has 12 px already.
         if t < l.text_scale && !simple() {
             l.font = font(&l.dw, t).ok()?;
@@ -462,7 +490,7 @@ pub fn on_button(b: D2D_RECT_F, items: &[Item]) {
         let arrow = glyphs(&l.dw, 10.0 * l.scale).ok()?;
         // SAFETY: plain call.
         unsafe { arrow.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_TRAILING).ok()? };
-        l.power = Some(PowerList { at, row_h, button_h, font, arrow });
+        l.power = Some(PowerList { at, row_h, button_h, button_w: (b.right.round() - b.left.round()) as i32, font, arrow });
         Some(())
     });
 }
@@ -522,6 +550,11 @@ impl Look {
         self.colours.bg.a < 1.0
     }
 
+    /// The frame is ours, and a list is one shape with the row it has grown from.
+    fn framed(&self) -> bool {
+        self.glass() || in_bbs()
+    }
+
     /// Lit edges and coloured light: only over glass.
     fn lit(&self) -> bool {
         self.glass() && light::on()
@@ -529,7 +562,7 @@ impl Look {
 
     /// Width of the rim, px.
     fn pen(&self) -> i32 {
-        if self.lit() { light::pen(self.scale) as i32 } else { 1 }
+        if self.lit() || in_bbs() { light::pen(self.scale) as i32 } else { 1 }
     }
 
     /// The rim of a window, brightest at the corner beside its row, else at the top left. `part` of the window is on the canvas.
@@ -766,14 +799,18 @@ impl Look {
             let row = (last.bottom - last.top).max(1);
             let pieces = parts.into_iter().flat_map(|p| (p.top..p.bottom).step_by(row as usize).map(move |top| RECT { top, bottom: (top + row).min(p.bottom), ..p }));
             // Away from the edges the background brush of the menu is enough.
-            let r = self.round().max(1);
+            let r = self.round().max(self.pen());
             let inner = |p: &RECT| p.left > 0 && p.right < whole.right && p.top >= r && p.bottom <= whole.bottom - r;
             for part in pieces.filter(|p| p.left < p.right && !inner(p)) {
                 let _ = self.grow_canvas(part.right - part.left, part.bottom - part.top);
                 let Some(cv) = &self.canvas else { break };
                 cv.target.BeginDraw();
                 cv.target.Clear(Some(&self.colours.bg));
-                let _ = self.rim(cv, &self.wins[i], part, &[], None);
+                if in_bbs() {
+                    self.lines(cv, &self.wins[i], part);
+                } else {
+                    let _ = self.rim(cv, &self.wins[i], part, &[], None);
+                }
                 let _ = cv.finish().and_then(|_| Self::put(cv, dc, part));
             }
             ReleaseDC(Some(h), dc);
@@ -785,7 +822,7 @@ impl Look {
         let mut m = DWRITE_TEXT_METRICS::default();
         // SAFETY: a creation call and a valid out pointer.
         unsafe {
-            let text = self.dw.CreateTextLayout(&s.encode_utf16().collect::<Vec<_>>(), font, 1.0e4, 100.0).ok()?;
+            let text = if in_bbs() { bbs::layout(&self.dw, font, s, 1.0e4, 100.0) } else { self.dw.CreateTextLayout(&s.encode_utf16().collect::<Vec<_>>(), font, 1.0e4, 100.0) }.ok()?;
             text.GetMetrics(&mut m).ok()?;
             Some((text, m.width))
         }
@@ -807,9 +844,10 @@ impl Look {
             let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
 
             let colours = colours();
+            let font = font(&dw, text_scale)?;
             let mut look = Look {
-                font: font(&dw, text_scale)?,
-                small: format(&dw, SMALL, 12.0 * text_scale)?,
+                small: if in_bbs() { font.clone() } else { format(&dw, SMALL, 12.0 * text_scale)? },
+                font,
                 icon: glyphs(&dw, 16.0 * scale)?,
                 mark: glyphs(&dw, 10.0 * text_scale)?,
                 dw,
@@ -830,7 +868,7 @@ impl Look {
                 pointer: None,
                 colours,
             };
-            if look.glass() {
+            if look.framed() {
                 look.hook();
             }
             Ok(look)
@@ -843,8 +881,13 @@ impl Look {
             let left = POWER_TEXT * self.scale;
             return (left, left);
         }
-        if it.bare {
+        if it.bare || in_bbs() && it.icon.is_none() && it.glyph.is_none() {
             return (12.0 * self.scale, 24.0 * self.scale);
+        }
+        if in_bbs() && it.icon.is_some() {
+            // Icons are larger here and arrows smaller: together as wide as in the other looks, see `width`.
+            let left = 44.0 * self.scale;
+            return (left, left + 12.0 * self.scale + if it.note.is_empty() { 12.0 * self.text_scale } else { 0.0 });
         }
         let left = if it.glyph == Some("") { 12.0 } else { 12.0 + 16.0 + 12.0 } * self.scale;
         // The arrows and marks on the right grow with the text.
@@ -861,6 +904,9 @@ impl Look {
         let (w, h) = (r.right - r.left, r.bottom - r.top);
         self.grow_canvas(w, h)?;
         let (Some(row), Some(cv)) = (self.rows.get(dis.itemData.wrapping_sub(1)), &self.canvas) else { return Ok(()) };
+        if in_bbs() {
+            return self.draw_bbs(dis, row, cv);
+        }
         let (it, sc, c) = (&row.item, self.scale, &self.colours);
         // The rest of a power row lies outside its window, see `on_menu_window`.
         let fw = self.power.as_ref().map_or(w, |p| p.at.right - p.at.left) as f32;
@@ -1098,7 +1144,7 @@ unsafe extern "system" fn on_menu_window(h: HWND, msg: u32, wp: WPARAM, lp: LPAR
             });
         }
         let r = DefSubclassProc(h, msg, wp, lp);
-        if msg == WM_CREATE && with(|l| Some(l.glass())) == Some(true) {
+        if msg == WM_CREATE && with(|l| Some(l.framed())) == Some(true) {
             // What we draw keeps its transparency, over the sheet of glass under the menu.
             let _ = DwmExtendFrameIntoClientArea(h, &MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 });
             let _ = dwm_set(h, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0);
@@ -1263,7 +1309,7 @@ pub fn measure(mis: &mut MEASUREITEMSTRUCT) -> Option<LRESULT> {
         mis.itemHeight = if row.item.separator { 9.0 * l.scale } else { px }.round() as u32;
         // A list of one row is as high as the panel's row beside it: no step.
         // SAFETY: plain query on a menu of ours.
-        if let Some(r) = l.root.as_ref().filter(|r| r.menu == row.menu && l.glass() && unsafe { GetMenuItemCount(Some(r.menu)) } == 1) {
+        if let Some(r) = l.root.as_ref().filter(|r| r.menu == row.menu && l.framed() && unsafe { GetMenuItemCount(Some(r.menu)) } == 1) {
             mis.itemHeight = mis.itemHeight.max((r.row.bottom - r.row.top) as u32);
         }
         Some(LRESULT(1))

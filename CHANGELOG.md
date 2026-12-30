@@ -8,8 +8,10 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 
 - A new look, "Living light". The rim of the menu bends what lies behind it like a lens, and the row under the pointer glows in the colour of
   its icon. The light follows the pointer, in the menu and in all its lists. Text, layout and sizes are as before.
-- "Living light" in the menu of the icon near the clock switches between the new look and the earlier one. The choice is kept, and the new
-  look is the one to start with.
+- "BBS 90s", a look like the bulletin boards of the 1990s: black, the 16 colours of DOS, its pixel font, and every icon in dots. It is also
+  the fastest one: the menu is there after about 2 ms, instead of 12 with frosted glass.
+- "Style" in the menu of the icon near the clock chooses between "Living light", which is the one to start with, "Frosted glass", the
+  earlier look, and "BBS 90s". The choice is kept.
 - "Experimental" in the menu of the icon near the clock: ideas on trial, each off until you switch it on. An experiment may change or go.
 - The first experiment: notes and to-dos in the menu. Once "Notes" is switched on, press Tab, or click the icon at the top right, type a
   thought and press Enter: it is saved. Tab once more adds to a list of to-dos, a click ticks one. Text that was not finished when the menu

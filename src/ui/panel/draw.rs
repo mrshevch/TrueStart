@@ -23,6 +23,7 @@ use super::notes::{self, Field, Notes};
 use super::{Panel, RECYCLE_BIN, SETTINGS_APP, report};
 use crate::config::Render;
 use crate::search::EntryKind;
+use crate::ui::bbs;
 use crate::ui::icons::{self, Key};
 use crate::ui::layout::{self, Place, Row, RowKind};
 use crate::ui::light;
@@ -49,7 +50,7 @@ pub(super) const PAD: f32 = 12.0;
 /// DWM's rounded window corner (DWMWCP_ROUND), in 96-DPI px; inner shapes reuse it.
 pub(in crate::ui) const CORNER: f32 = 8.0;
 
-fn rect(x: f32, y: f32, w: f32, h: f32) -> D2D_RECT_F {
+pub(super) fn rect(x: f32, y: f32, w: f32, h: f32) -> D2D_RECT_F {
     D2D_RECT_F { left: x, top: y, right: x + w, bottom: y + h }
 }
 
@@ -69,8 +70,10 @@ pub const SMALL: PCWSTR = w!("Segoe UI Variable Small");
 
 /// Vertically centred single-line text formats at one DPI.
 pub(super) struct Fonts {
+    /// All of them are the pixel font of the look "BBS 90s". The panel wears that look exactly as long as it has these.
+    pub bbs: bool,
     /// 14 px, leading and trailing.
-    text: IDWriteTextFormat,
+    pub text: IDWriteTextFormat,
     end: IDWriteTextFormat,
     /// 12 px: captions and second lines; centred in the drop zone.
     small: IDWriteTextFormat,
@@ -86,8 +89,11 @@ pub(super) struct Fonts {
 }
 
 impl Fonts {
-    pub(super) fn new(dw: &IDWriteFactory, scale: f32) -> Result<Fonts> {
+    pub(super) fn new(dw: &IDWriteFactory, scale: f32, bbs: bool) -> Result<Fonts> {
         let make = |family, px: f32, align| -> Result<IDWriteTextFormat> {
+            if bbs {
+                return bbs::font(dw, scale, align);
+            }
             // SAFETY: plain DirectWrite factory calls.
             unsafe {
                 let f = dw.CreateTextFormat(family, None, DWRITE_FONT_WEIGHT_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_STRETCH_NORMAL, px * scale, w!("ru-ru"))?;
@@ -100,6 +106,7 @@ impl Fonts {
             }
         };
         Ok(Fonts {
+            bbs,
             text: make(TEXT, 14.0, DWRITE_TEXT_ALIGNMENT_LEADING)?,
             end: make(TEXT, 14.0, DWRITE_TEXT_ALIGNMENT_TRAILING)?,
             small: make(SMALL, 12.0, DWRITE_TEXT_ALIGNMENT_LEADING)?,
@@ -117,7 +124,13 @@ impl Fonts {
         // SAFETY: plain DirectWrite calls.
         unsafe {
             // Room for every line: the ellipsis of the format would cut what goes below the box.
-            let l = dw.CreateTextLayout(&u, if small { &self.small } else { &self.text }, width, 1.0e6).ok()?;
+            let l = if self.bbs { bbs::layout(dw, &self.text, t, width, 1.0e6) } else { dw.CreateTextLayout(&u, if small { &self.small } else { &self.text }, width, 1.0e6) }.ok()?;
+            let (mut how, mut high, mut base) = Default::default();
+            l.GetLineSpacing(&mut how, &mut high, &mut base).ok()?;
+            if how == DWRITE_LINE_SPACING_METHOD_UNIFORM {
+                // The pixel font: its lines touch each other. Two thirds of a line between them is a whole number for each of its sizes.
+                l.SetLineSpacing(how, high * 5.0 / 3.0, base + high / 3.0).ok()?;
+            }
             l.SetWordWrapping(DWRITE_WORD_WRAPPING_EMERGENCY_BREAK).ok()?;
             l.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR).ok()?;
             Some(l)
@@ -173,7 +186,98 @@ pub(super) fn load_avatar() -> Option<IWICBitmap> {
     }
 }
 
+/// Premultiplied BGRA pixels in rows of `w`.
+fn bitmap(t: &ID2D1RenderTarget, px: &[u32], w: u32) -> Result<ID2D1Bitmap> {
+    let props = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
+    let size = D2D_SIZE_U { width: w, height: px.len() as u32 / w.max(1) };
+    // SAFETY: the pixels of the whole picture, which D2D copies.
+    unsafe { t.CreateBitmap(size, Some(px.as_ptr().cast()), w * 4, &props) }
+}
+
+/// How a row looks now, in every look.
+pub(super) struct Shown {
+    /// Under the pointer, or selected with the keyboard.
+    pub hot: bool,
+    /// It is being dragged; then it is hot as well.
+    pub held: bool,
+    /// Its list is open; does the list stand on its left?
+    pub open: Option<bool>,
+    /// On the page of notes: the field that is typed into.
+    pub typing: bool,
+    /// On the page of notes: what the sheet shows.
+    pub chosen: bool,
+    /// Only this part of it is seen.
+    pub area: Option<layout::Rect>,
+}
+
 impl Panel {
+    /// The rows with their state, in the order in which they are drawn, without those that are scrolled out of sight.
+    pub(super) fn shown(&self) -> impl Iterator<Item = (Row, Shown)> {
+        let page = self.notes.open.then_some(&self.notes);
+        // The program being dragged comes last, over the others, at the pointer's height.
+        let held = self.drag.and_then(|d| Some((self.hot?, d.top?)));
+        let order = self.rows.iter().copied().enumerate().filter(move |&(i, _)| held.is_none_or(|(h, _)| h != i));
+        order.chain(held.map(|(i, y)| (i, Row { y, ..self.rows[i] }))).filter_map(move |(i, r)| {
+            let hot = self.ahead.map_or(self.hot, |a| a.0) == Some(i) || r.kind == RowKind::Notes && self.icon_hot;
+            let area = page.and_then(|n| layout::band(r.kind).map(|b| n.at.bands[b]));
+            if area.is_some_and(|a| r.y >= a.y + a.h || r.y + r.h <= a.y) {
+                return None;
+            }
+            let typing = page.is_some_and(|n| r.kind == match n.field { Field::Note => RowKind::Search, Field::Todo => RowKind::AddTodo, Field::Name => RowKind::ListName });
+            let chosen = matches!((page, r.kind), (Some(n), RowKind::Note(i)) if Some(&n.entries[i].path) == n.chosen.as_ref());
+            // With the pointer on another row nothing stays here, although the list is still there.
+            let open = self.open.filter(|&(o, _)| o == i && (self.ahead.is_none() || hot)).map(|(_, on_left)| on_left);
+            Some((r, Shown { hot, held: hot && held.is_some(), open, typing, chosen, area }))
+        })
+    }
+
+    /// The block under the right column, as tall as the left column (down to "All programs").
+    pub(super) fn block(&self) -> Option<D2D_RECT_F> {
+        let f = self.rows.iter().find(|r| matches!(r.kind, RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_)))?;
+        let a = self.rows.iter().find(|r| r.kind == RowKind::AllPrograms)?;
+        let i = (layout::I * self.scale()).round();
+        Some(D2D_RECT_F { left: f.x - i, top: f.y - i, right: f.x + f.w + i, bottom: a.y + a.h })
+    }
+
+    /// The gaps between groups of the right column: the row above, and the middle.
+    pub(super) fn gaps(&self) -> impl Iterator<Item = (Row, f32)> {
+        let gap = |p: &&[Row]| p[0].x == p[1].x && matches!(p[1].kind, RowKind::Place(_)) && p[1].y > p[0].y + p[0].h + 1.0;
+        self.rows.windows(2).filter(gap).map(|p| (p[0], (p[0].y + p[0].h + p[1].y) / 2.0))
+    }
+
+    /// The only pinned program is the recent one being dragged: its place is the drop zone. And whether a release pins now.
+    pub(super) fn zone(&self) -> Option<(Row, bool)> {
+        let d = self.drag.filter(|d| d.at != d.from && matches!(d.from, RowKind::Frequent(_)) && self.model.pinned.len() == 1)?;
+        Some((*self.rows.iter().find(|r| r.kind == d.at)?, d.keep))
+    }
+
+    /// How far the content stands inside a row, and the text behind that, px.
+    pub(super) fn indent(&self, k: RowKind) -> (f32, f32) {
+        // Right rows already sit layout::I inside their block.
+        let pad = if matches!(k, RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_) | RowKind::Todo(_) | RowKind::AddTodo) { PAD - layout::I } else { PAD };
+        // Rows with an icon column: the icon at the left edge, the text after it.
+        let shift = match k {
+            RowKind::PinnedProgram(_) | RowKind::Frequent(_) => 36.0,
+            RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_) | RowKind::Result(_) | RowKind::Explorer | RowKind::Todo(_) | RowKind::AddTodo => 32.0,
+            RowKind::Note(_) | RowKind::NotesFolder | RowKind::ListName => 28.0,
+            RowKind::Search if self.notes.open => 28.0,
+            _ => 0.0,
+        };
+        (pad * self.scale(), shift * self.scale())
+    }
+
+    /// The scroll bars of the page of notes, where there is something to scroll.
+    pub(super) fn bars(&self, n: &Notes) -> impl Iterator<Item = D2D_RECT_F> {
+        let sc = self.scale();
+        (0..2).filter(|&b| n.at.max[b] > 0.0).map(move |b| {
+            let a = n.at.bands[b];
+            let long = (a.h * a.h / (a.h + n.at.max[b])).max(24.0 * sc);
+            // Beside the lists it stands in the gap before the sheet, on the sheet at its edge.
+            let x = if b == 0 { a.x + a.w + sc } else { a.x + a.w - 4.0 * sc };
+            rect(x, a.y + (a.h - long) * n.at.scroll[b] / n.at.max[b], 3.0 * sc, long)
+        })
+    }
+
     pub(super) fn drop_target(&mut self) {
         self.avatar_bmp = None;
         self.bitmaps.clear();
@@ -209,7 +313,6 @@ impl Panel {
             t.SetDpi(96.0, 96.0);
             // ClearType needs an opaque background; ours is transparent over acrylic.
             t.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-            self.avatar_bmp = self.avatar.as_ref().and_then(|a| t.CreateBitmapFromWicBitmap(a, None).ok());
         }
         self.target = Some(t);
         Ok(())
@@ -260,7 +363,7 @@ impl Panel {
                 EntryKind::App => (menus::launch_target(self.model.launches.get(&self.results[i].id)?), 20.0),
                 EntryKind::Setting => (SETTINGS_APP.into(), 20.0),
             },
-            RowKind::Place(p @ (Place::Browser | Place::Editor)) => (menus::launch_target(&self.handler(p)?.launch), 24.0),
+            RowKind::Place(p @ (Place::Browser | Place::Editor)) => (menus::launch_target(&self.handler(p)?.launch), if self.fonts.bbs { 20.0 } else { 24.0 }),
             RowKind::Place(Place::Settings) => (SETTINGS_APP.into(), 20.0),
             // The Run CLSID has no parsing name for an icon; the per-user Start menu ships a Run shortcut.
             RowKind::Place(Place::Run) => (std::env::var("APPDATA").ok()? + r"\Microsoft\Windows\Start Menu\Programs\System Tools\Run.lnk", 20.0),
@@ -269,17 +372,14 @@ impl Panel {
         Some((name, (px * self.scale()).round() as u32))
     }
 
-    /// Makes D2D bitmaps for the rim and for cached row icons, and asks the worker for missing ones; never extracts here.
+    /// Makes D2D bitmaps for the account picture, the rim and cached row icons, and asks the worker for missing ones; never extracts here.
     pub(super) fn sync_icons(&mut self) {
+        if self.avatar_bmp.is_none() {
+            self.avatar_bmp = self.face();
+        }
         if let (true, Some(t)) = (self.lens_bmps.is_empty(), &self.target) {
-            let props = D2D1_BITMAP_PROPERTIES { pixelFormat: D2D1_PIXEL_FORMAT { format: DXGI_FORMAT_B8G8R8A8_UNORM, alphaMode: D2D1_ALPHA_MODE_PREMULTIPLIED }, dpiX: 96.0, dpiY: 96.0 };
-            let make = |p: &super::lens::Part| {
-                let size = D2D_SIZE_U { width: p.w, height: p.px.len() as u32 / p.w };
-                // SAFETY: the pixels of the whole picture, which D2D copies.
-                unsafe { t.CreateBitmap(size, Some(p.px.as_ptr().cast()), p.w * 4, &props) }
-            };
             // All or none: a rim with a side missing would look broken.
-            self.lens_bmps = self.lens.iter().map(make).collect::<Result<_>>().unwrap_or_default();
+            self.lens_bmps = self.lens.iter().map(|p| bitmap(t, &p.px, p.w)).collect::<Result<_>>().unwrap_or_default();
         }
         // A missing folder keeps its cached icon but asks for none: a dead share would hold up the worker for 20 s.
         let missing = |k| matches!(k, RowKind::PinnedFolder(f) if !self.model.folder_info[f].1);
@@ -300,15 +400,38 @@ impl Panel {
         }
     }
 
-    fn d2d_bitmap(&mut self, h: HBITMAP) -> Option<ID2D1Bitmap> {
+    fn wic(&mut self) -> Option<&IWICImagingFactory> {
         if self.wic.is_none() {
             // SAFETY: COM is initialised on the UI thread.
             self.wic = unsafe { CoCreateInstance(&CLSID_WICImagingFactory, None, CLSCTX_INPROC_SERVER) }.ok();
         }
+        self.wic.as_ref()
+    }
+
+    fn d2d_bitmap(&mut self, h: HBITMAP) -> Option<ID2D1Bitmap> {
+        if self.fonts.bbs {
+            let (px, w) = light::pixels(h);
+            return bitmap(self.target.as_ref()?, &bbs::dotted(&px, w, self.scale()), w as u32).ok();
+        }
         // SAFETY: a live bitmap from the icon cache; WIC copies it, D2D copies the WIC bitmap.
         unsafe {
-            let wb = self.wic.as_ref()?.CreateBitmapFromHBITMAP(h, HPALETTE::default(), WICBitmapUsePremultipliedAlpha).ok()?;
+            let wb = self.wic()?.CreateBitmapFromHBITMAP(h, HPALETTE::default(), WICBitmapUsePremultipliedAlpha).ok()?;
             self.target.as_ref()?.CreateBitmapFromWicBitmap(&wb, None).ok()
+        }
+    }
+
+    /// The account picture for the target; in the look "BBS 90s" with one pixel for each dot it is drawn in.
+    fn face(&mut self) -> Option<ID2D1Bitmap> {
+        let mut picture: IWICBitmapSource = self.avatar.as_ref()?.cast().ok()?;
+        // SAFETY: plain WIC and D2D calls on live objects.
+        unsafe {
+            if self.fonts.bbs {
+                let dots = (40.0 * self.scale() / bbs::fine_dot(self.scale())) as u32;
+                let small = self.wic()?.CreateBitmapScaler().ok()?;
+                small.Initialize(&picture, dots, dots, WICBitmapInterpolationModeFant).ok()?;
+                picture = small.cast().ok()?;
+            }
+            self.target.as_ref()?.CreateBitmapFromWicBitmap(&picture, None).ok()
         }
     }
 
@@ -358,7 +481,7 @@ impl Panel {
     }
 
     /// The dimmed second line: a program's description, or which program is the default browser or editor.
-    fn sub_label(&self, k: RowKind) -> Option<&str> {
+    pub(super) fn sub_label(&self, k: RowKind) -> Option<&str> {
         match k {
             RowKind::PinnedProgram(i) => self.model.descs.get(&self.model.pinned[i].id).map(String::as_str),
             RowKind::Frequent(i) => self.model.frequent[i].desc.as_deref(),
@@ -368,6 +491,10 @@ impl Panel {
     }
 
     unsafe fn draw_content(&self, t: &ID2D1HwndRenderTarget) -> Result<()> {
+        if self.fonts.bbs {
+            // SAFETY: as below.
+            return unsafe { self.draw_bbs(t) };
+        }
         let sc = self.scale();
         // SAFETY: caller is between BeginDraw and EndDraw on the UI thread.
         unsafe {
@@ -434,8 +561,6 @@ impl Panel {
                 rim(r, &edge_hot);
                 Ok(())
             };
-            // Content padding from a container's edge; right rows already sit layout::I inside their block.
-            let pad = |k: RowKind| if matches!(k, RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_) | RowKind::Todo(_) | RowKind::AddTodo) { PAD - layout::I } else { PAD } * sc;
             let hline = |x0: f32, x1: f32, y: f32| t.DrawLine(Vector2 { x: x0, y }, Vector2 { x: x1, y }, &line, 1.0, None);
 
             // A light dark wash keeps white text readable over bright wallpapers.
@@ -444,12 +569,8 @@ impl Panel {
             for (b, p) in self.lens_bmps.iter().zip(&self.lens) {
                 t.DrawBitmap(b, Some(&p.at), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
             }
-            // The right column sits on a block as tall as the left column (down to "All programs").
-            let first_right = self.rows.iter().find(|r| matches!(r.kind, RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_)));
-            let all = self.rows.iter().find(|r| r.kind == RowKind::AllPrograms);
-            if let (Some(f), Some(a)) = (first_right, all) {
-                let i = (layout::I * sc).round();
-                control(D2D_RECT_F { left: f.x - i, top: f.y - i, right: f.x + f.w + i, bottom: a.y + a.h }, &face, &edge, false)?;
+            if let Some(r) = self.block() {
+                control(r, &face, &edge, false)?;
             }
 
             // Header: avatar (or an accent disc) and display name.
@@ -513,44 +634,20 @@ impl Panel {
                     text(caption, &self.fonts.small, rect(r.x + PAD * sc, r.y - h, r.w - 2.0 * PAD * sc, h), &dim);
                 }
             }
-            // The only pinned program is the recent one being dragged: its place is the drop zone, brighter once a release pins.
-            if let Some(d) = self.drag.filter(|d| d.at != d.from && matches!(d.from, RowKind::Frequent(_)) && self.model.pinned.len() == 1)
-                && let Some(r) = self.rows.iter().find(|r| r.kind == d.at)
-            {
+            if let Some((r, keep)) = self.zone() {
                 let dash = D2D1_STROKE_STYLE_PROPERTIES { dashStyle: D2D1_DASH_STYLE_DASH, ..Default::default() };
                 let zone = shape(rect(r.x + sc, r.y + sc, r.w - 2.0 * sc, r.h - 2.0 * sc));
                 t.FillRoundedRectangle(&zone, &face);
-                t.DrawRoundedRectangle(&zone, if d.keep { &white } else { &edge_focus }, 1.5 * sc, &self.d2d.CreateStrokeStyle(&dash, None)?);
+                t.DrawRoundedRectangle(&zone, if keep { &white } else { &edge_focus }, 1.5 * sc, &self.d2d.CreateStrokeStyle(&dash, None)?);
                 text(s::PIN_ZONE.get(), &self.fonts.hint, rect(r.x + PAD * sc, r.y, r.w - 2.0 * PAD * sc, r.h), &dim);
             }
 
-            // The program being dragged comes last, over the others, at the pointer's height.
-            let held = self.drag.and_then(|d| Some((self.hot?, d.top?)));
-            let order = self.rows.iter().copied().enumerate().filter(|&(i, _)| held.is_none_or(|(h, _)| h != i));
-            for (i, r) in order.chain(held.map(|(i, y)| (i, Row { y, ..self.rows[i] }))) {
-                let hot = self.ahead.map_or(self.hot, |a| a.0) == Some(i) || r.kind == RowKind::Notes && self.icon_hot;
-                let area = page.and_then(|n| layout::band(r.kind).map(|b| n.at.bands[b]));
+            for (r, Shown { hot, held, open, typing, chosen, area }) in self.shown() {
                 if let Some(a) = area {
-                    if r.y >= a.y + a.h || r.y + r.h <= a.y {
-                        continue;
-                    }
                     t.PushAxisAlignedClip(&rect(a.x, a.y, a.w, a.h), D2D1_ANTIALIAS_MODE_ALIASED);
                 }
-                // Is this the field that is typed into?
-                let typing = page.is_some_and(|n| r.kind == match n.field { Field::Note => RowKind::Search, Field::Todo => RowKind::AddTodo, Field::Name => RowKind::ListName });
-                let chosen = matches!((page, r.kind), (Some(n), RowKind::Note(i)) if Some(&n.entries[i].path) == n.chosen.as_ref());
-                // With the pointer on another row nothing stays here, although the list is still there.
-                let open = self.open.filter(|&(o, _)| o == i && (self.ahead.is_none() || hot));
                 let whole = rect(r.x, r.y, r.w, r.h);
-                let p = pad(r.kind);
-                // Rows with an icon column: the icon at the left edge, the text after it.
-                let shift = match r.kind {
-                    RowKind::PinnedProgram(_) | RowKind::Frequent(_) => 36.0 * sc,
-                    RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_) | RowKind::Result(_) | RowKind::Explorer | RowKind::Todo(_) | RowKind::AddTodo => 32.0 * sc,
-                    RowKind::Note(_) | RowKind::NotesFolder | RowKind::ListName => 28.0 * sc,
-                    RowKind::Search if page.is_some() => 28.0 * sc,
-                    _ => 0.0,
-                };
+                let (p, shift) = self.indent(r.kind);
                 // Dimmed text would be too faint on a highlight.
                 let quiet = if hot || chosen || open.is_some() { &white } else { &dim };
                 // The earlier look does not light up the field.
@@ -573,7 +670,7 @@ impl Panel {
                 };
                 // Row backgrounds go under the icon, so a hover never washes it out. The row rect is the drawn rect.
                 match (r.kind, open) {
-                    (_, Some((_, on_left))) => {
+                    (_, Some(on_left)) => {
                         // One shape with its list: the side where they meet lies outside the clip.
                         let far = 2.0 * CORNER * sc;
                         let (left, right) = layout::opened(&r, sc, pen);
@@ -609,7 +706,7 @@ impl Panel {
                     }
                     (RowKind::Note(_), _) if chosen => light(whole)?,
                     (RowKind::AllPrograms | RowKind::Lock | RowKind::Sleep | RowKind::Power, _) => shaded(&edge, hot)?,
-                    _ if hot && held.is_some() => {
+                    _ if held => {
                         for n in 1..=6 {
                             let e = n as f32 * sc;
                             let shadow = D2D_RECT_F { left: whole.left - e, top: whole.top - e, right: whole.right + e, bottom: whole.bottom + 2.0 * e };
@@ -701,15 +798,8 @@ impl Panel {
                 }
             }
             if let Some(n) = page {
-                for b in 0..2 {
-                    if n.at.max[b] > 0.0 {
-                        let a = n.at.bands[b];
-                        let long = (a.h * a.h / (a.h + n.at.max[b])).max(24.0 * sc);
-                        // Beside the lists it stands in the gap before the sheet, on the sheet at its edge.
-                        let x = if b == 0 { a.x + a.w + sc } else { a.x + a.w - 4.0 * sc };
-                        let bar = rect(x, a.y + (a.h - long) * n.at.scroll[b] / n.at.max[b], 3.0 * sc, long);
-                        t.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: bar, radiusX: 1.5 * sc, radiusY: 1.5 * sc }, &brush(0.55)?);
-                    }
+                for bar in self.bars(n) {
+                    t.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: bar, radiusX: 1.5 * sc, radiusY: 1.5 * sc }, &brush(0.55)?);
                 }
                 if let Some(l) = &n.err_text {
                     let e = n.at.error;
@@ -735,12 +825,9 @@ impl Panel {
                 t.DrawTextLayout(Vector2 { x: b.left + 10.0 * sc, y: b.top + (h - m.height) / 2.0 }, &l, &white, D2D1_DRAW_TEXT_OPTIONS_NONE);
             }
             // A separator in every gap between groups of the right column.
-            for p in self.rows.windows(2) {
-                let gap = p[0].x == p[1].x && matches!(p[1].kind, RowKind::Place(_)) && p[1].y > p[0].y + p[0].h + 1.0;
-                if gap {
-                    let q = pad(p[0].kind);
-                    hline(p[0].x + q, p[0].x + p[0].w - q, ((p[0].y + p[0].h + p[1].y) / 2.0).floor() + 0.5);
-                }
+            for (r, y) in self.gaps() {
+                let q = self.indent(r.kind).0;
+                hline(r.x + q, r.x + r.w - q, y.floor() + 0.5);
             }
         }
         Ok(())

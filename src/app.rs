@@ -418,9 +418,10 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 return LRESULT(0);
             }
             WM_APP_LIGHT => {
-                light::choose(!light::chosen());
+                let look = [Look::Frosted, Look::Bbs].into_iter().find(|&l| wp.0 == l as usize).unwrap_or(Look::Light);
+                light::choose(look);
                 with_state(|s| {
-                    s.cfg.look = if light::chosen() { Look::Light } else { Look::Frosted };
+                    s.cfg.look = look;
                     s.save();
                 });
                 return LRESULT(0);
@@ -446,7 +447,15 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
             WM_APP_TRAY => {
                 let mut render = Render::default();
                 with_state(|s| render = s.cfg.render);
-                tray::on_message(hwnd, wp, lp, render);
+                tray::on_message(hwnd, wp, lp, render, |on| {
+                    PANEL.with(|p| {
+                        if let Ok(p) = p.try_borrow()
+                            && let Some(p) = p.as_ref()
+                        {
+                            p.stand_ready(on);
+                        }
+                    })
+                });
                 return LRESULT(0);
             }
             WM_APP_MODE => {
@@ -638,7 +647,7 @@ fn run_app(auto: bool) -> Result<i32> {
         menus::dark_menus();
         menus::set_folder_cap(state.cfg.folder_cascade_cap);
         menulook::set_simple(state.cfg.menus == Menus::Simple);
-        light::choose(state.cfg.look == Look::Light);
+        light::choose(state.cfg.look);
         notes::set_on(state.cfg.experimental.notes);
         let hwnd = create_window()?;
         let mut panel = Panel::new(hwnd, state.cfg.render)?;
@@ -961,6 +970,19 @@ mod tests {
         assert!(posted(h, WM_APP_CLOSE).is_some());
         send(h, WM_NULL, 0);
         assert!(posted(h, WM_APP_CLOSE).is_none());
+    }
+
+    #[test]
+    fn a_chosen_look_applies_at_once_and_is_saved() {
+        let h = window();
+        let (tx, saved) = mpsc::channel();
+        let saver = spawn_saver(move |cfg| tx.send(cfg.look).map_err(std::io::Error::other));
+        STATE.set(Some(State { cfg: Config::default(), saver: Some(saver), catalog: None, seed_pending: false, defaults: (None, None), folders: HashMap::new() }));
+        for look in [Look::Bbs, Look::Frosted, Look::Light] {
+            send(h, WM_APP_LIGHT, look as usize);
+            assert_eq!((light::chosen(), saved.recv_timeout(Duration::from_secs(5))), (look, Ok(look)));
+        }
+        STATE.take();
     }
 
     #[test]

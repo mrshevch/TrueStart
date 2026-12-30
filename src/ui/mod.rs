@@ -1,5 +1,6 @@
 //! The menu: the panel window, its popup menus, layout and icons.
 
+pub mod bbs;
 pub mod icons;
 pub mod layout;
 pub mod light;
