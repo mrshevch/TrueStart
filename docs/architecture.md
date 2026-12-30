@@ -100,6 +100,10 @@ the return puts it back, unless somebody else is signed in. UAC asks each time; 
   of acrylic.
 - While the system Start or Search is in front, Windows refuses the foreground to the menu. Every way of opening therefore
   first sends it an Esc and waits, 200 ms at most, until it is gone (measured about 20 ms).
+- Over a program in full screen Explorer takes the taskbar out of the topmost windows. It brings it back when an ordinary window comes in
+  front, but tool windows and topmost ones do not count, and the menu is both. So where the taskbar is not topmost (`TaskbarInfo::covered`)
+  an ordinary window of 1 px that is never drawn takes the foreground just before the menu and goes when the menu closes. Median of the first
+  frame there about 27 ms instead of 21. A program that is itself topmost keeps the taskbar below it, see [known issues](KNOWN_ISSUES.md).
 - The render target stays alive while hidden: releasing it saves memory but makes opening slower. After a minute hidden
   the resident memory goes back to Windows.
 - It opens against the work area, so under a self-hiding taskbar it stands at the edge of the screen. A new resolution or

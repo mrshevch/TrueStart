@@ -29,6 +29,8 @@ pub struct TaskbarInfo {
     pub taskbar: Rect,
     pub monitor: Rect,
     pub work: Rect,
+    /// Under a program in full screen: Explorer has then taken it out of the topmost windows.
+    pub covered: bool,
 }
 
 /// Taskbar icons centred (Settings > Taskbar behaviours)? A missing value is Windows 11's default: centred.
@@ -231,6 +233,20 @@ fn info(tray: HWND, start: Rect) -> Option<TaskbarInfo> {
         GetWindowRect(tray, &mut tb).ok()?;
         let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
         GetMonitorInfoW(MonitorFromWindow(tray, MONITOR_DEFAULTTONEAREST), &mut mi).ok().ok()?;
-        Some(TaskbarInfo { start, taskbar: rect(tb), monitor: rect(mi.rcMonitor), work: rect(mi.rcWork) })
+        Some(TaskbarInfo { start, taskbar: rect(tb), monitor: rect(mi.rcMonitor), work: rect(mi.rcWork), covered: GetWindowLongPtrW(tray, GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 == 0 })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_taskbar_that_is_not_topmost_is_covered() {
+        for (ex, covered) in [(WS_EX_TOPMOST, false), (WS_EX_TOOLWINDOW, true)] {
+            // SAFETY: a plain system-class window in the place of a taskbar.
+            let bar = unsafe { CreateWindowExW(ex, w!("STATIC"), None, WS_POPUP, 0, 0, 9, 9, None, None, None, None) }.unwrap();
+            assert_eq!(info(bar, Rect { left: 0, top: 0, right: 9, bottom: 9 }).unwrap().covered, covered);
+        }
     }
 }

@@ -29,3 +29,17 @@ once. With the menu animation off nothing fades.
 
 **How to see it.** Turn "Animation effects" on in the accessibility settings of Windows, then check L16 in
 [manual-checks.md](manual-checks.md).
+
+## Over a topmost program in full screen the menu comes without the taskbar
+
+Found on 2026-12-30, in the version after 0.2.0. Windows 11 26100.
+
+**What one sees.** The menu opens and works, the taskbar stays hidden.
+
+**Whom it hits.** Programs that cover the screen and are "always on top" themselves, as some games and players are. Over any other program in
+full screen the taskbar appears.
+
+**Why.** Explorer keeps the taskbar down while such a window covers the screen, whichever window is active. Moving the taskbar up with
+`SetWindowPos` reports success, and Explorer undoes it.
+
+**How to see it.** Put a window with `WS_EX_TOPMOST` over the whole screen and press Win.

@@ -15,6 +15,8 @@ The panel's window, one `Panel` split by job.
 - `show` is the measured path to the first frame, 50 ms at most; with the lens it takes about 24. No disk or catalog work before it is drawn.
 - The order in `show` matters: cloaked, shown, in front, copied for the lens, drawn, uncloaked. Another order gives grey instead of acrylic, a
   menu without the keyboard, or a rim that shows the menu itself.
+- Over a program in full screen `taskbar_caller` goes in front before the menu, or the taskbar stays away. Its styles matter: topmost or a
+  tool window does not call the taskbar, without `WS_EX_NOACTIVATE` it gets a button there. `hide` destroys it before it hides the panel.
 - "BBS 90s" has no glass, so it is the fast one: closed, its window stays shown but cloaked, and `show` draws and uncloaks it before it takes
   the foreground, about 1.5 ms instead of 10. So `visible`, not `IsWindowVisible`, says whether the menu is open, and `wear` hides the window
   before it takes another look. What a cloaked window owns is cloaked too: whoever opens a window of ours over the closed panel calls
