@@ -10,7 +10,6 @@ The panel's window, one `Panel` split by job.
 | `draw.rs` | Direct2D drawing; what every look needs to know about the rows (`shown`, `block`, `indent`) |
 | `bbs.rs` | The whole picture in the look "BBS 90s", instead of `draw_content` |
 | `lens.rs` | The rim that bends what lies behind the menu: a copy of the screen, taken once per opening |
-| `notes.rs` | The page of notes: its state, keys and rows; the files belong to `crate::notes` |
 
 - `show` is the measured path to the first frame, 50 ms at most; with the lens it takes about 24. No disk or catalog work before it is drawn.
 - The order in `show` matters: cloaked, shown, in front, copied for the lens, drawn, uncloaked. Another order gives grey instead of acrylic, a
@@ -33,10 +32,6 @@ The panel's window, one `Panel` split by job.
 - `Panel::open` is the row whose list is open. It is set when the list appears, not before: a slow folder is read first.
 - While a list is open `hot` stays at its row, or the next list would not open; `ahead` says where the pointer really is, and the light goes
   by that. On a movement set `hot` first and paint then, or the light jumps back for one frame.
-- The notes may be switched off (`crate::notes::on`): `lay_out` then drops their icon and Tab does nothing.
-- On the page of notes `hot` means the pointer or the keyboard; only with `notes.keys` do Enter, Space and Del mean the row. Without it the
-  keys belong to the field, or a resting pointer would swallow what is typed.
-- An answer for the page carries its `turn`. One of an older page must not change this one, but its text still comes back.
 - The panel changes its look in `wear` only, when it opens. Until then `light::on()` and `ui::bbs::on()` may already say something else:
   what draws or lays out "BBS 90s" here asks `fonts.bbs`.
 - In `bbs.rs` everything begins and ends on whole pixels in one of its colours; a test looks at each pixel. Text goes through `Ink`, or a

@@ -53,8 +53,6 @@ pub const PROMPT: D2D1_COLOR_F = rgb(0xFFFF55);
 pub const WHITE: D2D1_COLOR_F = rgb(0xFFFFFF);
 /// Shut down, restart, sign out under the pointer: the row and its text.
 pub const POWER: [(D2D1_COLOR_F, D2D1_COLOR_F); 3] = [(rgb(0xAA0000), rgb(0xFFFFFF)), (rgb(0x00AA00), rgb(0x000000)), (rgb(0xAA5500), rgb(0xFFFFFF))];
-/// The frame of an error.
-pub const ERROR: D2D1_COLOR_F = rgb(0xFF5555);
 
 /// The two fonts of DOS in use: how their files begin, width and height of a letter.
 const DOS: [(&str, usize, usize); 2] = [("vga", 8, 12), ("app", 10, 18)];
@@ -314,27 +312,20 @@ fn format(dw: &IDWriteFactory, own: Option<&Font>, scale: f32, align: DWRITE_TEX
 }
 
 /// The line icons of the other looks, by their place in the icon font of Windows.
-const PICTURES: [(&str, &str); 28] = [
+const PICTURES: [(&str, &str); 21] = [
     ("\u{E72E}", "..####.. .#....#. .#....#. ######## ######## ###..### ###..### ######## ########"), // lock
     ("\u{E708}", "...###.. ..##.... .##..... .##..... .##....# ..##..## ..#####. ...###.."), // moon
     ("\u{E7E8}", "...##... .#.##.#. ##.##.## #..##..# #......# ##....## .######. ..####.."), // power
     ("\u{E72C}", "..####.# .##..### ##...### #....... #......# ##....## .##..##. ..####.."), // restart
     ("\u{F3B1}", "#####... #...#.#. #...#..# #.#.#### #.#.#### #...#..# #...#.#. #####..."), // sign out
-    ("\u{E70B}", "######## #......# #.####.# #......# #.##...# #....### #....##. ######.."), // note
-    ("\u{E8A7}", "..###### .....### ....#### ...##.## #.##...# ###..... #....#.. ######.."), // open in the editor
     ("\u{E8E5}", "..###### .....### ....#### ...##.## #.##...# ###..... #....#.. ######.."), // open
     ("\u{E838}", ".###.... ######## #......# #......# #......# #......# ######## ........"), // folder
-    ("\u{E9D5}", "##...... ##.##### ........ ##...... ##.##### ........ ##...... ##.#####"), // list of to-dos
-    ("\u{E8A5}", "#####... #...##.. #...###. #.....#. #.###.#. #.....#. #.###.#. #######."), // page
-    ("\u{E70F}", ".....##. ....#### ...##.## ..##.##. .##.##.. #..##... #.##.... ###....."), // pen
-    ("\u{E710}", "...##... ...##... ...##... ######## ######## ...##... ...##... ...##..."), // plus
     ("\u{E74D}", "..####.. ######## ........ .######. .#.##.#. .#.##.#. .#.##.#. .######."), // bin
     ("\u{E8AB}", ".....#.. .####### .....#.. ........ ..#..... #######. ..#..... ........"), // switch
     ("\u{E790}", "..####.. .#.##.#. ######## #.####.# ######.. ####.... .##.##.. ..###..."), // palette
     ("\u{E7F4}", "######## #......# #......# #......# ######## ...##... ..####.. ........"), // monitor
     ("\u{F2B7}", "..#..... #####... ..#.#... .#.#.... #...#.#. ....###. ...#...# ...#...#"), // language
     ("\u{E8FD}", "#.###### ........ #.###### ........ #.###### ........ #.###### ........"), // list
-    ("\u{F196}", "..####.. ...##... ...##... ..#..#.. .#....#. .######. ######## .######."), // flask
     ("\u{E711}", "#......# ##....## .##..##. ..####.. ..####.. .##..##. ##....## #......#"), // cross
     ("\u{E73E}", "........ .......# ......## #....##. ##..##.. .####... ..##.... ........"), // tick
     ("\u{E78B}", "######## ######## #......# #......# #......# #......# ######## ........"), // window
@@ -624,7 +615,7 @@ mod tests {
 
     #[test]
     fn every_glyph_of_the_menu_has_a_picture() {
-        let files = [include_str!("tray.rs"), include_str!("menus.rs"), include_str!("menulook.rs"), include_str!("menubbs.rs"), include_str!("panel/activate.rs"), include_str!("panel/bbs.rs"), include_str!("panel/draw.rs"), include_str!("panel/notes.rs")];
+        let files = [include_str!("tray.rs"), include_str!("menus.rs"), include_str!("menulook.rs"), include_str!("menubbs.rs"), include_str!("panel/activate.rs"), include_str!("panel/bbs.rs"), include_str!("panel/draw.rs")];
         let r = D2D_RECT_F { left: 0.0, top: 0.0, right: 16.0, bottom: 16.0 };
         let mut n = 0;
         for code in files.iter().flat_map(|f| f.split("\\u{").skip(1)).filter_map(|rest| rest.split_once('}')) {

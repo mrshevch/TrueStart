@@ -78,7 +78,7 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 | P10 | Look at the icons | Every program, folder and right-column row has one, sharp at the current scaling; Корзина shows empty or full as it is |
 | P11 | Repeat P7–P10 with the CPU renderer | The same picture; switch back to the GPU afterwards |
 | P12 | Change the scaling, then the resolution, with the menu open; open it again | It closes at the change; then text and icons are sharp and nothing is cut off |
-| P11a | With "Живой свет" open the menu over a colourful picture, over a white window and over a black one, with a magnifier, at 100%, 150% and 200% | A clear rim as wide on all sides, in which the picture is bent; round corners without a gap or a dark pixel. Over white all text is readable, also on the row under the pointer, on "Выключение" and on a to-do. Over black nothing glows |
+| P11a | With "Живой свет" open the menu over a colourful picture, over a white window and over a black one, with a magnifier, at 100%, 150% and 200% | A clear rim as wide on all sides, in which the picture is bent; round corners without a gap or a dark pixel. Over white all text is readable, also on the row under the pointer and on "Выключение". Over black nothing glows |
 | P11b | Close the menu and open it at once; open it by a click on Start with its tooltip showing; switch from the system Start | No trace of the menu, of the tooltip or of the system Start in the rim |
 | P11c | With the menu open restart the graphics driver (Win+Ctrl+Shift+B) | The menu is drawn again in full, with its rim |
 | P12a | Pin a folder with a very long name | Its name ends with an ellipsis before the arrow |
@@ -90,7 +90,7 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 | P13 | Move over the rows, then out of the panel | One row at a time is highlighted; none after leaving |
 | P13a | With "Живой свет": move along one row, then choose rows with the arrows, then move the mouse a little | The light is under the pointer and follows it without a visible delay; with the keys it stands at the icon, then goes back to the pointer |
 | P13b | With "Живой свет" go from one folder to the next, slowly and fast, while the list of the first is open: in "Все программы", in the right column, and from a folder to an empty place of the panel | The light is on the new row at once. Nothing is left on the old one, neither colour nor edge, and it never flashes back. The list that is still open has a whole rim, and it stays open while the pointer heads for it |
-| P13c | With "Живой свет" and the notes switched on, point at the search field, Lock, Sleep, "Выключение" and the icon of the notes; on the page of notes leave the pointer on a note and press only Shift | The whole control gets brighter, no part of it darker, in white. With Shift the light stays at the pointer |
+| P13c | With "Живой свет" point at the search field, Lock, Sleep and "Выключение"; leave the pointer on one of them and press only Shift | The whole control gets brighter, no part of it darker, in white. With Shift the light stays at the pointer |
 | P14 | Rest on "Все программы", then on a pinned folder | The first cascade opens by itself after the system menu delay; the second at once, also when the hand drifts sideways |
 | P15 | Pass quickly over "Все программы" to another row | No cascade opens (with the system menu delay at 0, `MenuShowDelay`, it may) |
 | P16 | Click the search field | A blinking caret appears; before the click there is none |
@@ -152,23 +152,7 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 | P40 | Open any of these menus, click another window | The menu and the panel both close |
 | P41 | Click Lock; Sleep; an item of "Выключение" | The panel closes and the action follows. Last, as they interrupt the session |
 | P42 | Open, press Alt+F4 | The panel closes; `truestart.exe` keeps running |
-| P42-1 | Notes off (as after the installation): open the menu, type a letter, press Tab, Shift+Tab and hold Tab; rest, click and right-click in the top right corner | No icon, no tip, no highlight; the selection stays, Enter starts it, `Documents\Notes` is not made |
-| P42-2 | Tray icon > "Эксперименты" > "Заметки"; open the menu; restart TrueStart; choose it again | Marked, the icon is there at the first opening and after the restart; then unmarked and gone, the files in `Documents\Notes` untouched |
-| P42-3 | Save a file in `Documents\Notes`, open "Недавние файлы" with the notes off, then on | Off: it is in the list. On: it is not |
-| P42-4 | Begin a note and a to-do, switch the notes off, open and close the menu, switch them on | Both texts are back |
-| P42-5 | Make the folder of the notes unreachable, press Enter on a note, close the menu and switch the notes off at once | A box: "Не удалось сохранить: …" with the reason and no word of Enter; the text is back after switching on |
-| P42-6 | Walk to "Эксперименты" > "Заметки" with Narrator, notes on and off | It says whether the line is marked |
-| P42a | The rows P42a to P42k need the notes switched on. Press Win, Tab, write a thought, press Enter; look into `Documents\Notes` | "Ещё заметка" in the empty field, the note is on top of its section and opened, its file is there |
-| P42b | Tab again, write a to-do, Enter; click it twice; close the menu, open the page | It stands above "Ещё дело"; the click strikes it through, the second one takes that back. A ticked one is gone from the next page, `+ ` stands before it in the file |
-| P42c | Click the arrow at the right of a list, then of a note; write a note and press Shift+Enter | The program for `.txt` opens each file, Windows asks nothing; the menu closes |
-| P42d | Begin a note, close the menu with Win, with Esc, by a click elsewhere; open the page each time | The text is still there |
-| P42e | Select a note with the arrows, hold Del; delete a list by right-click | One note is gone, the menu stays open; both are in the Recycle Bin |
-| P42f | Open a list in an editor, add a line at the top and save, tick a to-do in the menu | The right one is ticked, the new line stays |
-| P42g | Fill the disk, press Enter on a note | "на диске нет места" above the lists, the text is back in the field |
-| P42h | Rest the pointer on the icon, on the programs and on the page | "Заметки и дела (Tab)"; "К программам (Shift+Tab)" |
-| P42i | On the page choose a note of several lines and one with a word longer than a line; select "Открыть папку" with the arrows, press PgUp | All lines are there, the long word is broken; the selection goes up the list, the text on the right does not move |
-| P42j | Walk through the lists and notes with the arrows, in the end after a failed save (a read-only list) | The row with the keyboard has a brighter rim than the open one; the error goes with the first arrow, and Narrator reads each row |
-| P42k | Put Documents on a share, delete a note there | Windows asks; "Нет" keeps the file |
+| P42 | Open the menu, type a letter, press Tab, Shift+Tab and hold Tab | Nothing changes; the selection stays, Enter starts it |
 | P43 | With Narrator on, open, press Down a few times, type a letter | Narrator reads the search field, then each selected row, then the first result. In the list of "Выключение" it reads the three actions and "Закрыть список" |
 | P44 | Start Task Manager, minimise it, start it from the menu | Its window comes back, and no second one opens |
 | P45 | With a second user signed in, choose "Выключить", then "Перезагрузить"; answer "Нет", and last of all "Да" | The panel closes and a warning about the other users' unsaved work appears, "Нет" preselected; "Нет" keeps everything as is, with no error; "Да" shuts down or restarts, and your own programs can still ask to save |

@@ -253,7 +253,7 @@ mod tests {
     #[test]
     fn the_power_list_gets_wider_and_its_button_does_not_move() {
         dressed(1.75, 1.0, || {
-            let action = |label: &str| Item { label: label.into(), power: Some(PowerRow::Action("\u{E7E8}", bbs::ERROR)), ..Default::default() };
+            let action = |label: &str| Item { label: label.into(), power: Some(PowerRow::Action("\u{E7E8}", bbs::POWER[0].0)), ..Default::default() };
             let items = || vec![action("Выключить"), action("Перезагрузить"), action("Выйти"), Item { power: Some(PowerRow::Button), ..Default::default() }];
             // SAFETY: a plain query.
             let size = || with(|l| Some(unsafe { l.font.GetFontSize() })).unwrap();

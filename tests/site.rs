@@ -89,14 +89,6 @@ fn copy_of_the_menu_brings_no_notifications() {
     }
 }
 
-/// They are an experiment of the program (docs/architecture.md); a page that names them says one can use them at once.
-#[test]
-fn site_does_not_mention_the_notes() {
-    for text in [EN, RU, MENU, SEARCH, LIGHT] {
-        assert!(["Notes", "to-do", "notes.js", "Заметки", "аметк"].iter().all(|word| !text.contains(word)));
-    }
-}
-
 #[test]
 fn white_text_is_readable_on_the_light_of_every_drawing() {
     let hues: Vec<_> = LIGHT.split_once("const colours = {").unwrap().1.split_once("};").unwrap().0.split('"').collect();

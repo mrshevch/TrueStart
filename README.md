@@ -92,7 +92,7 @@ setup or with `--block-system-start`; Search cannot yet. Without that, TrueStart
 - Rest the pointer on a folder or on "All apps" to open its cascade.
 - Right-click a program or folder to pin, unpin or move it, and the Recycle Bin to empty it.
 - Drag a recent program up to the pinned ones to pin it there, or a pinned program up or down to change its place.
-- Click the icon near the clock for the settings: the style, the language, GPU or CPU rendering, simple menus, experiments.
+- Click the icon near the clock for the settings: the style, the language, GPU or CPU rendering, simple menus.
 - In File Explorer, right-click a program or folder > "Show more options" > "Pin to TrueStart".
 
 ## Good to know
@@ -103,9 +103,6 @@ setup or with `--block-system-start`; Search cannot yet. Without that, TrueStart
   minute; Win+X, Win+R and Ctrl+Shift+Esc keep working.
 - **Two processes are normal.** `truestart.exe` is the menu; `truestart-helper.exe` catches the Win key and clicks on Start while an
   administrator window such as Task Manager is in front. For users without administrator rights it cannot do that.
-- **Experiment: notes and to-dos.** Off until you click the icon near the clock > "Experimental" > "Notes". An experiment may change or go. Tab
-  then opens the notes: type and press Enter. Tab again goes to the to-dos. They are plain, unencrypted files in `Documents\Notes` and stay
-  there when you switch the notes off.
 - It puts no code into other programs and writes nothing under `C:\Windows`.
 
 ## Commands

@@ -32,7 +32,6 @@ use crate::search::settings_pages::PAGES;
 use crate::ui::icons;
 use crate::ipc;
 use crate::messages::*;
-use crate::notes::{self, Reply};
 use crate::config::pins;
 use crate::system::away::Mode;
 use crate::system::{away, install, stage2};
@@ -148,8 +147,6 @@ thread_local! {
     static FOLDERS_DIRTY: Cell<bool> = const { Cell::new(false) };
     /// Icons arrived while the panel was busy: repaint once it is free.
     static ICONS_DIRTY: Cell<bool> = const { Cell::new(false) };
-    /// Answers about notes, for the panel once it is free. None may get lost: one can hold a text that was not saved.
-    static NOTES: RefCell<Vec<Reply>> = const { RefCell::new(Vec::new()) };
     /// A message that needs the panel but came while it was busy; posted again once it is free. The last one wins.
     static DEFERRED: Cell<Option<(u32, WPARAM, LPARAM)>> = const { Cell::new(None) };
 }
@@ -169,7 +166,7 @@ fn with_state(f: impl FnOnce(&mut State)) {
 }
 
 fn flush_model(hwnd: HWND) {
-    if !MODEL_DIRTY.get() && !MODEL_NOW.get() && !FOLDERS_DIRTY.get() && !ICONS_DIRTY.get() && DEFERRED.get().is_none() && NOTES.with_borrow(Vec::is_empty) {
+    if !MODEL_DIRTY.get() && !MODEL_NOW.get() && !FOLDERS_DIRTY.get() && !ICONS_DIRTY.get() && DEFERRED.get().is_none() {
         return;
     }
     PANEL.with(|p| {
@@ -186,9 +183,6 @@ fn flush_model(hwnd: HWND) {
             let _ = unsafe { PostMessageW(Some(hwnd), msg, wp, lp) };
         }
         let Some(p) = p.as_mut() else { return };
-        for r in NOTES.take() {
-            p.on_notes(r);
-        }
         if ICONS_DIRTY.replace(false) {
             p.refresh();
         }
@@ -426,24 +420,6 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 });
                 return LRESULT(0);
             }
-            WM_APP_NOTES_ON => {
-                notes::set_on(wp.0 != 0);
-                with_state(|s| {
-                    s.cfg.experimental.notes = notes::on();
-                    s.save();
-                });
-                return LRESULT(0);
-            }
-            WM_APP_NOTES => {
-                // SAFETY: lParam is the box posted by the notes worker; reclaimed exactly once.
-                NOTES.with_borrow_mut(|n| n.push(*Box::from_raw(lp.0 as *mut Reply)));
-                return LRESULT(0);
-            }
-            // Signing out ends the process as soon as this returns.
-            WM_ENDSESSION if wp.0 != 0 => {
-                notes::flush();
-                return LRESULT(0);
-            }
             WM_APP_TRAY => {
                 let mut render = Render::default();
                 with_state(|s| render = s.cfg.render);
@@ -648,7 +624,6 @@ fn run_app(auto: bool) -> Result<i32> {
         menus::set_folder_cap(state.cfg.folder_cascade_cap);
         menulook::set_simple(state.cfg.menus == Menus::Simple);
         light::choose(state.cfg.look);
-        notes::set_on(state.cfg.experimental.notes);
         let hwnd = create_window()?;
         let mut panel = Panel::new(hwnd, state.cfg.render)?;
         panel.set_model(state.model());
@@ -673,7 +648,6 @@ fn run_app(auto: bool) -> Result<i32> {
         // Now, not in the thread-local destructors: releasing Direct2D during process exit crashes with 0x87A.
         PANEL.take();
         TRACKER.take();
-        notes::flush();
         if let Some(s) = STATE.take() {
             s.end();
         }

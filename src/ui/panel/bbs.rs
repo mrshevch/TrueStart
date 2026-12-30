@@ -8,10 +8,8 @@ use windows::core::Result;
 
 use super::Panel;
 use super::draw::{PAD, Shown, rect};
-use super::notes::{self, Field, Notes};
-use crate::notes::Body;
 use crate::search::EntryKind;
-use crate::ui::bbs::{self, BACK, CAPTION, ERROR, FIELD, FRAME, FRAME_INNER, LINE, LIT, LIT_TEXT, OFF, PROMPT, SUB, TEXT, WHITE};
+use crate::ui::bbs::{self, BACK, CAPTION, FIELD, FRAME, FRAME_INNER, LINE, LIT, LIT_TEXT, OFF, PROMPT, SUB, TEXT, WHITE};
 use crate::ui::layout::{self, Row, RowKind};
 use crate::ui::light;
 use crate::ui::searchbox::SearchBox;
@@ -135,7 +133,7 @@ impl Ink<'_> {
 
     /// Typed text between two places, or the `hint` while there is none, and behind it the block, if it is to be `seen`.
     /// Of a long text the end stays in sight, in whole letters.
-    fn typed(&self, q: &SearchBox, hint: (&str, D2D1_COLOR_F), (from, to): (f32, f32), mid: f32, seen: bool) -> Result<()> {
+    fn typed(&self, q: &SearchBox, hint: &str, (from, to): (f32, f32), mid: f32, seen: bool) -> Result<()> {
         let (high, cell) = (self.letter.px, self.letter.cell);
         let block = |x: f32| {
             if seen {
@@ -143,13 +141,13 @@ impl Ink<'_> {
             }
         };
         if q.text().is_empty() {
-            let (_, end) = self.text(hint.0, (from, to), 0.0, mid, hint.1)?;
+            let (_, end) = self.text(hint, (from, to), 0.0, mid, HINT)?;
             block(end + self.px(4.0));
             return Ok(());
         }
-        // More characters than any field shows; breaks stand as "…".
+        // More characters than the field shows.
         let skip = q.text().chars().count().saturating_sub(300);
-        let (l, whole) = self.line(&q.text().chars().skip(skip).map(|c| if c == '\n' { '…' } else { c }).collect::<String>(), 1.0e5)?;
+        let (l, whole) = self.line(&q.text().chars().skip(skip).collect::<String>(), 1.0e5)?;
         let (mut letters, mut n) = ([DWRITE_CLUSTER_METRICS::default(); 600], 0);
         // SAFETY: a buffer whose length goes along; 300 characters are 600 units of UTF-16 at most.
         unsafe { l.GetClusterMetrics(Some(&mut letters), &mut n)? };
@@ -171,10 +169,6 @@ impl Ink<'_> {
             Ok(())
         })
     }
-}
-
-fn area(r: layout::Rect) -> D2D_RECT_F {
-    rect(r.x, r.y, r.w, r.h)
 }
 
 impl Panel {
@@ -207,8 +201,7 @@ impl Panel {
                 k.text(&self.name.chars().take(1).collect::<String>(), (pad, pad + side), 0.5, mid, WHITE)?;
             }
         }
-        let button = self.rows.iter().find(|r| r.kind == RowKind::Notes);
-        k.text(&self.name, (2.0 * pad + side, button.map_or(w, |r| r.x) - pad), 0.0, mid, WHITE)?;
+        k.text(&self.name, (2.0 * pad + side, w - pad), 0.0, mid, WHITE)?;
 
         if let Some(r) = self.block() {
             k.frame(r, LINE);
@@ -226,47 +219,16 @@ impl Panel {
             k.frame(rect(r.x, r.y, r.w, r.h), FIELD);
             k.text(s::PIN_ZONE.get(), (r.x + k.px(4.0), r.x + r.w - k.px(4.0)), 0.5, r.y + r.h / 2.0, if keep { WHITE } else { TEXT })?;
         }
-        let page = self.notes.open.then_some(&self.notes);
-        if let Some(n) = page {
-            self.draw_bbs_page(&k, n)?;
-        }
         for (r, shown) in self.shown() {
-            match shown.area {
-                Some(a) => k.clip(area(a), || self.draw_bbs_row(&k, &r, &shown))?,
-                None => self.draw_bbs_row(&k, &r, &shown)?,
-            }
-        }
-        if let Some(n) = page {
-            for b in self.bars(n) {
-                k.fill(b, LINE);
-            }
-            if let Some(l) = &n.err_text {
-                let r = area(n.at.error);
-                k.fill(r, BACK);
-                k.frame(r, ERROR);
-                let mut m = DWRITE_TEXT_METRICS::default();
-                // SAFETY: a valid out pointer.
-                unsafe { l.GetMetrics(&mut m)? };
-                k.put(l, r.left + pad, (r.top + r.bottom - m.height) / 2.0, WHITE);
-            }
-        }
-        if let Some(b) = button.filter(|_| self.tip) {
-            let (l, wide) = k.line(self.label(b.kind), w)?;
-            let (right, top) = (b.x + b.w, b.y + b.h + k.px(6.0));
-            let r = D2D_RECT_F { left: right - wide - 2.0 * pad, top, right, bottom: top + k.px(28.0) };
-            k.fill(r, BACK);
-            k.frame(r, FIELD);
-            k.put(&l, r.left + pad, (r.top + r.bottom) / 2.0 - k.letter.px, WHITE);
+            self.draw_bbs_row(&k, &r, &shown)?;
         }
         Ok(())
     }
 
     fn draw_bbs_row(&self, k: &Ink, r: &Row, shown: &Shown) -> Result<()> {
         let (whole, mid) = (rect(r.x, r.y, r.w, r.h), r.y + r.h / 2.0);
-        let page = self.notes.open;
         // A field is not lit: its sign and the block say where one types.
-        let field = shown.typing || r.kind == RowKind::Search;
-        let lit = !field && (shown.hot || shown.chosen || shown.open.is_some() || r.kind == RowKind::Notes && page);
+        let lit = r.kind != RowKind::Search && (shown.hot || shown.open.is_some());
         let c = |plain| if lit { LIT_TEXT } else { plain };
         if lit {
             // Towards its open list it covers the line of the block.
@@ -286,8 +248,8 @@ impl Panel {
 
         let (pad, shift) = self.indent(r.kind);
         let (x, end) = ((r.x + pad).round(), (r.x + r.w - pad).round());
-        // Icon or sign first, then the text.
-        let (sign, text) = (rect(x, r.y, k.px(16.0), r.h), ((x + shift).round(), end));
+        // The icon first, then the text.
+        let text = ((x + shift).round(), end);
         let missing = matches!(r.kind, RowKind::PinnedFolder(f) if !self.model.folder_info[f].1);
         if let Some((b, px)) = self.icon_key(r.kind).and_then(|key| Some((&self.bitmaps.get(&key)?.0, key.1 as f32))) {
             k.bitmap(b, rect(x, (r.y + (r.h - px) / 2.0).floor(), px, px), if missing { 0.45 } else { 1.0 });
@@ -301,52 +263,11 @@ impl Panel {
             Ok(())
         };
         match r.kind {
-            RowKind::Search | RowKind::AddTodo | RowKind::ListName => {
-                // On the page of notes the keyboard may stand on a row instead.
-                let here = !page || shown.typing && !self.notes.keys;
-                let colour = c(if here { PROMPT } else { WHITE });
-                let (q, hint) = match r.kind {
-                    RowKind::Search if !page => (&self.search, s::SEARCH_PLACEHOLDER.get()),
-                    RowKind::Search => self.notes.shown(Field::Note),
-                    RowKind::AddTodo => self.notes.shown(Field::Todo),
-                    _ => self.notes.shown(Field::Name),
-                };
-                let mut from = text.0;
-                match r.kind {
-                    RowKind::Search => {
-                        k.text(">", (x, end), 0.0, mid, colour)?;
-                        from = x + k.px(16.0);
-                    }
-                    RowKind::AddTodo => drop(k.text("[+]", (x, end), 0.0, mid, colour)?),
-                    _ => k.picture("\u{E9D5}", sign, colour),
-                }
-                k.typed(q, (hint, if r.kind == RowKind::AddTodo { OFF } else { HINT }), (from, end), mid, here && self.caret != Some(false))?;
+            RowKind::Search => {
+                k.text(">", (x, end), 0.0, mid, PROMPT)?;
+                k.typed(&self.search, s::SEARCH_PLACEHOLDER.get(), (x + k.px(16.0), end), mid, self.caret != Some(false))?;
             }
-            RowKind::Notes => k.picture("\u{E70B}", whole, c(WHITE)),
-            RowKind::OpenNote => k.picture("\u{E8A7}", whole, c(WHITE)),
             RowKind::Lock | RowKind::Sleep => k.picture(self.label(r.kind), whole, c(WHITE)),
-            RowKind::NewList => {
-                // At some sizes its three letters are wider than the button.
-                let (middle, room) = (r.x + r.w / 2.0, 2.0 * k.letter.cell);
-                k.text("[+]", (middle - room, middle + room), 0.5, mid, c(WHITE))?;
-            }
-            RowKind::NotesFolder => {
-                k.picture("\u{E838}", sign, c(WHITE));
-                k.text(self.label(r.kind), text, 0.0, mid, c(TEXT))?;
-            }
-            RowKind::Note(n) => {
-                let e = &self.notes.entries[n];
-                k.picture(if e.todo { "\u{E9D5}" } else { "\u{E8A5}" }, sign, c(WHITE));
-                two(&e.name, &notes::about(e))?;
-            }
-            RowKind::Todo(n) => {
-                let done = matches!(&self.notes.body, Some(Body::Todos { items, .. }) if items[n].done);
-                k.text(if done { "[x]" } else { "[ ]" }, (x, end), 0.0, mid, c(if done { OFF } else { WHITE }))?;
-                let (l, _) = k.line(self.label(r.kind), text.1 - text.0)?;
-                // SAFETY: a plain call on the new layout.
-                unsafe { l.SetStrikethrough(done, DWRITE_TEXT_RANGE { startPosition: 0, length: u32::MAX })? };
-                k.put(&l, text.0, mid - k.letter.px, c(if done { OFF } else { TEXT }));
-            }
             RowKind::Result(i) => {
                 let setting = self.results[i].kind == EntryKind::Setting;
                 let to = if setting { k.text(s::SETTING_TAG.get(), text, 1.0, mid, c(SUB))?.0 - k.px(8.0) } else { end };
@@ -374,42 +295,6 @@ impl Panel {
         Ok(())
     }
 
-    /// Under the rows of the page: the sheet with its title and text, the captions and hints.
-    fn draw_bbs_page(&self, k: &Ink, n: &Notes) -> Result<()> {
-        let (sheet, [lists, body], pad) = (area(n.at.sheet), n.at.bands.map(area), k.px(PAD));
-        k.frame(sheet, LINE);
-        if let (Some(e), Some(b)) = (n.entry(), self.rows.iter().find(|r| r.kind == RowKind::OpenNote)) {
-            k.text(&e.name, (sheet.left + pad, b.x), 0.0, b.y + b.h / 2.0, WHITE)?;
-        }
-        k.clip(body, || {
-            let (left, top) = (sheet.left + pad, body.top - n.at.scroll[1]);
-            match (&n.body, &n.text) {
-                (Some(Body::Text { .. }), Some(l)) => k.put(l, left, top, TEXT),
-                (Some(Body::Todos { more: true, .. }), _) => {
-                    let end = self.rows.iter().rfind(|r| matches!(r.kind, RowKind::Todo(_))).map_or(top, |r| r.y + r.h);
-                    k.text(s::MORE_IN_EDITOR.get(), (left, sheet.right - pad), 0.0, end + k.px(20.0), HINT)?;
-                }
-                _ => {}
-            }
-            Ok(())
-        })?;
-        k.clip(lists, || {
-            let (left, end) = (lists.left + pad, lists.right - pad);
-            if n.loaded {
-                let button = self.rows.iter().find(|r| r.kind == RowKind::NewList).map_or(lists.right, |r| r.x + r.w / 2.0 - 1.5 * k.letter.cell);
-                k.caption(s::TODOS.get(), (lists.left, button - k.px(8.0)), n.at.captions[0])?;
-                k.caption(s::NOTES.get(), (lists.left, lists.right), n.at.captions[1])?;
-                if n.entries.iter().all(|e| e.todo)
-                    && let Some(l) = self.fonts.wrapped(&self.dw, s::NO_NOTES.get(), false, end - left)
-                {
-                    k.put(&l, left, n.at.captions[1] + layout::CAPTION * k.sc, HINT);
-                }
-            } else if n.slow {
-                k.text(s::READING_NOTES.get(), (left, end), 0.0, n.at.captions[0] + layout::CAPTION * k.sc / 2.0, HINT)?;
-            }
-            Ok(())
-        })
-    }
 }
 
 #[cfg(test)]
@@ -418,7 +303,6 @@ mod tests {
     use super::super::{Drag, PanelModel};
     use super::*;
     use crate::config::{Look, PinnedFolder, PinnedProgram, Render};
-    use crate::notes::{Entry, Todo};
     use windows::Win32::Graphics::Dwm::{DWMWA_CLOAKED, DwmGetWindowAttribute};
     use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
     use windows::Win32::Graphics::Imaging::*;
@@ -473,7 +357,7 @@ mod tests {
 
     #[test]
     fn every_pixel_has_a_colour_of_the_look_at_every_scale() {
-        const COLOURS: [u32; 10] = [0, 0x0000AA, 0x00AAAA, 0xAAAAAA, 0x5555FF, 0x55FFFF, 0xFFFF55, 0xFFFFFF, 0xFF5555, 0x8A8A8A];
+        const COLOURS: [u32; 9] = [0, 0x0000AA, 0x00AAAA, 0xAAAAAA, 0x5555FF, 0x55FFFF, 0xFFFF55, 0xFFFFFF, 0x8A8A8A];
         for (n, percent) in [100, 110, 125, 150, 175, 200, 225, 250, 300].into_iter().enumerate() {
             let mut p = panel(percent);
             // Some rows at each scale: all of them would take minutes.
@@ -497,23 +381,6 @@ mod tests {
             p.search.paste("łódź 微信 😀 ш");
             p.requery();
             check(&p, "typed");
-            p.search.clear();
-            p.requery();
-            let note = |n: &str, todo| Entry { path: n.into(), name: n.into(), todo, time: std::time::UNIX_EPOCH, cloud: false, new: false, about: None };
-            (p.notes.open, p.notes.loaded, p.notes.keys) = (true, true, true);
-            (p.notes.entries, p.notes.chosen) = (vec![note("List", true), note("Note", false)], Some("List".into()));
-            p.notes.body = Some(Body::Todos { items: (0..40).map(|n| Todo { line: n, text: format!("łódź 微信 😀 {n}"), done: n % 2 == 0 }).collect(), more: true });
-            for scroll in [0.0, 17.3] {
-                p.notes.at.scroll = [0.0, scroll];
-                p.lay_out();
-                for i in some(&p) {
-                    p.hot = Some(i);
-                    check(&p, &format!("page {:?}", p.rows[i].kind));
-                }
-            }
-            (p.notes.body, p.notes.err) = (Some(Body::Text { text: "łódź 微信 😀 ".repeat(20), more: true }), Some("It failed. ".repeat(9)));
-            p.lay_out();
-            check(&p, "text");
         }
     }
 

@@ -6,7 +6,6 @@ mod bbs;
 mod draw;
 mod input;
 mod lens;
-mod notes;
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
@@ -32,7 +31,6 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
 use self::draw::{Fonts, accent, display_name, load_avatar};
-use self::notes::Notes;
 pub(super) use self::draw::{CORNER, DIM, EDGE, LIT, SMALL, TEXT, WASH};
 use super::icons::{self, Key};
 use super::light;
@@ -48,7 +46,6 @@ use crate::search::{EntryKind, Index};
 use crate::taskbar::placement::{self, Rect};
 use crate::taskbar::{self, TaskbarInfo};
 use crate::messages::WM_APP_FOLDERS;
-use crate::notes::Body;
 use crate::win::{com_thread, is_network, known_folder, post_box, pwstr_to_string, wide};
 
 #[derive(Default)]
@@ -142,10 +139,6 @@ pub struct Panel {
     search: SearchBox,
     results: Vec<Hit>,
     explorer_row: String,
-    notes: Notes,
-    /// The pointer is on the button for the notes; `tip`: long enough to say what it does.
-    icon_hot: bool,
-    tip: bool,
     /// Where the pointer has the light, px; None after a key: then it stands at the icon.
     light_x: Option<f32>,
     /// While a list is open, and until the pointer moves again: it is on the panel, on which row, and where the light stands in it.
@@ -167,11 +160,6 @@ const CARET_TIMER: usize = 5;
 /// One shot after start and after each hide: gives the resident memory back to Windows.
 const TRIM_TIMER: usize = 6;
 const TRIM_AFTER_MS: u32 = 60_000;
-/// One shot after the pointer came to rest on the button for the notes.
-const TIP_TIMER: usize = 7;
-const TIP_AFTER_MS: u32 = 500;
-/// One shot after the page of notes was opened.
-const SLOW_TIMER: usize = 8;
 
 /// Its icon shows whether the bin is full, so it is extracted again on every show.
 const RECYCLE_BIN: &str = "shell:RecycleBinFolder";
@@ -355,9 +343,6 @@ impl Panel {
             search: SearchBox::default(),
             results: Vec::new(),
             explorer_row: String::new(),
-            notes: Notes::default(),
-            icon_hot: false,
-            tip: false,
             light_x: None,
             ahead: None,
             lens: Vec::new(),
@@ -450,7 +435,7 @@ impl Panel {
     }
 
     fn searching(&self) -> bool {
-        !self.notes.open && !self.search.text().trim().is_empty()
+        !self.search.text().trim().is_empty()
     }
 
     /// Per keystroke: one index query. The selection starts on the first result.
@@ -468,25 +453,15 @@ impl Panel {
     fn announce(&self) {
         let kind = self.hot.map_or(RowKind::Search, |i| self.rows[i].kind);
         let text = match kind {
-            RowKind::Search if self.notes.open => self.notes.shown(self.notes.field).1.into(),
-            RowKind::Note(n) => format!("{}, {}", self.label(kind), notes::about(&self.notes.entries[n])),
-            RowKind::Todo(n) => {
-                let done = matches!(&self.notes.body, Some(Body::Todos { items, .. }) if items[n].done);
-                format!("{}, {}", self.label(kind), if done { s::DONE.get() } else { s::NOT_DONE.get() })
-            }
             // Their labels are icon glyphs.
             RowKind::Lock => s::LOCK.get().into(),
             RowKind::Sleep => s::SLEEP.get().into(),
             RowKind::PinnedFolder(f) if !self.model.folder_info[f].1 => format!("{} {}", self.label(kind), s::NOT_FOUND.get()),
             k => self.label(k).to_string(),
         };
-        self.say(&text);
-    }
-
-    fn say(&self, text: &str) {
         // SAFETY: our own window; the string outlives the call.
         unsafe {
-            let _ = SetWindowTextW(self.hwnd, PCWSTR(wide(text).as_ptr()));
+            let _ = SetWindowTextW(self.hwnd, PCWSTR(wide(&text).as_ptr()));
             NotifyWinEvent(EVENT_OBJECT_FOCUS, self.hwnd, OBJID_CLIENT.0, CHILDID_SELF as i32);
         }
     }
@@ -507,8 +482,7 @@ impl Panel {
         let c = Counts { pinned_programs: self.model.pinned.len(), frequent: self.model.frequent.len(), pinned_folders: self.model.folders.len(), browser: self.model.browser.is_some(), editor: self.model.editor.is_some(), screenshot: self.model.launches.contains_key(SNIPPING_ID) };
         let (w, h, mut rows) = layout::layout(&c, self.scale(), self.menu_h);
         if self.searching() {
-            let (w, h, mut rows) = layout::search_layout(self.results.len(), self.scale(), w, h);
-            rows.retain(|r| r.kind != RowKind::Notes || crate::notes::on());
+            let (w, h, rows) = layout::search_layout(self.results.len(), self.scale(), w, h);
             (self.rows, self.size) = (rows, (w.ceil() as i32, h.ceil() as i32));
             return;
         }
@@ -517,14 +491,10 @@ impl Panel {
         rows.retain(|r| match r.kind {
             RowKind::PinnedProgram(_) | RowKind::Frequent(_) => r.y + r.h <= ap.0 + 0.5,
             RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_) => r.y + r.h <= ap.1 + 0.5,
-            RowKind::Notes => crate::notes::on(),
             _ => true,
         });
         self.rows = rows;
         self.size = (w.ceil() as i32, h.ceil() as i32);
-        if self.notes.open {
-            self.lay_out_page(w, h);
-        }
     }
 
     /// Picks up the monitor DPI, lays out and moves the window next to the Start button.
@@ -700,8 +670,6 @@ impl Panel {
         self.light_x = None;
         (self.lens, self.lens_bmps) = Default::default();
         self.caret = None;
-        (self.icon_hot, self.tip) = (false, false);
-        self.leave_page();
         self.search.clear();
         self.requery();
         self.relayout();

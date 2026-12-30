@@ -8,11 +8,10 @@ use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
 
 use super::draw::accent;
-use super::{CARET_TIMER, CASCADE_TIMER, Drag, Panel, SLOW_TIMER, TIP_AFTER_MS, TIP_TIMER, TRIM_TIMER};
+use super::{CARET_TIMER, CASCADE_TIMER, Drag, Panel, TRIM_TIMER};
 use crate::catalog::App;
 use crate::config::PinnedProgram;
 use crate::messages::WM_APP_PLACE;
-use crate::notes;
 use crate::ui::layout::{self, Nav, RowKind};
 use crate::ui::light;
 use crate::ui::menus::{launch_of, launch_target, menu_delay};
@@ -66,13 +65,7 @@ impl Panel {
                     self.paint();
                     return Some(LRESULT(0));
                 }
-                self.notes.keys = false;
-                let mut hit = self.over(x, y);
-                let icon = hit.is_some_and(|i| self.rows[i].kind == RowKind::Notes);
-                if icon {
-                    hit = None;
-                }
-                self.point_at_icon(icon);
+                let hit = layout::hit(&self.rows, x, y);
                 if hit != self.hot {
                     // Asked for on every row: only the first one after a cascade may skip the delay.
                     let delay = hit.map(|i| (i, menu_delay())).filter(|&(i, _)| self.cascades(i));
@@ -88,7 +81,7 @@ impl Panel {
                 // The row first, then the picture: otherwise the light jumps back to the old row for one frame.
                 let (ahead, was) = (self.ahead.take().is_some(), self.hot);
                 self.set_hot(hit);
-                if self.hot == was && (ahead || moved && light::on() && (icon || hit.is_some() && hit == was)) {
+                if self.hot == was && (ahead || moved && light::on() && hit.is_some() && hit == was) {
                     self.paint();
                 }
             }
@@ -117,31 +110,8 @@ impl Panel {
                     self.cascade(i);
                 }
             }
-            WM_TIMER if wp.0 == TIP_TIMER => {
-                // SAFETY: a timer on our own window.
-                let _ = unsafe { KillTimer(Some(self.hwnd), TIP_TIMER) };
-                self.tip = self.visible && self.icon_hot;
-                if self.tip {
-                    self.paint();
-                }
-            }
-            WM_TIMER if wp.0 == SLOW_TIMER => {
-                // SAFETY: a timer on our own window.
-                let _ = unsafe { KillTimer(Some(self.hwnd), SLOW_TIMER) };
-                self.notes_slow();
-            }
-            WM_MOUSEWHEEL if self.visible && self.notes.open => {
-                let mut pt = POINT { x: (lp.0 & 0xFFFF) as i16 as i32, y: ((lp.0 >> 16) & 0xFFFF) as i16 as i32 };
-                // SAFETY: valid point, our own window.
-                let _ = unsafe { ScreenToClient(self.hwnd, &mut pt) };
-                self.wheel(pt.x as f32, (wp.0 >> 16) as i16 as f32 / WHEEL_DELTA as f32);
-                // Another row lies under the pointer now.
-                let hit = self.over(pt.x as f32, pt.y as f32).filter(|&i| self.rows[i].kind != RowKind::Notes);
-                self.set_hot(hit);
-            }
             WM_MOUSELEAVE => {
                 self.tracking_leave = false;
-                self.point_at_icon(false);
                 // SAFETY: a timer on our own window.
                 let _ = unsafe { KillTimer(Some(self.hwnd), CASCADE_TIMER) };
                 // A list that covered a resting pointer and closed: the pointer never left, and no move will follow.
@@ -162,7 +132,7 @@ impl Panel {
                     let mut c = pt;
                     // SAFETY: valid point, our own window.
                     let _ = unsafe { ScreenToClient(self.hwnd, &mut c) };
-                    (self.over(c.x as f32, c.y as f32), pt)
+                    (layout::hit(&self.rows, c.x as f32, c.y as f32), pt)
                 };
                 if let Some(i) = row {
                     self.context_menu(i, pt);
@@ -171,7 +141,7 @@ impl Panel {
             WM_LBUTTONDOWN => {
                 let (x, y) = xy();
                 self.end_drag(false);
-                self.pressed = self.over(x, y);
+                self.pressed = layout::hit(&self.rows, x, y);
                 if let Some(r) = self.pressed.map(|i| self.rows[i])
                     && (matches!(r.kind, RowKind::Frequent(_)) || matches!(r.kind, RowKind::PinnedProgram(_)) && self.pins_shown() > 1)
                 {
@@ -188,7 +158,7 @@ impl Panel {
                     return Some(LRESULT(0));
                 }
                 let pressed = self.pressed.take();
-                if let Some(i) = self.over(x, y).filter(|&i| pressed == Some(i)) {
+                if let Some(i) = layout::hit(&self.rows, x, y).filter(|&i| pressed == Some(i)) {
                     self.activate(i);
                 }
             }
@@ -203,11 +173,8 @@ impl Panel {
             }
             // The tray menu leaves the keyboard with the hidden window.
             WM_KEYDOWN if self.visible => {
-                if wp.0 as u16 == VK_TAB.0 && !self.notes.open && !notes::on() {
-                    return Some(LRESULT(0));
-                }
-                // Tab, the arrows and the keys beside them move the highlight.
-                if (VK_PRIOR.0..=VK_DOWN.0).contains(&(wp.0 as u16)) || wp.0 as u16 == VK_TAB.0 {
+                // The arrows and the keys beside them move the highlight.
+                if (VK_PRIOR.0..=VK_DOWN.0).contains(&(wp.0 as u16)) {
                     self.light_x = None;
                     self.ahead = None;
                 }
@@ -215,9 +182,6 @@ impl Panel {
                 if VIRTUAL_KEY(wp.0 as u16) == VK_INSERT && unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0 {
                     self.on_char(CTRL_V);
                     return Some(LRESULT(0));
-                }
-                if self.notes.open {
-                    return self.page_key(VIRTUAL_KEY(wp.0 as u16), lp.0 & (1 << 30) != 0).then_some(LRESULT(0));
                 }
                 let nav = match VIRTUAL_KEY(wp.0 as u16) {
                     VK_ESCAPE => {
@@ -239,10 +203,6 @@ impl Panel {
                         if let Some(i) = self.hot {
                             self.activate(i);
                         }
-                        return Some(LRESULT(0));
-                    }
-                    VK_TAB => {
-                        self.turn_page();
                         return Some(LRESULT(0));
                     }
                     VK_RIGHT if self.hot.is_some_and(|i| self.cascades(i)) => {
@@ -379,25 +339,7 @@ impl Panel {
         true
     }
 
-    fn point_at_icon(&mut self, on: bool) {
-        if std::mem::replace(&mut self.icon_hot, on) != on {
-            self.tip = false;
-            // SAFETY: timers on our own window.
-            unsafe {
-                let _ = KillTimer(Some(self.hwnd), TIP_TIMER);
-                if on {
-                    SetTimer(Some(self.hwnd), TIP_TIMER, TIP_AFTER_MS, None);
-                }
-            }
-            self.paint();
-        }
-    }
-
     fn on_char(&mut self, u: u16) {
-        if self.notes.open {
-            let pasted = if u == CTRL_V { Some(clipboard_text(self.hwnd).unwrap_or_default()) } else { None };
-            return self.page_char(u, pasted);
-        }
         let changed = if u == CTRL_V { clipboard_text(self.hwnd).is_some_and(|t| self.search.paste(&t)) } else { self.search.on_utf16(u) };
         if changed {
             self.text_changed();
@@ -471,36 +413,35 @@ mod tests {
         assert_eq!(p.hot, Some(1));
     }
 
+    /// Whatever else is done, the light under the pointer included.
     #[test]
-    fn notes_are_there_only_when_switched_on() {
-        // SAFETY: as above.
-        let h = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap();
-        let mut p = Panel::new(h, Render::Software).unwrap();
-        p.pretend_visible();
-        let mut tab = |on| {
-            notes::set_on(on);
-            let mut there = Vec::new();
-            for typed in [true, false] {
-                if typed {
-                    p.search.on_utf16(u16::from(b'a'));
-                } else {
-                    p.search.clear();
+    fn tab_changes_nothing() {
+        let run = |tabs: bool| {
+            // SAFETY: as above.
+            let h = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap();
+            let mut p = Panel::new(h, Render::Software).unwrap();
+            p.pretend_visible();
+            let (mut seed, mut states) = (1u32, Vec::new());
+            for _ in 0..300 {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12345);
+                let n = (seed >> 16) as usize;
+                match n % 6 {
+                    0 => drop(p.wndproc(WM_KEYDOWN, WPARAM(VK_DOWN.0 as usize), LPARAM(0))),
+                    1 => drop(p.wndproc(WM_KEYDOWN, WPARAM(VK_UP.0 as usize), LPARAM(0))),
+                    2 => drop(p.wndproc(WM_CHAR, WPARAM(if n.is_multiple_of(4) { 0x08 } else { 'a' as usize }), LPARAM(0))),
+                    3 => drop(p.wndproc(WM_MOUSEMOVE, WPARAM(0), LPARAM((((n % 700) << 16) | (n % 500)) as isize))),
+                    // Pressed, or held down.
+                    _ if tabs => {
+                        p.wndproc(WM_KEYDOWN, WPARAM(VK_TAB.0 as usize), LPARAM((n as isize & 1) << 30));
+                        p.wndproc(WM_CHAR, WPARAM(0x09), LPARAM(0));
+                    }
+                    _ => {}
                 }
-                p.requery();
-                p.relayout();
-                there.push(p.rows.iter().any(|r| r.kind == RowKind::Notes));
+                states.push((p.hot, p.light_x, p.ahead, p.caret, p.search.text().to_string(), p.visible));
             }
-            let rows: Vec<_> = p.rows.iter().filter(|r| r.kind != RowKind::Notes).map(|r| (r.x, r.y, r.w, r.h)).collect();
-            p.light_x = Some(5.0);
-            p.wndproc(WM_KEYDOWN, WPARAM(VK_TAB.0 as usize), LPARAM(0));
-            (there, p.notes.open, p.light_x.is_some(), rows)
+            states
         };
-        let off = tab(false);
-        assert_eq!((&off.0[..], off.1, off.2), (&[false, false][..], false, true));
-        let on = tab(true);
-        notes::set_on(false);
-        assert_eq!((&on.0[..], on.1), (&[true, true][..], true));
-        assert_eq!(on.3, off.3);
+        assert!(run(true) == run(false));
     }
 
     #[test]

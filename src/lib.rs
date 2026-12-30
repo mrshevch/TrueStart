@@ -5,7 +5,6 @@ mod config;
 mod input;
 mod ipc;
 mod messages;
-mod notes;
 mod search;
 mod system;
 mod taskbar;
