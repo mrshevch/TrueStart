@@ -19,7 +19,6 @@ use windows::Win32::System::Registry::{HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGet
 use windows::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 use windows::core::*;
 
-use super::notes::{self, Field, Notes};
 use super::{Panel, RECYCLE_BIN, SETTINGS_APP, report};
 use crate::config::Render;
 use crate::search::EntryKind;
@@ -28,9 +27,7 @@ use crate::ui::icons::{self, Key};
 use crate::ui::layout::{self, Place, Row, RowKind};
 use crate::ui::light;
 use crate::ui::menus;
-use crate::ui::searchbox::SearchBox;
 use crate::ui::strings as s;
-use crate::notes::Body;
 use crate::win::wide;
 
 fn rgba(r: f32, g: f32, b: f32, a: f32) -> D2D1_COLOR_F {
@@ -82,10 +79,6 @@ pub(super) struct Fonts {
     icon: IDWriteTextFormat,
     /// 10 px arrows of the same font, trailing.
     arrow: IDWriteTextFormat,
-    /// 10 px centred: the tick in its circle.
-    tick: IDWriteTextFormat,
-    /// 16 px: the title of a note.
-    title: IDWriteTextFormat,
 }
 
 impl Fonts {
@@ -113,28 +106,7 @@ impl Fonts {
             hint: make(SMALL, 12.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
             icon: make(w!("Segoe Fluent Icons"), 16.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
             arrow: make(w!("Segoe Fluent Icons"), 10.0, DWRITE_TEXT_ALIGNMENT_TRAILING)?,
-            tick: make(w!("Segoe Fluent Icons"), 10.0, DWRITE_TEXT_ALIGNMENT_CENTER)?,
-            title: make(TEXT, 16.0, DWRITE_TEXT_ALIGNMENT_LEADING)?,
         })
-    }
-
-    /// Text of any length, broken into lines of `width`.
-    pub(super) fn wrapped(&self, dw: &IDWriteFactory, t: &str, small: bool, width: f32) -> Option<IDWriteTextLayout> {
-        let u: Vec<u16> = t.encode_utf16().collect();
-        // SAFETY: plain DirectWrite calls.
-        unsafe {
-            // Room for every line: the ellipsis of the format would cut what goes below the box.
-            let l = if self.bbs { bbs::layout(dw, &self.text, t, width, 1.0e6) } else { dw.CreateTextLayout(&u, if small { &self.small } else { &self.text }, width, 1.0e6) }.ok()?;
-            let (mut how, mut high, mut base) = Default::default();
-            l.GetLineSpacing(&mut how, &mut high, &mut base).ok()?;
-            if how == DWRITE_LINE_SPACING_METHOD_UNIFORM {
-                // The pixel font: its lines touch each other. Two thirds of a line between them is a whole number for each of its sizes.
-                l.SetLineSpacing(how, high * 5.0 / 3.0, base + high / 3.0).ok()?;
-            }
-            l.SetWordWrapping(DWRITE_WORD_WRAPPING_EMERGENCY_BREAK).ok()?;
-            l.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_NEAR).ok()?;
-            Some(l)
-        }
     }
 }
 
@@ -202,32 +174,19 @@ pub(super) struct Shown {
     pub held: bool,
     /// Its list is open; does the list stand on its left?
     pub open: Option<bool>,
-    /// On the page of notes: the field that is typed into.
-    pub typing: bool,
-    /// On the page of notes: what the sheet shows.
-    pub chosen: bool,
-    /// Only this part of it is seen.
-    pub area: Option<layout::Rect>,
 }
 
 impl Panel {
-    /// The rows with their state, in the order in which they are drawn, without those that are scrolled out of sight.
+    /// The rows with their state, in the order in which they are drawn.
     pub(super) fn shown(&self) -> impl Iterator<Item = (Row, Shown)> {
-        let page = self.notes.open.then_some(&self.notes);
         // The program being dragged comes last, over the others, at the pointer's height.
         let held = self.drag.and_then(|d| Some((self.hot?, d.top?)));
         let order = self.rows.iter().copied().enumerate().filter(move |&(i, _)| held.is_none_or(|(h, _)| h != i));
-        order.chain(held.map(|(i, y)| (i, Row { y, ..self.rows[i] }))).filter_map(move |(i, r)| {
-            let hot = self.ahead.map_or(self.hot, |a| a.0) == Some(i) || r.kind == RowKind::Notes && self.icon_hot;
-            let area = page.and_then(|n| layout::band(r.kind).map(|b| n.at.bands[b]));
-            if area.is_some_and(|a| r.y >= a.y + a.h || r.y + r.h <= a.y) {
-                return None;
-            }
-            let typing = page.is_some_and(|n| r.kind == match n.field { Field::Note => RowKind::Search, Field::Todo => RowKind::AddTodo, Field::Name => RowKind::ListName });
-            let chosen = matches!((page, r.kind), (Some(n), RowKind::Note(i)) if Some(&n.entries[i].path) == n.chosen.as_ref());
+        order.chain(held.map(|(i, y)| (i, Row { y, ..self.rows[i] }))).map(move |(i, r)| {
+            let hot = self.ahead.map_or(self.hot, |a| a.0) == Some(i);
             // With the pointer on another row nothing stays here, although the list is still there.
             let open = self.open.filter(|&(o, _)| o == i && (self.ahead.is_none() || hot)).map(|(_, on_left)| on_left);
-            Some((r, Shown { hot, held: hot && held.is_some(), open, typing, chosen, area }))
+            (r, Shown { hot, held: hot && held.is_some(), open })
         })
     }
 
@@ -254,28 +213,14 @@ impl Panel {
     /// How far the content stands inside a row, and the text behind that, px.
     pub(super) fn indent(&self, k: RowKind) -> (f32, f32) {
         // Right rows already sit layout::I inside their block.
-        let pad = if matches!(k, RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_) | RowKind::Todo(_) | RowKind::AddTodo) { PAD - layout::I } else { PAD };
+        let pad = if matches!(k, RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_)) { PAD - layout::I } else { PAD };
         // Rows with an icon column: the icon at the left edge, the text after it.
         let shift = match k {
             RowKind::PinnedProgram(_) | RowKind::Frequent(_) => 36.0,
-            RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_) | RowKind::Result(_) | RowKind::Explorer | RowKind::Todo(_) | RowKind::AddTodo => 32.0,
-            RowKind::Note(_) | RowKind::NotesFolder | RowKind::ListName => 28.0,
-            RowKind::Search if self.notes.open => 28.0,
+            RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_) | RowKind::Result(_) | RowKind::Explorer => 32.0,
             _ => 0.0,
         };
         (pad * self.scale(), shift * self.scale())
-    }
-
-    /// The scroll bars of the page of notes, where there is something to scroll.
-    pub(super) fn bars(&self, n: &Notes) -> impl Iterator<Item = D2D_RECT_F> {
-        let sc = self.scale();
-        (0..2).filter(|&b| n.at.max[b] > 0.0).map(move |b| {
-            let a = n.at.bands[b];
-            let long = (a.h * a.h / (a.h + n.at.max[b])).max(24.0 * sc);
-            // Beside the lists it stands in the gap before the sheet, on the sheet at its edge.
-            let x = if b == 0 { a.x + a.w + sc } else { a.x + a.w - 4.0 * sc };
-            rect(x, a.y + (a.h - long) * n.at.scroll[b] / n.at.max[b], 3.0 * sc, long)
-        })
     }
 
     pub(super) fn drop_target(&mut self) {
@@ -466,17 +411,6 @@ impl Panel {
             RowKind::Lock => "\u{E72E}",
             RowKind::Sleep => "\u{E708}",
             RowKind::Power => s::POWER.get(),
-            RowKind::Notes if self.notes.open => s::NOTES_BACK.get(),
-            RowKind::Notes => s::NOTES_TIP.get(),
-            RowKind::NewList | RowKind::ListName => s::NEW_LIST.get(),
-            RowKind::Note(i) => &self.notes.entries[i].name,
-            RowKind::NotesFolder => s::OPEN_NOTES.get(),
-            RowKind::OpenNote => s::OPEN_IN_EDITOR.get(),
-            RowKind::Todo(i) => match &self.notes.body {
-                Some(Body::Todos { items, .. }) => &items[i].text,
-                _ => "",
-            },
-            RowKind::AddTodo => s::ANOTHER_TODO.get(),
         }
     }
 
@@ -586,47 +520,7 @@ impl Panel {
                 None => t.FillEllipse(&disc, &accent),
             }
             let name_x = cx + rad + PAD * sc;
-            text(&self.name, &self.fonts.text, rect(name_x, cy - rad, self.rows.iter().find(|r| r.kind == RowKind::Notes).map_or(self.size.0 as f32, |r| r.x) - name_x - PAD * sc, 2.0 * rad), &white);
-            let page = self.notes.open.then_some(&self.notes);
-            if let Some(n) = page {
-                self.draw_page(t, n, &white, &dim, &|r| control(r, &face, &edge, false))?;
-            }
-            // A line of typed text. A long one shows its end, where one types; breaks stand as "…".
-            let typed = |q: &SearchBox, hint: &str, faint: &ID2D1SolidColorBrush, on: bool, tr: D2D_RECT_F| -> Result<()> {
-                let caret = |x: f32| t.FillRectangle(&rect(x, tr.top + 8.0 * sc, 1.0 * sc, tr.bottom - tr.top - 16.0 * sc), &white);
-                let on = on && self.caret == Some(true);
-                if q.text().is_empty() {
-                    text(hint, &self.fonts.text, tr, faint);
-                    if on {
-                        caret(tr.left);
-                    }
-                    return Ok(());
-                }
-                // More characters than any field shows.
-                let skip = if page.is_some() { q.text().chars().count().saturating_sub(300) } else { 0 };
-                let u: Vec<u16> = q.text().chars().skip(skip).map(|c| if c == '\n' { '…' } else { c }).collect::<String>().encode_utf16().collect();
-                let l = self.dw.CreateTextLayout(&u, &self.fonts.text, 1.0e4, tr.bottom - tr.top)?;
-                let mut m = DWRITE_TEXT_METRICS::default();
-                l.GetMetrics(&mut m)?;
-                let width = m.widthIncludingTrailingWhitespace;
-                let end = (tr.left + width).min(tr.right);
-                if q.selected() {
-                    t.FillRectangle(&rect(tr.left, tr.top + 6.0 * sc, end - tr.left, tr.bottom - tr.top - 12.0 * sc), &accent);
-                } else if on {
-                    caret(end);
-                }
-                // shortcut: the caret is always at the end; no horizontal scroll, long text is clipped.
-                if page.is_none() {
-                    text(q.text(), &self.fonts.text, tr, &white);
-                } else {
-                    t.PushAxisAlignedClip(&tr, D2D1_ANTIALIAS_MODE_ALIASED);
-                    t.DrawTextLayout(Vector2 { x: end - width, y: tr.top }, &l, &white, D2D1_DRAW_TEXT_OPTIONS_NONE);
-                    t.PopAxisAlignedClip();
-                }
-                Ok(())
-            };
-            let edge_typing = brush(0.6)?;
-
+            text(&self.name, &self.fonts.text, rect(name_x, cy - rad, self.size.0 as f32 - name_x - PAD * sc, 2.0 * rad), &white);
             // Captions fill the bands the layout left above the two program sections; a dragged row covers them.
             for (kind, caption) in [(RowKind::PinnedProgram(0), s::PINNED.get()), (RowKind::Frequent(0), s::RECENT.get())] {
                 if let Some(r) = self.rows.iter().find(|r| r.kind == kind) {
@@ -642,14 +536,11 @@ impl Panel {
                 text(s::PIN_ZONE.get(), &self.fonts.hint, rect(r.x + PAD * sc, r.y, r.w - 2.0 * PAD * sc, r.h), &dim);
             }
 
-            for (r, Shown { hot, held, open, typing, chosen, area }) in self.shown() {
-                if let Some(a) = area {
-                    t.PushAxisAlignedClip(&rect(a.x, a.y, a.w, a.h), D2D1_ANTIALIAS_MODE_ALIASED);
-                }
+            for (r, Shown { hot, held, open }) in self.shown() {
                 let whole = rect(r.x, r.y, r.w, r.h);
                 let (p, shift) = self.indent(r.kind);
                 // Dimmed text would be too faint on a highlight.
-                let quiet = if hot || chosen || open.is_some() { &white } else { &dim };
+                let quiet = if hot || open.is_some() { &white } else { &dim };
                 // The earlier look does not light up the field.
                 let light_x = self.ahead.map(|a| a.1).or(self.light_x);
                 let pointed = light::on() && hot && light_x.is_some();
@@ -696,15 +587,7 @@ impl Panel {
                         }
                         t.PopAxisAlignedClip();
                     }
-                    // The brighter rim is where the keyboard is: in a field or on a row.
-                    _ if typing => shaded(if self.notes.keys { &edge } else { &edge_typing }, pointed)?,
-                    (RowKind::Search, _) => shaded(if page.is_some() { &edge } else { &edge_focus }, pointed)?,
-                    (RowKind::Notes, _) => shaded(&edge, hot || page.is_some())?,
-                    _ if page.is_some() && hot && self.notes.keys => {
-                        light(whole)?;
-                        rim(whole, &edge_typing);
-                    }
-                    (RowKind::Note(_), _) if chosen => light(whole)?,
+                    (RowKind::Search, _) => shaded(&edge_focus, pointed)?,
                     (RowKind::AllPrograms | RowKind::Lock | RowKind::Sleep | RowKind::Power, _) => shaded(&edge, hot)?,
                     _ if held => {
                         for n in 1..=6 {
@@ -723,44 +606,27 @@ impl Panel {
                     t.DrawBitmap(b, Some(&rect((r.x + p).round(), top, px, px)), 1.0, D2D1_BITMAP_INTERPOLATION_MODE_LINEAR, None);
                 }
                 match r.kind {
-                    RowKind::Search if page.is_none() => typed(&self.search, s::SEARCH_PLACEHOLDER.get(), faint, true, label)?,
-                    RowKind::Search | RowKind::AddTodo | RowKind::ListName => {
-                        let (field, glyph) = match r.kind {
-                            RowKind::Search => (Field::Note, "\u{E70F}"),
-                            RowKind::AddTodo => (Field::Todo, "\u{E710}"),
-                            _ => (Field::Name, "\u{E9D5}"),
-                        };
-                        let (q, hint) = self.notes.shown(field);
-                        text(glyph, &self.fonts.icon, rect(r.x + p, r.y, 16.0 * sc, r.h), &white);
-                        typed(q, hint, faint, typing, label)?;
-                    }
-                    RowKind::Notes => text("\u{E70B}", &self.fonts.icon, whole, &white),
-                    RowKind::NewList => text("\u{E710}", &self.fonts.icon, whole, &white),
-                    RowKind::OpenNote => text("\u{E8A7}", &self.fonts.icon, whole, &white),
-                    RowKind::NotesFolder => {
-                        text("\u{E838}", &self.fonts.icon, rect(r.x + p, r.y, 16.0 * sc, r.h), &white);
-                        text(self.label(r.kind), &self.fonts.text, label, &white);
-                    }
-                    RowKind::Note(n) => {
-                        let e = &self.notes.entries[n];
-                        text(if e.todo { "\u{E9D5}" } else { "\u{E8A5}" }, &self.fonts.icon, rect(r.x + p, r.y, 16.0 * sc, r.h), &white);
-                        let (mid, w) = (r.y + r.h / 2.0, label.right - label.left);
-                        text(&e.name, &self.fonts.text, rect(label.left, mid - 18.0 * sc, w, 19.0 * sc), &white);
-                        text(&notes::about(e), &self.fonts.small, rect(label.left, mid + sc, w, 16.0 * sc), quiet);
-                    }
-                    RowKind::Todo(n) => {
-                        let done = matches!(&self.notes.body, Some(Body::Todos { items, .. }) if items[n].done);
-                        let ring = D2D1_ELLIPSE { point: Vector2 { x: r.x + p + 8.0 * sc, y: r.y + r.h / 2.0 }, radiusX: 7.5 * sc, radiusY: 7.5 * sc };
-                        if done {
-                            t.FillEllipse(&ring, &white);
-                            text("\u{E73E}", &self.fonts.tick, rect(r.x + p, r.y, 16.0 * sc, r.h), &lifted);
+                    RowKind::Search => {
+                        let caret = |x: f32| t.FillRectangle(&rect(x, r.y + 8.0 * sc, 1.0 * sc, r.h - 16.0 * sc), &white);
+                        let (q, on) = (self.search.text(), self.caret == Some(true));
+                        if q.is_empty() {
+                            text(s::SEARCH_PLACEHOLDER.get(), &self.fonts.text, label, faint);
+                            if on {
+                                caret(label.left);
+                            }
                         } else {
-                            t.DrawEllipse(&ring, &white, 1.2 * sc, None);
+                            // shortcut: the caret is always at the end; no horizontal scroll, long text is clipped.
+                            let u: Vec<u16> = q.encode_utf16().collect();
+                            let mut m = DWRITE_TEXT_METRICS::default();
+                            self.dw.CreateTextLayout(&u, &self.fonts.text, 1.0e4, r.h)?.GetMetrics(&mut m)?;
+                            let end = (label.left + m.widthIncludingTrailingWhitespace).min(label.right);
+                            if self.search.selected() {
+                                t.FillRectangle(&rect(label.left, r.y + 6.0 * sc, end - label.left, r.h - 12.0 * sc), &accent);
+                            } else if on {
+                                caret(end);
+                            }
+                            text(q, &self.fonts.text, label, &white);
                         }
-                        let u: Vec<u16> = self.label(r.kind).encode_utf16().collect();
-                        let l = self.dw.CreateTextLayout(&u, &self.fonts.text, label.right - label.left, r.h)?;
-                        l.SetStrikethrough(done, DWRITE_TEXT_RANGE { startPosition: 0, length: u.len() as u32 })?;
-                        t.DrawTextLayout(Vector2 { x: label.left, y: label.top }, &l, if done { quiet } else { &white }, D2D1_DRAW_TEXT_OPTIONS_CLIP);
                     }
                     RowKind::Result(i) => {
                         text(self.label(r.kind), &self.fonts.text, label, &white);
@@ -793,36 +659,6 @@ impl Panel {
                         }
                     }
                 }
-                if area.is_some() {
-                    t.PopAxisAlignedClip();
-                }
-            }
-            if let Some(n) = page {
-                for bar in self.bars(n) {
-                    t.FillRoundedRectangle(&D2D1_ROUNDED_RECT { rect: bar, radiusX: 1.5 * sc, radiusY: 1.5 * sc }, &brush(0.55)?);
-                }
-                if let Some(l) = &n.err_text {
-                    let e = n.at.error;
-                    let r = rect(e.x, e.y, e.w, e.h);
-                    fill(inner(r), &t.CreateSolidColorBrush(&rgba(0.353, 0.165, 0.2, 1.0), None)?);
-                    rim(r, &edge_focus);
-                    let mut m = DWRITE_TEXT_METRICS::default();
-                    l.GetMetrics(&mut m)?;
-                    t.DrawTextLayout(Vector2 { x: e.x + PAD * sc, y: (e.y + (e.h - m.height) / 2.0).round() }, l, &white, D2D1_DRAW_TEXT_OPTIONS_NONE);
-                }
-            }
-            if self.tip
-                && let Some(r) = self.rows.iter().find(|r| r.kind == RowKind::Notes)
-                && let Some(l) = self.fonts.wrapped(&self.dw, self.label(RowKind::Notes), true, 1.0e4)
-            {
-                let mut m = DWRITE_TEXT_METRICS::default();
-                l.GetMetrics(&mut m)?;
-                let (w, h) = ((m.width + 20.0 * sc).ceil(), (28.0 * sc).round());
-                let b = rect(r.x + r.w - 4.0 * sc - w, r.y + r.h + 6.0 * sc, w, h);
-                let tip = |r, k: f32| D2D1_ROUNDED_RECT { rect: r, radiusX: k * sc, radiusY: k * sc };
-                t.FillRoundedRectangle(&tip(b, 4.0), &t.CreateSolidColorBrush(&rgba(0.169, 0.169, 0.169, 1.0), None)?);
-                t.DrawRoundedRectangle(&tip(inner(b), 4.0), &t.CreateSolidColorBrush(&rgba(0.271, 0.271, 0.271, 1.0), None)?, 1.0, None);
-                t.DrawTextLayout(Vector2 { x: b.left + 10.0 * sc, y: b.top + (h - m.height) / 2.0 }, &l, &white, D2D1_DRAW_TEXT_OPTIONS_NONE);
             }
             // A separator in every gap between groups of the right column.
             for (r, y) in self.gaps() {
@@ -833,54 +669,4 @@ impl Panel {
         Ok(())
     }
 
-    /// Under the rows of the page: the sheet with its title and text, the captions and hints.
-    unsafe fn draw_page(&self, t: &ID2D1HwndRenderTarget, n: &Notes, white: &ID2D1SolidColorBrush, dim: &ID2D1SolidColorBrush, block: &dyn Fn(D2D_RECT_F) -> Result<()>) -> Result<()> {
-        let sc = self.scale();
-        let (at, pad) = (&n.at, PAD * sc);
-        // SAFETY: as in `draw_content`.
-        unsafe {
-            let text = |s: &str, fmt: &IDWriteTextFormat, r: D2D_RECT_F, b: &ID2D1SolidColorBrush| {
-                let u: Vec<u16> = s.encode_utf16().collect();
-                t.DrawText(&u, fmt, &r, b, D2D1_DRAW_TEXT_OPTIONS_CLIP, DWRITE_MEASURING_MODE_NATURAL);
-            };
-            let clip = |r: layout::Rect| t.PushAxisAlignedClip(&rect(r.x, r.y, r.w, r.h), D2D1_ANTIALIAS_MODE_ALIASED);
-            let sheet = at.sheet;
-            block(rect(sheet.x, sheet.y, sheet.w, sheet.h))?;
-            if let (Some(e), Some(b)) = (n.entry(), self.rows.iter().find(|r| r.kind == RowKind::OpenNote)) {
-                text(&e.name, &self.fonts.title, rect(sheet.x + pad, b.y, b.x - sheet.x - 1.5 * pad, b.h), white);
-            }
-            clip(at.bands[1]);
-            let top = at.bands[1].y - at.scroll[1];
-            match &n.body {
-                Some(Body::Text { .. }) => {
-                    if let Some(l) = &n.text {
-                        t.DrawTextLayout(Vector2 { x: sheet.x + pad, y: top }, l, white, D2D1_DRAW_TEXT_OPTIONS_NONE);
-                    }
-                }
-                Some(Body::Todos { more: true, .. }) => {
-                    let end = self.rows.iter().rfind(|r| matches!(r.kind, RowKind::Todo(_))).map_or(top, |r| r.y + r.h);
-                    text(s::MORE_IN_EDITOR.get(), &self.fonts.text, rect(sheet.x + pad, end, sheet.w - 2.0 * pad, 40.0 * sc), dim);
-                }
-                _ => {}
-            }
-            t.PopAxisAlignedClip();
-            clip(at.bands[0]);
-            let left = at.bands[0];
-            let line = |s: &str, y: f32| text(s, &self.fonts.small, rect(left.x + pad, y, left.w - 2.0 * pad, layout::CAPTION * sc), dim);
-            if n.loaded {
-                line(s::TODOS.get(), at.captions[0]);
-                line(s::NOTES.get(), at.captions[1]);
-            } else if n.slow {
-                line(s::READING_NOTES.get(), at.captions[0]);
-            }
-            if n.loaded
-                && n.entries.iter().all(|e| e.todo)
-                && let Some(l) = self.fonts.wrapped(&self.dw, s::NO_NOTES.get(), false, left.w - 2.0 * pad)
-            {
-                t.DrawTextLayout(Vector2 { x: left.x + pad, y: at.captions[1] + layout::CAPTION * sc }, &l, dim, D2D1_DRAW_TEXT_OPTIONS_NONE);
-            }
-            t.PopAxisAlignedClip();
-        }
-        Ok(())
-    }
 }

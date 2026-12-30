@@ -41,12 +41,6 @@ pub const WM_APP_MENUS: u32 = WM_APP + 15;
 /// wParam = `Look` discriminant chosen in the tray menu; the app saves it and applies it.
 pub const WM_APP_LIGHT: u32 = WM_APP + 17;
 
-/// lParam = `Box<notes::Reply>` from the notes worker; the UI thread reclaims it.
-pub const WM_APP_NOTES: u32 = WM_APP + 16;
-
-/// "Notes" chosen among the experiments of the tray menu; wParam: 1 = on. The app takes it over and saves it.
-pub const WM_APP_NOTES_ON: u32 = WM_APP + 18;
-
 /// The saved `away::Mode` changed: the app takes it over.
 pub const WM_APP_MODE: u32 = WM_APP + 13;
 

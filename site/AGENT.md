@@ -15,7 +15,6 @@ The public page in the style of Windows 11: `index.html` in English, `ru/index.h
 | `wallpaper.svg` | The still ocean behind the glass, 1920 x 1000 |
 | `fish.svg` | What is in front of it: bubbles, the big fish and the school on one sheet. `style.css` cuts out three layers for the still ocean, `ocean.js` takes its fish and bubbles from it |
 
-- What is behind "Experimental" in the program is not mentioned here, and the tray menu of the copy leaves that line out on purpose.
 - Change both languages together, and keep the facts the same as in the READMEs.
 - The texts tell one story: after Windows 7 Start was built like a phone's screen, TrueStart is a menu made for a PC. Short, about what
   people get; figures only that they feel. What speaks against us (no signature, memory that is not freed by itself) stays on the page.

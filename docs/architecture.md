@@ -26,8 +26,8 @@ The menu has three threads:
   Windows silently removes a slow hook. If the pointer has moved without the mouse hook when the menu opens, the hook is
   installed again and `%APPDATA%\TrueStart\mouse-hook.log` gets a line; at 64 KB the file starts afresh.
 - **UI thread:** the panel, popup menus, UI Automation. Nothing slow runs here.
-- **Workers:** reading the program list, icons, folder names, the notes, saving the config, calls into Explorer that start something. They
-  post their results as a boxed value. The end of the menu waits for the last save, of the config and of the notes, 2 s at most each.
+- **Workers:** reading the program list, icons, folder names, saving the config, calls into Explorer that start something. They
+  post their results as a boxed value. The end of the menu waits for the last save of the config, 2 s at most.
 
 One menu runs per session, held by a mutex. A second start with `--show`, `--pin` or `--unpin` passes the command on with
 `WM_COPYDATA` and exits.
@@ -41,7 +41,6 @@ One menu runs per session, held by a mutex. A second start with `--show`, `--pin
 | `win.rs` | Small Win32 helpers |
 | `config/` | `config.toml`, pins, ranking by use |
 | `catalog/` | The program list, pinned-folder contents, recent files, the default browser and editor |
-| `notes.rs` | The files of the notes and lists: reading, changing, deleting, on a worker |
 | `search/` | Index and matching, the table of Windows settings pages |
 | `input/` | The hooks around a pure Win-key state machine |
 | `taskbar/` | Where the Start buttons are, where the menu opens |
@@ -84,8 +83,7 @@ TrueStart"; the settings; and "Exit". The icon is grey while the system Start is
 appears.
 
 Every setting is in this menu, none in the panel: "Style" (the three looks, see "Living light" and "BBS 90s"), "Rendering" (GPU or CPU)
-and "Язык / Language", a submenu each, "Simple menus", a mark for the look of all menus (see "Look of the menus"), and "Experimental", a submenu of
-ideas on trial with a mark each. A choice applies at once and is saved, also while the system Start is in use. Without a taskbar there is no icon, so the settings then wait for Explorer.
+and "Язык / Language", a submenu each, and "Simple menus", a mark for the look of all menus (see "Look of the menus"). A choice applies at once and is saved, also while the system Start is in use. Without a taskbar there is no icon, so the settings then wait for Explorer.
 
 Switching keeps the menu running, but its hooks let everything pass. Both choices hold until the next sign-in, also after a
 crash; a start by hand ends an exit, an install or a new block ends both
@@ -182,7 +180,6 @@ history is not used: it is off for people who do not want it, and TrueStart must
   ahead does not count. Hidden and system files, unfinished downloads (`UNFINISHED`) and links are left out.
 - A worker searches at the start and at each opening, one search at a time; what is asked for meanwhile gives one more. The list waits
   100 ms at most, then shows what the last search found: with 50,000 files in a folder it is there after 141 ms (worst of 20).
-- While the notes are switched on their folder is left out: ten new notes would take ten of the fifteen places.
 - Nothing on the network is read, also not where a pinned folder is a link to a share or lies behind one: one dead share would hold up
   the files of all folders for 20 s.
 - The row stands above the folders. On a low screen the folders go first, then this row, never the rows below.
@@ -230,30 +227,6 @@ submenus and screen readers work as in any Windows menu, and each item keeps its
   at the least. A choice of the last row closes the list, except within the double-click time after opening, when it opens again.
 - The frame of the menus is dark thanks to two undocumented `uxtheme` functions; without them it is light.
 
-## Notes and to-dos
-
-An experiment, off by default: "Эксперименты" > "Заметки" in the tray menu switches it (`notes::on`), `[experimental]` in the config keeps it. While
-it is off there is no icon, Tab does nothing and no file is touched; the drafts stay in memory. A switch while the menu is open shows at the
-next opening.
-
-Switched on, Tab, or the icon at the top right, puts a page of notes in the place of the two columns. The menu always opens on the programs. Header, search
-field and footer stay where they are; the search field becomes the field for a note. Notes are plain files in `Documents\Notes`, `.txt` for a
-note and `.todo` for a list ([ADR 0007](adr/0007-notes-are-plain-files.md)).
-
-- `notes.rs` does all work on files, on one worker and in the order asked for. Nothing is read before the page is opened, nothing is
-  watched, and closing the page forgets everything but the two drafts, which live in memory only.
-- The page is there after 1 ms, the files after 29 ms, also with 1,000 notes; a new note stands in the list after 26 ms (worst of 20).
-  "Reading notes…" shows after 300 ms.
-- Before a change the file is read again, and the to-do is found by its text, so a change made in an editor meanwhile is kept. The new file is
-  written beside the old one and exchanged with it, tried again for 0.2 s while another program holds it.
-- What cannot be saved comes back into its field, with the reason above the lists. If the page is closed by then, a message box says so.
-- To-dos that are done when a list is first shown on a page are left out; what is ticked there stays, struck through, until the page closes.
-- Up to 64 KB of a file are shown. A longer list can only be read. The second line of a file that is only in the cloud is its date, so that
-  nothing is downloaded before a click.
-- Deleting goes to the Recycle Bin; where there is none, Windows asks first. A held Del deletes one file.
-- Esc closes the menu, as opposed to the search, where it first clears the text: the draft is kept.
-- A `.todo` has no program of its own, so the one for `.txt` gets the file by name.
-
 ## Program list
 
 - The two Start Menu folders, merged, plus packaged apps. File watchers trigger a new scan. Packaged apps have no watcher:
@@ -289,12 +262,7 @@ render = "hardware"   # or "software"
 language = "auto"     # as Windows; or "ru", "en"
 menus = "glass"       # or "simple"
 look = "light"        # or "frosted", "bbs"
-
-[experimental]
-notes = false
 ```
-
-An experiment is on only with `true`; anything else means off and never makes the file a damaged one.
 
 Pins and usage counts follow in the same file.
 
@@ -331,7 +299,6 @@ elevated half and the Explorer entry follow that administrator's language.
   `strings.rs`. Without scripts a picture takes its place.
 - The four sections in the taskbar of the page are controls of the menu too: `menu.css` draws them, whichever look the copy shows, and
   `light.js` lights them in the colour of their icon. Until it has loaded, and without scripts, a tile only gets lighter under the mouse.
-- Experiments are not shown on the site. So the copy differs from the program in one line: its tray menu has no "Experimental".
 - `THIRD-PARTY-NOTICES.txt` is made by hand. After a change in Cargo.lock compare it with
   `cargo tree -e normal,no-proc-macro`. The setup puts it next to the program.
 

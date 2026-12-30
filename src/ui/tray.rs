@@ -15,8 +15,7 @@ use super::menulook::{self, Item};
 use super::{light, menus, strings as s};
 use crate::config::{Language, Look, Render};
 use crate::input::hooks;
-use crate::messages::{WM_APP_LANGUAGE, WM_APP_LIGHT, WM_APP_MENUS, WM_APP_MODE, WM_APP_NOTES_ON, WM_APP_RENDER, WM_APP_TRAY};
-use crate::notes;
+use crate::messages::{WM_APP_LANGUAGE, WM_APP_LIGHT, WM_APP_MENUS, WM_APP_MODE, WM_APP_RENDER, WM_APP_TRAY};
 use crate::system::away::{self, Mode};
 use crate::system::stage2;
 use crate::win::message;
@@ -63,7 +62,7 @@ pub fn remove(hwnd: HWND) {
     }
 }
 
-/// `popup` counts these lines: 0 the switch, 2 to 4 the look, 5 and 6 the renderer, 7 and 8 the language, 9 the simple menus, 10 the notes, 12 the exit.
+/// `popup` counts these lines: 0 the switch, 2 to 4 the look, 5 and 6 the renderer, 7 and 8 the language, 9 the simple menus, 11 the exit.
 fn items(first: s::Text, render: Render, ru: bool) -> Vec<Item> {
     let say = |text: s::Text| if ru { text.0 } else { text.1 };
     let line = || Item { separator: true, ..Default::default() };
@@ -82,7 +81,6 @@ fn items(first: s::Text, render: Render, ru: bool) -> Vec<Item> {
         group(say(s::RENDERING), "\u{E7F4}", &[(say(s::RENDER_GPU), gpu), (say(s::RENDER_CPU), !gpu)]),
         group(s::LANGUAGE, "\u{F2B7}", &[(s::LANGUAGE_RU, ru), (s::LANGUAGE_EN, !ru)]),
         item(s::TRAY_SIMPLE, "\u{E8FD}", menulook::simple()),
-        group(say(s::EXPERIMENTAL), "\u{F196}", &[(say(s::NOTES), notes::on())]),
         line(),
         item(s::TRAY_EXIT, "\u{E711}", false),
     ]
@@ -93,7 +91,7 @@ fn mode(n: usize, away: bool) -> Option<Mode> {
     match n {
         0 if away => Some(Mode::Active),
         0 => Some(Mode::Switched { blocked: false }),
-        12 => Some(Mode::Exited),
+        11 => Some(Mode::Exited),
         _ => None,
     }
 }
@@ -109,7 +107,6 @@ fn setting(n: usize) -> Option<(u32, usize)> {
         7 => (WM_APP_LANGUAGE, Language::Ru as usize),
         8 => (WM_APP_LANGUAGE, Language::En as usize),
         9 => (WM_APP_MENUS, 0),
-        10 => (WM_APP_NOTES_ON, !notes::on() as usize),
         _ => return None,
     })
 }
@@ -198,7 +195,7 @@ mod tests {
             assert_eq!((away[0].label.as_str(), mode(0, true)), (say(s::TRAY_RETURN), Some(Mode::Active)));
             let lines = lines(s::TRAY_SWITCH);
             let does: Vec<_> = lines.iter().enumerate().map(|(n, i)| (i.label.as_str(), mode(n, false), setting(n))).collect();
-            assert_eq!(does[..10], [
+            assert_eq!(does, [
                 (say(s::TRAY_SWITCH), Some(Mode::Switched { blocked: false }), None),
                 ("", None, None),
                 (say(s::TRAY_LIGHT), None, Some((WM_APP_LIGHT, Look::Light as usize))),
@@ -209,10 +206,9 @@ mod tests {
                 (s::LANGUAGE_RU, None, Some((WM_APP_LANGUAGE, Language::Ru as usize))),
                 (s::LANGUAGE_EN, None, Some((WM_APP_LANGUAGE, Language::En as usize))),
                 (say(s::TRAY_SIMPLE), None, Some((WM_APP_MENUS, 0))),
+                ("", None, None),
+                (say(s::TRAY_EXIT), Some(Mode::Exited), None),
             ]);
-            // Whether on or off depends on a switch that another test turns.
-            assert_eq!((does[10].0, does[10].1, does[10].2.unwrap().0), (say(s::NOTES), None, WM_APP_NOTES_ON));
-            assert_eq!(does[11..], [("", None, None), (say(s::TRAY_EXIT), Some(Mode::Exited), None)]);
             assert_eq!([5, 6, 7, 8].map(|n: usize| lines[n].checked), [false, true, ru, !ru]);
         }
     }

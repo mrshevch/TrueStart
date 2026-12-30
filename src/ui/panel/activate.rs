@@ -36,8 +36,6 @@ fn tell(what: &str, r: Result<()>) {
 impl Panel {
     pub(super) fn activate(&mut self, i: usize) {
         match self.rows[i].kind {
-            RowKind::Notes => self.turn_page(),
-            k if self.notes.open && !matches!(k, RowKind::Lock | RowKind::Sleep | RowKind::Power) => self.page_row(k),
             RowKind::Search => self.show_caret(),
             RowKind::Result(k) => {
                 let Hit { kind, id, .. } = &self.results[k];
@@ -85,7 +83,6 @@ impl Panel {
             RowKind::Lock => self.power(Power::Lock),
             RowKind::Sleep => self.power(Power::Sleep),
             RowKind::Power => self.power_menu(i),
-            RowKind::NewList | RowKind::ListName | RowKind::Note(_) | RowKind::NotesFolder | RowKind::OpenNote | RowKind::Todo(_) | RowKind::AddTodo => {}
         }
     }
 
@@ -140,7 +137,7 @@ impl Panel {
 
     /// Closes the menu and makes a call into Explorer on its own thread: over a broken shortcut Explorer shows a box,
     /// and the call returns only when that is closed. After a success the app counts `id` for Frequent.
-    pub(super) fn explorer(&mut self, what: &'static str, id: Option<String>, call: impl FnOnce() -> Result<()> + Send + 'static) {
+    fn explorer(&mut self, what: &'static str, id: Option<String>, call: impl FnOnce() -> Result<()> + Send + 'static) {
         actions::hand_on_foreground();
         self.leave();
         let ui = self.hwnd.0 as isize;
@@ -219,7 +216,7 @@ impl Panel {
             Told::Pointer(pt) => {
                 let (x, y) = ((pt.x - o.x) as f32, (pt.y - o.y) as f32);
                 // SAFETY: plain query.
-                let at = (unsafe { WindowFromPoint(pt) } == self.hwnd).then(|| (self.over(x, y), x));
+                let at = (unsafe { WindowFromPoint(pt) } == self.hwnd).then(|| (layout::hit(&self.rows, x, y), x));
                 if std::mem::replace(&mut self.ahead, at) != at {
                     self.paint();
                 }
@@ -260,7 +257,6 @@ impl Panel {
                 let pinned = self.model.pinned.iter().any(|p| &p.id == id);
                 ContextTarget::Program { app: catalog::App { id: id.clone(), name: name.clone(), desc: None, launch, exe: None }, pinned, up: false, down: false }
             }
-            RowKind::Note(n) => return self.note_menu(n, at),
             RowKind::Place(Place::RecycleBin) => return self.bin_menu(at),
             RowKind::Place(p @ (Place::Browser | Place::Editor | Place::Terminal | Place::Screenshot)) => {
                 if self.popup(&[(s::NEW_WINDOW.get(), "\u{E78B}", true)], TPM_LEFTALIGN, at).is_some()
@@ -346,7 +342,7 @@ impl Panel {
     }
 
     /// A flat popup menu of (label, line icon, enabled) items at `pt` (screen px); the index of the chosen one.
-    pub(super) fn popup(&mut self, items: &[(&str, &'static str, bool)], align: TRACK_POPUP_MENU_FLAGS, pt: POINT) -> Option<usize> {
+    fn popup(&mut self, items: &[(&str, &'static str, bool)], align: TRACK_POPUP_MENU_FLAGS, pt: POINT) -> Option<usize> {
         let shown = items.iter().map(|&(label, glyph, on)| Item { label: label.into(), glyph: Some(glyph), grayed: !on, ..Default::default() }).collect();
         let n = menus::popup(self.hwnd, shown, align, pt);
         self.after_popup();

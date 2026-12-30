@@ -52,8 +52,7 @@ pub fn refresh(folders: Vec<PinnedFolder>, label: fn(&PinnedFolder) -> String) {
         while std::mem::take(&mut s.again) {
             let folders = s.folders.clone();
             drop(s);
-            let notes = if crate::notes::on() { crate::notes::folder().unwrap_or_default() } else { PathBuf::new() };
-            let found = search(&folders, &notes, label);
+            let found = search(&folders, label);
             s = SEARCH.lock().unwrap();
             if s.folders == folders {
                 s.found = Some(found);
@@ -70,13 +69,11 @@ pub fn latest() -> Option<Vec<RecentFile>> {
     DONE.wait_timeout_while(s, Duration::from_millis(100), |s| s.running).unwrap().0.found.clone()
 }
 
-/// `notes` is left out: the menu has a page for them. Empty while it has none.
-fn search(folders: &[PinnedFolder], notes: &Path, label: fn(&PinnedFolder) -> String) -> Vec<RecentFile> {
+fn search(folders: &[PinnedFolder], label: fn(&PinnedFolder) -> String) -> Vec<RecentFile> {
     let mut found = Vec::new();
-    let other = |p: &Path| p.to_string_lossy().to_lowercase() != notes.to_string_lossy().to_lowercase();
     // A dead share answers after 20 s.
-    for f in folders.iter().filter(|f| other(&f.path) && !reaches_network(&f.path)) {
-        for sub in read(&f.path, &mut found).into_iter().filter(|p| other(p)) {
+    for f in folders.iter().filter(|f| !reaches_network(&f.path)) {
+        for sub in read(&f.path, &mut found) {
             read(&sub, &mut found);
         }
     }
@@ -175,10 +172,10 @@ mod tests {
         }
         let pinned = |p: PathBuf, name: Option<&str>| PinnedFolder { path: p, name: name.map(String::from) };
         // The subfolder is pinned as well: no file twice.
-        let folders = [pinned(root.clone(), Some("Root")), pinned(root.join("Notes"), None), pinned(root.join("SUB"), None), pinned(root.join("missing"), None)];
-        let found = search(&folders, &root.join("notes"), |f| f.name.clone().unwrap_or_else(|| f.path.file_name().unwrap().to_string_lossy().to_lowercase()));
+        let folders = [pinned(root.clone(), Some("Root")), pinned(root.join("SUB"), None), pinned(root.join("missing"), None)];
+        let found = search(&folders, |f| f.name.clone().unwrap_or_else(|| f.path.file_name().unwrap().to_string_lossy().to_lowercase()));
         let shown: Vec<_> = found.iter().map(|f| (f.path.file_name().unwrap().to_str().unwrap(), &*f.folder)).collect();
-        assert_eq!(shown[..5], [("changed.txt", "Root"), ("download.zip", "Root"), ("below.txt", "sub"), ("camera.jpg", "Root"), ("old00.txt", "Root")]);
+        assert_eq!(shown[..6], [("milk.txt", "notes"), ("changed.txt", "Root"), ("download.zip", "Root"), ("below.txt", "sub"), ("camera.jpg", "Root"), ("old00.txt", "Root")]);
         assert_eq!(shown.len(), COUNT);
         fs::remove_dir_all(&root).unwrap();
     }
