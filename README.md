@@ -29,6 +29,8 @@ English or Russian.
 - **Type to search** installed programs and Windows settings. Files are handed to File Explorer.
 - **Living light.** The rim of the menu bends what lies behind it like a lens, and each row glows in the colour of its icon. A
   plain dark look is one click away.
+- **BBS 90s.** A look like the bulletin boards of the 1990s: black, 16 colours, the pixel font of DOS. It is also the fastest: the
+  menu is there after about 2 ms.
 - **Light.** About 3 MB of memory once hidden for a minute.
 - **The Windows Start menu can be turned off** and kept out of memory, if you want that. You can bring it back at any time.
 - **One click back.** The icon near the clock switches to the Windows Start menu and back, or exits TrueStart until you sign in
@@ -90,7 +92,7 @@ setup or with `--block-system-start`; Search cannot yet. Without that, TrueStart
 - Rest the pointer on a folder or on "All apps" to open its cascade.
 - Right-click a program or folder to pin, unpin or move it, and the Recycle Bin to empty it.
 - Drag a recent program up to the pinned ones to pin it there, or a pinned program up or down to change its place.
-- Click the icon near the clock for the settings: the look, the language, GPU or CPU rendering, simple menus, experiments.
+- Click the icon near the clock for the settings: the style, the language, GPU or CPU rendering, simple menus, experiments.
 - In File Explorer, right-click a program or folder > "Show more options" > "Pin to TrueStart".
 
 ## Good to know

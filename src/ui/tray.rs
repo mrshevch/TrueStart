@@ -13,7 +13,7 @@ use windows::core::{PCWSTR, w};
 
 use super::menulook::{self, Item};
 use super::{light, menus, strings as s};
-use crate::config::{Language, Render};
+use crate::config::{Language, Look, Render};
 use crate::input::hooks;
 use crate::messages::{WM_APP_LANGUAGE, WM_APP_LIGHT, WM_APP_MENUS, WM_APP_MODE, WM_APP_NOTES_ON, WM_APP_RENDER, WM_APP_TRAY};
 use crate::notes;
@@ -63,57 +63,72 @@ pub fn remove(hwnd: HWND) {
     }
 }
 
-/// `popup` counts these lines: 0 the switch, 2 the look, 3 and 4 the renderer, 5 and 6 the language, 7 the simple menus, 8 the notes, 10 the exit.
-fn items(first: s::Text, render: Render) -> Vec<Item> {
+/// `popup` counts these lines: 0 the switch, 2 to 4 the look, 5 and 6 the renderer, 7 and 8 the language, 9 the simple menus, 10 the notes, 12 the exit.
+fn items(first: s::Text, render: Render, ru: bool) -> Vec<Item> {
+    let say = |text: s::Text| if ru { text.0 } else { text.1 };
     let line = || Item { separator: true, ..Default::default() };
-    let item = |text: s::Text, glyph, checked| Item { label: text.get().into(), glyph: Some(glyph), checked, ..Default::default() };
+    let item = |text, glyph, checked| Item { label: say(text).into(), glyph: Some(glyph), checked, ..Default::default() };
     let group = |title: &str, glyph, sub: &[(&str, bool)]| Item {
         label: title.into(),
         glyph: Some(glyph),
         sub: sub.iter().map(|&(label, checked)| Item { label: label.into(), checked, glyph: Some(""), ..Default::default() }).collect(),
         ..Default::default()
     };
-    let (gpu, ru) = (render == Render::Hardware, s::russian());
+    let (gpu, look) = (render == Render::Hardware, light::chosen());
     vec![
         item(first, "\u{E8AB}", false),
         line(),
-        item(s::TRAY_LIGHT, "\u{E790}", light::chosen()),
-        group(s::RENDERING.get(), "\u{E7F4}", &[(s::RENDER_GPU.get(), gpu), (s::RENDER_CPU.get(), !gpu)]),
+        group(say(s::TRAY_LOOK), "\u{E790}", &[(s::TRAY_LIGHT, Look::Light), (s::TRAY_FROSTED, Look::Frosted), (s::TRAY_BBS, Look::Bbs)].map(|(text, l)| (say(text), l == look))),
+        group(say(s::RENDERING), "\u{E7F4}", &[(say(s::RENDER_GPU), gpu), (say(s::RENDER_CPU), !gpu)]),
         group(s::LANGUAGE, "\u{F2B7}", &[(s::LANGUAGE_RU, ru), (s::LANGUAGE_EN, !ru)]),
         item(s::TRAY_SIMPLE, "\u{E8FD}", menulook::simple()),
-        group(s::EXPERIMENTAL.get(), "\u{F196}", &[(s::NOTES.get(), notes::on())]),
+        group(say(s::EXPERIMENTAL), "\u{F196}", &[(say(s::NOTES), notes::on())]),
         line(),
         item(s::TRAY_EXIT, "\u{E711}", false),
     ]
 }
 
+/// The mode a chosen line changes to; `None` for the other lines.
+fn mode(n: usize, away: bool) -> Option<Mode> {
+    match n {
+        0 if away => Some(Mode::Active),
+        0 => Some(Mode::Switched { blocked: false }),
+        12 => Some(Mode::Exited),
+        _ => None,
+    }
+}
+
 /// The message that carries out a chosen setting; `None` for the other lines.
 fn setting(n: usize) -> Option<(u32, usize)> {
     Some(match n {
-        2 => (WM_APP_LIGHT, 0),
-        3 => (WM_APP_RENDER, Render::Hardware as usize),
-        4 => (WM_APP_RENDER, Render::Software as usize),
-        5 => (WM_APP_LANGUAGE, Language::Ru as usize),
-        6 => (WM_APP_LANGUAGE, Language::En as usize),
-        7 => (WM_APP_MENUS, 0),
-        8 => (WM_APP_NOTES_ON, !notes::on() as usize),
+        2 => (WM_APP_LIGHT, Look::Light as usize),
+        3 => (WM_APP_LIGHT, Look::Frosted as usize),
+        4 => (WM_APP_LIGHT, Look::Bbs as usize),
+        5 => (WM_APP_RENDER, Render::Hardware as usize),
+        6 => (WM_APP_RENDER, Render::Software as usize),
+        7 => (WM_APP_LANGUAGE, Language::Ru as usize),
+        8 => (WM_APP_LANGUAGE, Language::En as usize),
+        9 => (WM_APP_MENUS, 0),
+        10 => (WM_APP_NOTES_ON, !notes::on() as usize),
         _ => return None,
     })
 }
 
-/// WM_APP_TRAY: the event is in the low word of lParam, the point in wParam. `render` is the current choice.
-pub fn on_message(hwnd: HWND, wp: WPARAM, lp: LPARAM, render: Render) {
+/// WM_APP_TRAY: the event is in the low word of lParam, the point in wParam. `render` is the current choice. `ready` tells the closed
+/// panel whether it may stand ready, see `Panel::stand_ready`.
+pub fn on_message(hwnd: HWND, wp: WPARAM, lp: LPARAM, render: Render, ready: impl Fn(bool)) {
     if ![WM_CONTEXTMENU, NIN_SELECT, NIN_SELECT | NINF_KEY].contains(&(lp.0 as u32 & 0xFFFF)) || OPEN.replace(true) {
         return;
     }
     let at = POINT { x: wp.0 as i16 as i32, y: (wp.0 >> 16) as i16 as i32 };
     let first = if hooks::away() { s::TRAY_RETURN } else { s::TRAY_SWITCH };
+    ready(false);
     // SAFETY: plain window calls on our own window.
     let chosen = unsafe {
         // Without the foreground a click elsewhere would not close the menu.
         let front = GetForegroundWindow();
         let _ = SetForegroundWindow(hwnd);
-        let n = menus::popup(hwnd, items(first, render), TPM_RIGHTALIGN | TPM_BOTTOMALIGN, at);
+        let n = menus::popup(hwnd, items(first, render, s::russian()), TPM_RIGHTALIGN | TPM_BOTTOMALIGN, at);
         let _ = PostMessageW(Some(hwnd), WM_NULL, WPARAM(0), LPARAM(0));
         // Not after a choice that may ask: UAC comes to the front only for the program that is there.
         if n.is_none_or(|n| setting(n).is_some()) && GetForegroundWindow() == hwnd {
@@ -121,17 +136,13 @@ pub fn on_message(hwnd: HWND, wp: WPARAM, lp: LPARAM, render: Render) {
         }
         n
     };
+    ready(true);
     OPEN.set(false);
-    match chosen {
-        Some(0) if hooks::away() => go(hwnd, || change(Mode::Active)),
-        Some(0) => go(hwnd, || change(Mode::Switched { blocked: false })),
-        Some(10) => go(hwnd, || change(Mode::Exited)),
-        n => {
-            if let Some((msg, choice)) = n.and_then(setting) {
-                // SAFETY: posting to our own window.
-                let _ = unsafe { PostMessageW(Some(hwnd), msg, WPARAM(choice), LPARAM(0)) };
-            }
-        }
+    if let Some(to) = chosen.and_then(|n| mode(n, hooks::away())) {
+        go(hwnd, move || change(to));
+    } else if let Some((msg, choice)) = chosen.and_then(setting) {
+        // SAFETY: posting to our own window.
+        let _ = unsafe { PostMessageW(Some(hwnd), msg, WPARAM(choice), LPARAM(0)) };
     }
 }
 
@@ -180,23 +191,39 @@ mod tests {
 
     #[test]
     fn each_line_of_the_menu_does_what_it_says() {
-        let lines: Vec<Item> = items(s::TRAY_SWITCH, Render::Software).into_iter().flat_map(|mut i| if i.sub.is_empty() { vec![i] } else { std::mem::take(&mut i.sub) }).collect();
-        let at = |label: &str| lines.iter().position(|i| i.label == label).unwrap();
-        assert_eq!((at(s::TRAY_SWITCH.get()), at(s::TRAY_EXIT.get()), lines.len()), (0, 10, 11));
-        for (label, msg, choice) in [
-            (s::TRAY_LIGHT.get(), WM_APP_LIGHT, 0),
-            (s::RENDER_GPU.get(), WM_APP_RENDER, Render::Hardware as usize),
-            (s::RENDER_CPU.get(), WM_APP_RENDER, Render::Software as usize),
-            (s::LANGUAGE_RU, WM_APP_LANGUAGE, Language::Ru as usize),
-            (s::LANGUAGE_EN, WM_APP_LANGUAGE, Language::En as usize),
-            (s::TRAY_SIMPLE.get(), WM_APP_MENUS, 0),
-        ] {
-            assert_eq!(setting(at(label)), Some((msg, choice)), "{label}");
+        for ru in [false, true] {
+            let say = |text: s::Text| if ru { text.0 } else { text.1 };
+            let lines = |first| -> Vec<Item> { items(first, Render::Software, ru).into_iter().flat_map(|mut i| if i.sub.is_empty() { vec![i] } else { std::mem::take(&mut i.sub) }).collect() };
+            let away = lines(s::TRAY_RETURN);
+            assert_eq!((away[0].label.as_str(), mode(0, true)), (say(s::TRAY_RETURN), Some(Mode::Active)));
+            let lines = lines(s::TRAY_SWITCH);
+            let does: Vec<_> = lines.iter().enumerate().map(|(n, i)| (i.label.as_str(), mode(n, false), setting(n))).collect();
+            assert_eq!(does[..10], [
+                (say(s::TRAY_SWITCH), Some(Mode::Switched { blocked: false }), None),
+                ("", None, None),
+                (say(s::TRAY_LIGHT), None, Some((WM_APP_LIGHT, Look::Light as usize))),
+                (say(s::TRAY_FROSTED), None, Some((WM_APP_LIGHT, Look::Frosted as usize))),
+                (say(s::TRAY_BBS), None, Some((WM_APP_LIGHT, Look::Bbs as usize))),
+                (say(s::RENDER_GPU), None, Some((WM_APP_RENDER, Render::Hardware as usize))),
+                (say(s::RENDER_CPU), None, Some((WM_APP_RENDER, Render::Software as usize))),
+                (s::LANGUAGE_RU, None, Some((WM_APP_LANGUAGE, Language::Ru as usize))),
+                (s::LANGUAGE_EN, None, Some((WM_APP_LANGUAGE, Language::En as usize))),
+                (say(s::TRAY_SIMPLE), None, Some((WM_APP_MENUS, 0))),
+            ]);
+            // Whether on or off depends on a switch that another test turns.
+            assert_eq!((does[10].0, does[10].1, does[10].2.unwrap().0), (say(s::NOTES), None, WM_APP_NOTES_ON));
+            assert_eq!(does[11..], [("", None, None), (say(s::TRAY_EXIT), Some(Mode::Exited), None)]);
+            assert_eq!([5, 6, 7, 8].map(|n: usize| lines[n].checked), [false, true, ru, !ru]);
         }
-        assert!(lines[at(s::RENDER_CPU.get())].checked && !lines[at(s::RENDER_GPU.get())].checked);
-        // Its choice depends on a switch that another test turns.
-        assert_eq!(setting(at(s::NOTES.get())).unwrap().0, WM_APP_NOTES_ON);
-        assert_eq!([0, 10].map(setting), [None, None]);
+    }
+
+    #[test]
+    fn only_the_look_in_use_is_marked() {
+        for (look, want) in [(Look::Light, [true, false, false]), (Look::Frosted, [false, true, false]), (Look::Bbs, [false, false, true])] {
+            light::choose(look);
+            let style = items(s::TRAY_SWITCH, Render::Hardware, false).swap_remove(2);
+            assert_eq!((style.label.as_str(), style.sub.iter().map(|i| i.checked).collect::<Vec<_>>()), ("Style", want.to_vec()));
+        }
     }
 
     #[test]

@@ -186,7 +186,7 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 
 ### Look of the menus
 
-"Every kind" is: "Все программы" with a subfolder, a pinned folder, right-click on a program, a folder, the bin and Браузер, "Выключение", the tray icon with its three submenus.
+"Every kind" is: "Все программы" with a subfolder, a pinned folder, right-click on a program, a folder, the bin and Браузер, "Выключение", the tray icon with its four submenus.
 
 | # | Do | Expect |
 |---|---|---|
@@ -207,6 +207,18 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 | L14 | "Выключение": rest the pointer on each of the four rows, at 100%, 150% and 200%, with a magnifier | Red, green, amber, and a lighter grey on the last row. The colour reaches the thin rim on every side, corners included, and stays with the pointer on the outermost pixel; nothing of the button sticks out from under the list, and there is no line between list and button |
 | L15 | Open "Все программы", a folder inside it, and folders of the right column with one file and with many, to the right and at the right edge of the screen, at 100%, 150% and 200%, with a magnifier | Row and list are one shape with one thin rim: no gap, no line and no round corner where they meet, the other corners round. The row stays lit. A list of the right column lies on the edge of its block, and its rows are as high as the folders |
 | L16 | L15 with the animations of Windows on, and with a folder on a slow share | The row opens together with its list, never before it. Only a list inside a list fades in, within 0.2 s |
+
+### BBS 90s
+
+| # | Do | Expect |
+|---|---|---|
+| B1 | Tray icon > "Стиль" > "BBS 90-х", open the menu with Win; restart TrueStart | Black, square, pixel letters, at once and after the restart. The account picture is square, in its own colours |
+| B2 | In this look, with the menu closed, open the tray menu and each of its four lists, by mouse and by keys; choose "Матовое стекло" and open the list "Стиль" again before the menu | Every list can be seen beside its row |
+| B3 | Win ten times quickly, typing at once; Alt+Tab, Win+D and Win+Tab with the menu closed | Each letter arrives. The closed menu appears in none of them and gets no key and no click |
+| B4 | A game or a video in full screen, the menu closed; then Win | Nothing of the menu is seen before Win |
+| B5 | Two monitors with different scaling, the menu on one and then on the other | Sharp on both, no smoothed letters |
+| B6 | "Все программы" with about 100 programs, twenty times | No later than in "Матовое стекло". Known: about one in twenty comes one or two frames of the screen later, up to 41 ms |
+| B7 | Every kind of menu at 125%, 175% and 200%, with a magnifier | One line between two lists, none between a row and its list, no word cut on a button |
 
 ## Search
 
@@ -287,8 +299,8 @@ Build: `cargo build --release`, then `ISCC.exe installer\truestart.iss`. Run the
 
 - "Стандартный Пуск", then Win, Ctrl+Esc, a click and a finger tap on Start, ten times each: the system Start opens every time, TrueStart never. "Вернуть TrueStart": the other way round. UAC asks only where Start is or was blocked, also right after signing in.
 - Decline UAC at the switch, at "Выход" and at the return: nothing changes, no box.
-- The icon's menu: the switch, a line, "Живой свет", "Отрисовка" and "Язык / Language" with an arrow to the right, "Простые меню", a line, "Выход". Every item has an icon, and the texts begin in one line, as in the right-click menu of a program; the marks of "Живой свет" and "Простые меню" are on the right, under the arrows, and move nothing.
-- "Живой свет", twice, with a restart of TrueStart in between: the mark goes, panel and menus look plain and dark, also after the restart; then the light is back. In each of the two, "Простые меню" changes only the menus.
+- The icon's menu: the switch, a line, "Стиль", "Отрисовка" and "Язык / Language" with an arrow to the right, "Простые меню", "Эксперименты" with an arrow, a line, "Выход". Every item has an icon, and the texts begin in one line, as in the right-click menu of a program; the mark of "Простые меню" is on the right, under the arrows, and moves nothing.
+- "Стиль" > "Матовое стекло", a restart of TrueStart, "Стиль" > "Живой свет": one mark, at the look in use; panel and menus look plain and dark, also after the restart; then the light is back. In every look "Простые меню" changes only the menus.
 - With another program in front choose a rendering, a language and "Простые меню": that program is in front again each time, also after Esc. In a submenu the first Esc closes only the submenu.
 - Without the mouse: Win+B, to the icon, Enter, arrows, Right, Enter: a rendering can be chosen.
 - Open the icon's menu, press Esc, then Down, Down, Enter; the same after "Стандартный Пуск": no program starts.

@@ -60,6 +60,8 @@ pub enum Menus {
 pub enum Look {
     /// Plain dark acrylic, as up to 0.2.0.
     Frosted,
+    /// A bulletin board of the 1990s: black, 16 colours, the pixel font of DOS.
+    Bbs,
     // Also what an unknown value means, for the same reason as in `Render`.
     #[default]
     #[serde(other)]
@@ -308,12 +310,14 @@ mod tests {
     }
 
     #[test]
-    fn the_earlier_look_is_kept_and_anything_else_is_the_new_one() {
-        for (text, want) in [("version = 3\n", Look::Light), ("look = \"frosted\"\n", Look::Frosted), ("look = \"glass\"\n", Look::Light)] {
+    fn the_chosen_look_is_kept_and_anything_else_is_living_light() {
+        for (text, want) in [("version = 3\n", Look::Light), ("look = \"frosted\"\n", Look::Frosted), ("look = \"bbs\"\n", Look::Bbs), ("look = \"nonsense\"\n", Look::Light)] {
             assert_eq!(parse(text.as_bytes()).unwrap().look, want, "{text}");
         }
-        let c = Config { look: Look::Frosted, ..Default::default() };
-        assert_eq!(parse(toml::to_string(&c).unwrap().as_bytes()).unwrap(), c);
+        for look in [Look::Frosted, Look::Bbs] {
+            let c = Config { look, ..Default::default() };
+            assert_eq!(parse(toml::to_string(&c).unwrap().as_bytes()).unwrap(), c);
+        }
     }
 
     #[test]
