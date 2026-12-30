@@ -65,6 +65,8 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 | P4 | Open with the pointer already over the place where a row appears | No row is selected until the pointer moves |
 | P5 | Hover a row, type "a", close, open again | Nothing is selected, the search field is empty, there is no caret |
 | P6 | Close, wait over a minute, open | It opens as usual; before that Task Manager shows about 1 MB for `truestart.exe` |
+| P46 | Put Firefox in full screen (F11), press Win; press it again. Repeat in each look | The taskbar comes with the menu, without a button for TrueStart, and typing goes into the search; then Firefox is in front and the taskbar is gone |
+| P47 | As P46, but with the menu open click another program in the taskbar; in a new round click Start | One click brings that program to the front and closes the menu; Start closes the menu and does not open it again |
 
 ### Look
 

@@ -155,6 +155,8 @@ pub struct Panel {
     lens: Vec<lens::Part>,
     lens_bmps: Vec<ID2D1Bitmap>,
     settings: Option<UISettings>,
+    /// The window that brought the taskbar back, see `taskbar_caller`.
+    caller: Option<HWND>,
 }
 
 /// Timer id for opening a cascade after the pointer rests on its row.
@@ -279,7 +281,31 @@ fn cursor_info() -> Option<TaskbarInfo> {
         let monitor = Rect { left: m.left, top: m.top, right: m.right, bottom: m.bottom };
         let work = Rect { left: w.left, top: w.top, right: w.right, bottom: w.bottom };
         let taskbar = Rect { top: w.bottom, ..monitor };
-        Some(TaskbarInfo { start: Rect { left: w.left, top: w.bottom, right: w.left, bottom: m.bottom }, taskbar, monitor, work })
+        Some(TaskbarInfo { start: Rect { left: w.left, top: w.bottom, right: w.left, bottom: m.bottom }, taskbar, monitor, work, covered: false })
+    }
+}
+
+/// Explorer lifts the taskbar over a program in full screen when an ordinary window comes in front, but not for the menu: tool windows and
+/// topmost ones do not count. So this one of 1 px goes first and stays until the menu closes. Layered without attributes it is never drawn,
+/// and `WS_EX_NOACTIVATE` keeps it out of the taskbar.
+fn taskbar_caller(at: Rect) -> Result<HWND> {
+    // SAFETY: a window of a system class on the UI thread; `hide` destroys it.
+    unsafe { CreateWindowExW(WS_EX_LAYERED | WS_EX_NOACTIVATE, w!("Static"), None, WS_POPUP, (at.left + at.right) / 2, (at.top + at.bottom) / 2, 1, 1, None, None, None, None) }
+}
+
+fn to_front(h: HWND) {
+    // SAFETY: plain window calls on a window of ours.
+    unsafe {
+        let _ = SetForegroundWindow(h);
+        if GetForegroundWindow() != h {
+            // Refused by the foreground lock: borrow the foreground thread's input state for one call.
+            let fg = GetWindowThreadProcessId(GetForegroundWindow(), None);
+            let me = GetCurrentThreadId();
+            if fg != 0 && fg != me && AttachThreadInput(fg, me, true).as_bool() {
+                let _ = SetForegroundWindow(h);
+                let _ = AttachThreadInput(fg, me, false);
+            }
+        }
     }
 }
 
@@ -337,6 +363,7 @@ impl Panel {
             lens: Vec::new(),
             lens_bmps: Vec::new(),
             settings: UISettings::new().ok(),
+            caller: None,
         };
         p.relayout();
         p.prime();
@@ -608,6 +635,14 @@ impl Panel {
         self.accent = accent();
         self.hot = None;
         self.place();
+        if self.at.is_some_and(|at| at.covered) {
+            self.caller = self.screen_rect().and_then(|r| taskbar_caller(r).ok());
+            if let Some(h) = self.caller {
+                // SAFETY: plain window call on our own window.
+                let _ = unsafe { ShowWindow(h, SW_SHOWNOACTIVATE) };
+                to_front(h);
+            }
+        }
         let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 1);
         self.visible = true;
         // SAFETY: plain window calls on our own window.
@@ -619,16 +654,7 @@ impl Panel {
             }
             // Foreground before the first visible frame: DWM draws solid grey instead of acrylic for a
             // window first seen inactive, and keeps it grey after activation until the next show.
-            let _ = SetForegroundWindow(self.hwnd);
-            if GetForegroundWindow() != self.hwnd {
-                // Refused by the foreground lock: borrow the foreground thread's input state for one call.
-                let fg = GetWindowThreadProcessId(GetForegroundWindow(), None);
-                let me = GetCurrentThreadId();
-                if fg != 0 && fg != me && AttachThreadInput(fg, me, true).as_bool() {
-                    let _ = SetForegroundWindow(self.hwnd);
-                    let _ = AttachThreadInput(fg, me, false);
-                }
-            }
+            to_front(self.hwnd);
             // Detaching can leave us in front with no keyboard focus (seen when the taskbar was in front):
             // keys then come as WM_SYSCHAR and are lost, and a click does not help, the window being active already.
             let _ = SetFocus(Some(self.hwnd));
@@ -683,6 +709,10 @@ impl Panel {
         unsafe {
             let _ = KillTimer(Some(self.hwnd), CASCADE_TIMER);
             let _ = KillTimer(Some(self.hwnd), CARET_TIMER);
+            // First: Windows would hand the foreground to it, not to the program before.
+            if let Some(h) = self.caller.take() {
+                let _ = DestroyWindow(h);
+            }
             // Hidden in every look: that hands the foreground back to the program before.
             let _ = ShowWindow(self.hwnd, SW_HIDE);
             self.stand_ready(true);
@@ -692,5 +722,31 @@ impl Panel {
         let keep: HashSet<Key> = self.rows.iter().filter_map(|r| self.icon_key(r.kind)).collect();
         self.bitmaps.retain(|k, _| keep.contains(k));
         icons::drop_queued();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_that_calls_the_taskbar_is_an_ordinary_one_and_goes_with_the_menu() {
+        // SAFETY: plain calls on windows of this thread.
+        unsafe {
+            let h = CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None).unwrap();
+            let mut p = Panel::new(h, Render::Software).unwrap();
+            let caller = taskbar_caller(Rect { left: 0, top: 0, right: 10, bottom: 10 }).unwrap();
+            // Explorer leaves topmost, tool and owned windows out; an ordinary one without NOACTIVATE gets a button.
+            let ex = WINDOW_EX_STYLE(GetWindowLongPtrW(caller, GWL_EXSTYLE) as u32);
+            assert!(!ex.contains(WS_EX_TOPMOST) && !ex.contains(WS_EX_TOOLWINDOW) && ex.contains(WS_EX_NOACTIVATE) && ex.contains(WS_EX_LAYERED));
+            assert!(GetWindow(caller, GW_OWNER).is_err());
+            let mut r = RECT::default();
+            GetWindowRect(caller, &mut r).unwrap();
+            assert_eq!(r, RECT { left: 5, top: 5, right: 6, bottom: 6 });
+            p.caller = Some(caller);
+            p.pretend_visible();
+            p.close();
+            assert!(!IsWindow(Some(caller)).as_bool());
+        }
     }
 }

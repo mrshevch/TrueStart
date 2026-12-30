@@ -100,6 +100,7 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 
 ### Fixed
 
+- Over a program in full screen the taskbar now appears together with the menu, and goes again when the menu closes.
 - Win and Ctrl+Esc also work after a key was released while an administrator window was in front.
 - A pinned program on a network folder that is gone no longer keeps the other icons away.
 - A change made right before TrueStart ends is saved.
