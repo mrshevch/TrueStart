@@ -29,7 +29,7 @@ the popup menus of Windows are separate windows, so nothing can glide from one t
 ## Consequences
 
 - About 10 MB more private memory while the menu is open, and about 100 MB on the graphics card at 4K and 200%, also while it is hidden. The program grows by
-  about 320 KB.
+  about 380 KB, to 1.6 MB.
 - The first opening after the memory went back to Windows is about a frame or two later than an ordinary one.
 - Whoever changes `water.hlsl` has to compile it (`src/ui/aqua/AGENTS.md`). Every change of the menu has to be looked at in four looks.
 - People who turned animations off in Windows see motion until they turn off "Animation".
