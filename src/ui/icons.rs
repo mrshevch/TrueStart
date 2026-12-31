@@ -1,6 +1,6 @@
 //! Shell icons: an LRU of HBITMAPs on the UI thread, filled by a worker thread; behind a stuck one a new one goes on.
 
-use std::cell::{Cell, RefCell};
+use std::cell::{Cell, OnceCell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
@@ -14,6 +14,7 @@ use windows::Win32::Graphics::Gdi::{DeleteObject, HBITMAP};
 use windows::Win32::UI::Shell::{IShellItemImageFactory, SHCreateItemFromParsingName, SIIGBF_ICONONLY};
 use windows::core::PCWSTR;
 
+use super::aqua::Icon;
 use super::light;
 use crate::messages::WM_APP_ICON;
 use crate::win::{com_thread, post_box, wide};
@@ -53,8 +54,8 @@ impl<K: Eq + Hash + Clone, V> Lru<K, V> {
 /// Shell parsing name (path or `shell:` URI) and size in physical pixels.
 pub type Key = (String, u32);
 
-/// An owned GDI bitmap, deleted when the cache drops it, and the colour of its light.
-pub struct Bitmap(HBITMAP, Option<D2D1_COLOR_F>);
+/// An owned GDI bitmap, deleted when the cache drops it, the colour of its light, and its pixels once "Aquarium" has asked for them.
+pub struct Bitmap(HBITMAP, Option<D2D1_COLOR_F>, OnceCell<Arc<Icon>>);
 
 impl Drop for Bitmap {
     fn drop(&mut self) {
@@ -119,6 +120,19 @@ pub fn hue(k: &Key) -> Option<D2D1_COLOR_F> {
     CACHE.with(|c| c.borrow_mut().get(k)?.1)
 }
 
+/// The pixels of a cached icon, which outlive the cache.
+pub fn picture(k: &Key) -> Option<Arc<Icon>> {
+    CACHE.with(|c| {
+        let mut c = c.borrow_mut();
+        let b = c.get(k)?;
+        let made = || {
+            let (px, w) = light::pixels(b.0);
+            Arc::new(Icon { size: w as u32, px })
+        };
+        Some(b.2.get_or_init(made).clone())
+    })
+}
+
 /// Queues an extraction unless the icon is cached or already requested; the result arrives as WM_APP_ICON.
 /// `idle`: nobody looks at it yet, so it waits behind everything else.
 pub fn request(ui: HWND, k: Key, idle: bool) {
@@ -144,7 +158,7 @@ fn send(ui: HWND, k: Key, idle: bool) {
                 // A failed item is skipped.
                 let Ok(h) = extract(&k) else { return };
                 if post_box(HWND(ui as _), WM_APP_ICON, (k, h.0 as isize)).is_err() {
-                    drop(Bitmap(h, None));
+                    drop(Bitmap(h, None, OnceCell::new()));
                 }
             })
         });
@@ -160,7 +174,7 @@ pub unsafe fn on_result(lp: LPARAM) -> Key {
     // SAFETY: per the contract above.
     let (k, h) = *unsafe { Box::from_raw(lp.0 as *mut (Key, isize)) };
     PENDING.with(|p| p.borrow_mut().remove(&k));
-    CACHE.with(|c| c.borrow_mut().put(k.clone(), Bitmap(HBITMAP(h as _), light::of(HBITMAP(h as _)))));
+    CACHE.with(|c| c.borrow_mut().put(k.clone(), Bitmap(HBITMAP(h as _), light::of(HBITMAP(h as _)), OnceCell::new())));
     k
 }
 
@@ -289,7 +303,7 @@ mod tests {
         // On a busy PC the shell sometimes answers E_PENDING at first.
         let h = (0..50).find_map(|_| get().inspect_err(|_| std::thread::sleep(Duration::from_millis(100))).ok()).unwrap_or_else(|| get().unwrap());
         let c = light::of(h).unwrap();
-        drop(Bitmap(h, None));
+        drop(Bitmap(h, None, OnceCell::new()));
         assert!(c.r > c.b * 1.5 && c.g > c.b * 1.5, "{c:?}");
     }
 

@@ -13,9 +13,9 @@ use windows::core::{PCWSTR, w};
 
 use super::menulook::{self, Item};
 use super::{light, menus, strings as s};
-use crate::config::{Language, Look, Render};
+use crate::config::{Animation, Language, Look, Render};
 use crate::input::hooks;
-use crate::messages::{WM_APP_LANGUAGE, WM_APP_LIGHT, WM_APP_MENUS, WM_APP_MODE, WM_APP_RENDER, WM_APP_TRAY};
+use crate::messages::{WM_APP_ANIMATION, WM_APP_LANGUAGE, WM_APP_LIGHT, WM_APP_MENUS, WM_APP_MODE, WM_APP_RENDER, WM_APP_TRAY};
 use crate::system::away::{self, Mode};
 use crate::system::stage2;
 use crate::win::message;
@@ -62,7 +62,8 @@ pub fn remove(hwnd: HWND) {
     }
 }
 
-/// `popup` counts these lines: 0 the switch, 2 to 4 the look, 5 and 6 the renderer, 7 and 8 the language, 9 the simple menus, 11 the exit.
+/// `popup` counts these lines: 0 the switch, 2 to 5 the look, 7 the animation, 8 and 9 the renderer, 10 and 11 the language, 12 the
+/// simple menus, 14 the exit.
 fn items(first: s::Text, render: Render, ru: bool) -> Vec<Item> {
     let say = |text: s::Text| if ru { text.0 } else { text.1 };
     let line = || Item { separator: true, ..Default::default() };
@@ -74,10 +75,14 @@ fn items(first: s::Text, render: Render, ru: bool) -> Vec<Item> {
         ..Default::default()
     };
     let (gpu, look) = (render == Render::Hardware, light::chosen());
+    let looks = [(s::TRAY_AQUARIUM, Look::Aquarium), (s::TRAY_LIGHT, Look::Light), (s::TRAY_FROSTED, Look::Frosted), (s::TRAY_BBS, Look::Bbs)];
+    let mut style = group(say(s::TRAY_LOOK), "\u{E790}", &looks.map(|(text, l)| (say(text), l == look)));
+    // Only this look moves.
+    style.sub.extend([line(), Item { grayed: look != Look::Aquarium, ..item(s::TRAY_ANIMATION, "", light::animation() == Animation::On) }]);
     vec![
         item(first, "\u{E8AB}", false),
         line(),
-        group(say(s::TRAY_LOOK), "\u{E790}", &[(s::TRAY_LIGHT, Look::Light), (s::TRAY_FROSTED, Look::Frosted), (s::TRAY_BBS, Look::Bbs)].map(|(text, l)| (say(text), l == look))),
+        style,
         group(say(s::RENDERING), "\u{E7F4}", &[(say(s::RENDER_GPU), gpu), (say(s::RENDER_CPU), !gpu)]),
         group(s::LANGUAGE, "\u{F2B7}", &[(s::LANGUAGE_RU, ru), (s::LANGUAGE_EN, !ru)]),
         item(s::TRAY_SIMPLE, "\u{E8FD}", menulook::simple()),
@@ -91,7 +96,7 @@ fn mode(n: usize, away: bool) -> Option<Mode> {
     match n {
         0 if away => Some(Mode::Active),
         0 => Some(Mode::Switched { blocked: false }),
-        11 => Some(Mode::Exited),
+        14 => Some(Mode::Exited),
         _ => None,
     }
 }
@@ -99,14 +104,16 @@ fn mode(n: usize, away: bool) -> Option<Mode> {
 /// The message that carries out a chosen setting; `None` for the other lines.
 fn setting(n: usize) -> Option<(u32, usize)> {
     Some(match n {
-        2 => (WM_APP_LIGHT, Look::Light as usize),
-        3 => (WM_APP_LIGHT, Look::Frosted as usize),
-        4 => (WM_APP_LIGHT, Look::Bbs as usize),
-        5 => (WM_APP_RENDER, Render::Hardware as usize),
-        6 => (WM_APP_RENDER, Render::Software as usize),
-        7 => (WM_APP_LANGUAGE, Language::Ru as usize),
-        8 => (WM_APP_LANGUAGE, Language::En as usize),
-        9 => (WM_APP_MENUS, 0),
+        2 => (WM_APP_LIGHT, Look::Aquarium as usize),
+        3 => (WM_APP_LIGHT, Look::Light as usize),
+        4 => (WM_APP_LIGHT, Look::Frosted as usize),
+        5 => (WM_APP_LIGHT, Look::Bbs as usize),
+        7 => (WM_APP_ANIMATION, 0),
+        8 => (WM_APP_RENDER, Render::Hardware as usize),
+        9 => (WM_APP_RENDER, Render::Software as usize),
+        10 => (WM_APP_LANGUAGE, Language::Ru as usize),
+        11 => (WM_APP_LANGUAGE, Language::En as usize),
+        12 => (WM_APP_MENUS, 0),
         _ => return None,
     })
 }
@@ -198,9 +205,12 @@ mod tests {
             assert_eq!(does, [
                 (say(s::TRAY_SWITCH), Some(Mode::Switched { blocked: false }), None),
                 ("", None, None),
+                (say(s::TRAY_AQUARIUM), None, Some((WM_APP_LIGHT, Look::Aquarium as usize))),
                 (say(s::TRAY_LIGHT), None, Some((WM_APP_LIGHT, Look::Light as usize))),
                 (say(s::TRAY_FROSTED), None, Some((WM_APP_LIGHT, Look::Frosted as usize))),
                 (say(s::TRAY_BBS), None, Some((WM_APP_LIGHT, Look::Bbs as usize))),
+                ("", None, None),
+                (say(s::TRAY_ANIMATION), None, Some((WM_APP_ANIMATION, 0))),
                 (say(s::RENDER_GPU), None, Some((WM_APP_RENDER, Render::Hardware as usize))),
                 (say(s::RENDER_CPU), None, Some((WM_APP_RENDER, Render::Software as usize))),
                 (s::LANGUAGE_RU, None, Some((WM_APP_LANGUAGE, Language::Ru as usize))),
@@ -209,16 +219,28 @@ mod tests {
                 ("", None, None),
                 (say(s::TRAY_EXIT), Some(Mode::Exited), None),
             ]);
-            assert_eq!([5, 6, 7, 8].map(|n: usize| lines[n].checked), [false, true, ru, !ru]);
+            assert_eq!([8, 9, 10, 11].map(|n: usize| lines[n].checked), [false, true, ru, !ru]);
         }
     }
 
     #[test]
     fn only_the_look_in_use_is_marked() {
-        for (look, want) in [(Look::Light, [true, false, false]), (Look::Frosted, [false, true, false]), (Look::Bbs, [false, false, true])] {
+        for (look, want) in [(Look::Aquarium, 0), (Look::Light, 1), (Look::Frosted, 2), (Look::Bbs, 3)] {
             light::choose(look);
             let style = items(s::TRAY_SWITCH, Render::Hardware, false).swap_remove(2);
-            assert_eq!((style.label.as_str(), style.sub.iter().map(|i| i.checked).collect::<Vec<_>>()), ("Style", want.to_vec()));
+            assert_eq!((style.label.as_str(), (0..4).filter(|&n| style.sub[n].checked).collect::<Vec<_>>()), ("Style", vec![want]));
+        }
+    }
+
+    #[test]
+    fn animation_can_be_chosen_in_the_aquarium_only_and_keeps_its_tick() {
+        for on in [Animation::Off, Animation::On] {
+            light::animate(on);
+            for look in [Look::Aquarium, Look::Light, Look::Frosted, Look::Bbs] {
+                light::choose(look);
+                let line = items(s::TRAY_SWITCH, Render::Hardware, false).swap_remove(2).sub.pop().unwrap();
+                assert_eq!((line.label.as_str(), line.checked, line.grayed), ("Animation", on == Animation::On, look != Look::Aquarium));
+            }
         }
     }
 

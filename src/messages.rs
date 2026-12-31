@@ -41,6 +41,12 @@ pub const WM_APP_MENUS: u32 = WM_APP + 15;
 /// wParam = `Look` discriminant chosen in the tray menu; the app saves it and applies it.
 pub const WM_APP_LIGHT: u32 = WM_APP + 17;
 
+/// "Animation" chosen in the tray menu: the app turns it on or off and saves it.
+pub const WM_APP_ANIMATION: u32 = WM_APP + 18;
+
+/// From the drawing thread of the look "Aquarium": the graphics card was lost while its glass was seen.
+pub const WM_APP_GLASS: u32 = WM_APP + 16;
+
 /// The saved `away::Mode` changed: the app takes it over.
 pub const WM_APP_MODE: u32 = WM_APP + 13;
 

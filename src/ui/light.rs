@@ -12,11 +12,12 @@ use windows::Win32::UI::Accessibility::{HCF_HIGHCONTRASTON, HIGHCONTRASTW};
 use windows::Win32::UI::WindowsAndMessaging::{SPI_GETHIGHCONTRAST, SystemParametersInfoW};
 use windows::core::{Interface, Result};
 
-use crate::config::Look;
+use crate::config::{Animation, Look};
 
 thread_local! {
     /// The choice in the tray menu.
     static CHOSEN: Cell<Look> = const { Cell::new(Look::Light) };
+    static ANIMATION: Cell<Animation> = const { Cell::new(Animation::On) };
     /// The look in use, as of the last `refresh`.
     static LOOK: Cell<Look> = const { Cell::new(Look::Light) };
 }
@@ -31,6 +32,14 @@ pub fn choose(look: Look) {
     refresh();
 }
 
+pub fn animation() -> Animation {
+    ANIMATION.get()
+}
+
+pub fn animate(on: Animation) {
+    ANIMATION.set(on);
+}
+
 pub fn look() -> Look {
     LOOK.get()
 }
@@ -42,7 +51,12 @@ pub fn on() -> bool {
 
 /// Before a menu opens: in a contrast theme it is the plain look, which brings no colours of its own.
 pub fn refresh() {
-    LOOK.set(if contrast_theme() { Look::Frosted } else { chosen() });
+    LOOK.set(match chosen() {
+        _ if contrast_theme() => Look::Frosted,
+        // Where "Aquarium" cannot be drawn this is what is seen.
+        Look::Aquarium => Look::Light,
+        look => look,
+    });
 }
 
 pub fn contrast_theme() -> bool {

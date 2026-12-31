@@ -8,6 +8,9 @@
 | `menulook.rs` | The look of every popup menu |
 | `menubbs.rs` | The lists in the look "BBS 90s": a part of `menulook.rs`, which asks `in_bbs()` |
 | `light.rs` | Which look is chosen and which is in use; for "living light" the colour of an icon, the light and the lit edges; used by the panel and the menus |
+| `aqua/` | The look "Aquarium": window, thread and drawing ([guide](aqua/AGENTS.md)) |
+| `water.rs` | The one glass of "Aquarium" as the UI thread holds it: is it in use, open, close, what is lit |
+| `menuaqua.rs` | The lists in "Aquarium": a part of `menulook.rs`, tells the glass what the empty menus of Windows hold |
 | `bbs.rs` | The look "BBS 90s": colours, the pixel font, a picture for each glyph of the icon font, icons in dots |
 | `sheet.rs` | The glass under a menu, a window of its own |
 | `tray.rs` | The tray icon and its menu; `popup` counts its lines, those of the submenus too, so a new line moves the numbers in `mode` and `setting`; the switch runs on its own thread, because UAC waits |
@@ -23,8 +26,9 @@
   look at the joint through a magnifier, on both sides.
 - In "BBS 90s" a list lets the blue of the panel's row through its line. A list inside a list has no line along its parent, whose own line
   stays: one line between the two.
-- There are three looks: `light::on()`, `bbs::on()`, and the plain one where both are false, also in a contrast theme. In the plain one every
-  pixel stays as it was, so whatever is new asks for its look; look at all three.
+- There are four looks: `water::on()`, `light::on()`, `bbs::on()`, and the plain one where all are false, also in a contrast theme. `light::chosen()` says
+  "Aquarium" also where it could not be drawn and "Living light" is seen: ask `water::on()`. In the plain one every
+  pixel stays as it was, so whatever is new asks for its look; look at all four.
 - A new glyph of the icon font needs a picture in `bbs.rs`; a test names the one that has none.
 - The panel hears of another look when it opens: `show` calls `light::refresh`. Nothing is sent to it when one is chosen.
 - The light follows the pointer, not the selection, which waits while the pointer may be heading for an open list. The row it has left

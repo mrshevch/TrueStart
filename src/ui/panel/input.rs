@@ -14,6 +14,7 @@ use crate::config::PinnedProgram;
 use crate::messages::WM_APP_PLACE;
 use crate::ui::layout::{self, Nav, RowKind};
 use crate::ui::light;
+use crate::ui::water;
 use crate::ui::menus::{launch_of, launch_target, menu_delay};
 use crate::win::{clipboard_text, post_box};
 
@@ -39,7 +40,9 @@ impl Panel {
                 unsafe {
                     let _ = ValidateRect(Some(self.hwnd), None);
                 }
-                if self.visible {
+                if self.wet {
+                    self.clear();
+                } else if self.visible {
                     self.paint();
                 }
             }
@@ -56,6 +59,7 @@ impl Panel {
                 if self.last_mouse.replace((sp.x, sp.y)) == Some((sp.x, sp.y)) {
                     return Some(LRESULT(0));
                 }
+                water::pointer(Some(sp));
                 if wp.0 & MK_LBUTTON == 0 {
                     // The release went elsewhere, for example to the UAC desktop.
                     if self.end_drag(false) {
@@ -81,7 +85,7 @@ impl Panel {
                 // The row first, then the picture: otherwise the light jumps back to the old row for one frame.
                 let (ahead, was) = (self.ahead.take().is_some(), self.hot);
                 self.set_hot(hit);
-                if self.hot == was && (ahead || moved && light::on() && hit.is_some() && hit == was) {
+                if self.hot == was && (ahead || moved && light::on() && !self.wet && hit.is_some() && hit == was) {
                     self.paint();
                 }
             }
@@ -119,6 +123,7 @@ impl Panel {
                 // SAFETY: a valid out pointer and plain queries.
                 if unsafe { GetCursorPos(&mut pt).is_err() || WindowFromPoint(pt) != self.hwnd } {
                     self.ahead = None;
+                    water::pointer(None);
                     self.set_hot(None);
                 }
             }
@@ -142,6 +147,7 @@ impl Panel {
                 let (x, y) = xy();
                 self.end_drag(false);
                 self.pressed = layout::hit(&self.rows, x, y);
+                water::press(true);
                 if let Some(r) = self.pressed.map(|i| self.rows[i])
                     && (matches!(r.kind, RowKind::Frequent(_)) || matches!(r.kind, RowKind::PinnedProgram(_)) && self.pins_shown() > 1)
                 {
@@ -152,6 +158,7 @@ impl Panel {
             }
             WM_LBUTTONUP => {
                 let (x, y) = xy();
+                water::press(false);
                 self.drag_to(y);
                 if self.end_drag(true) {
                     self.paint();
@@ -163,6 +170,7 @@ impl Panel {
                 }
             }
             WM_CAPTURECHANGED => {
+                water::press(false);
                 if self.end_drag(false) {
                     self.paint();
                 }
@@ -177,6 +185,7 @@ impl Panel {
                 if (VK_PRIOR.0..=VK_DOWN.0).contains(&(wp.0 as u16)) {
                     self.light_x = None;
                     self.ahead = None;
+                    water::pointer(None);
                 }
                 // SAFETY: plain query.
                 if VIRTUAL_KEY(wp.0 as u16) == VK_INSERT && unsafe { GetKeyState(VK_SHIFT.0 as i32) } < 0 {
@@ -251,7 +260,7 @@ impl Panel {
         Some(LRESULT(0))
     }
 
-    fn moving(&self) -> bool {
+    pub(super) fn moving(&self) -> bool {
         self.drag.is_some_and(|d| d.top.is_some())
     }
 

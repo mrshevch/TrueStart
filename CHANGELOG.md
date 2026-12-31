@@ -6,11 +6,16 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 
 ### Added
 
-- A new look, "Living light". The rim of the menu bends what lies behind it like a lens, and the row under the pointer glows in the colour of
+- A new look, "Aquarium", and the one to start with: whoever has not chosen a look gets it. The menu is frosted glass filled with deep blue
+  water, bright blue over something bright, and what moves behind it is seen through it. One clear capsule with oil in it glides to the row under
+  the pointer, and the oil has the colour of the icon. A list grows out of the glass like a drop of water and can be read after 0.38 s.
+- "Animation" in "Style" turns the motion of "Aquarium" off, and lists are there at once. Windows' own switch for animations does not count here.
+- Where "Aquarium" cannot be drawn, for example without a graphics card, the menu opens in "Living light".
+- A second look, "Living light". The rim of the menu bends what lies behind it like a lens, and the row under the pointer glows in the colour of
   its icon. The light follows the pointer, in the menu and in all its lists. Text, layout and sizes are as before.
 - "BBS 90s", a look like the bulletin boards of the 1990s: black, the 16 colours of DOS, its pixel font, and every icon in dots. It is also
   the fastest one: the menu is there after about 2 ms, instead of 12 with frosted glass.
-- "Style" in the menu of the icon near the clock chooses between "Living light", which is the one to start with, "Frosted glass", the
+- "Style" in the menu of the icon near the clock chooses between "Aquarium", "Living light", "Frosted glass", the
   earlier look, and "BBS 90s". The choice is kept.
 - "Recent files" stands above the folders in the right column: the 15 newest files of the pinned folders and of the folders right inside
   them, new and changed ones, each with the name of its folder. TrueStart looks for them itself when the menu opens; the history of
@@ -58,7 +63,9 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 - "All apps" appears after about 0.025 s and is complete after about 0.045 s, instead of 0.013 s, and lists are a little wider. With a large text size and very
   many programs its text is smaller than elsewhere, so that all of them are on the screen.
 - With the new look the menu appears after about 0.024 s instead of 0.010 s, 0.028 s at worst. With the earlier look it is as fast as before.
-- About 5 MB more memory while the menu is open; hidden, no more than before.
+- About 5 MB more memory while the menu is open, about 10 MB more in "Aquarium"; hidden, no more than before. "Aquarium" also takes about
+  100 MB of the memory of the graphics card on a 4K screen at 200%.
+- In "Aquarium" the menu appears after about 0.018 s, and after about 0.028 s the first time after a minute.
 - The [website](https://mrshevch.github.io/TrueStart/) looks like Windows 11: frosted glass, a taskbar to move between the sections, always
   dark, and the same on 1080p, 2K and 4K screens.
 

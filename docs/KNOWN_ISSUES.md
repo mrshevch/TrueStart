@@ -43,3 +43,16 @@ full screen the taskbar appears.
 `SetWindowPos` reports success, and Explorer undoes it.
 
 **How to see it.** Put a window with `WS_EX_TOPMOST` over the whole screen and press Win.
+
+## "Aquarium" misses three of its own limits
+
+Found on 2026-12-31, in the version after 0.2.0. Windows 11 26100, 4K at 200%, 144 Hz. The user knows them and left them.
+
+| What | Limit | Measured | Why it stays |
+|---|---|---|---|
+| A video behind the menu is seen late through the glass | 2 frames | Up to 32 ms, 4 to 5 frames | Windows makes this picture; "Living light" is up to 36 ms late |
+| Private memory from the 50th to the 100th opening with lists | 1 MB more, never over 30 MB | 1.9 MB more, over 30 MB for a moment | "Living light" grows in the same way; a minute after closing 0.1 MB is left |
+| The first opening after the memory went back to Windows | 6 ms later than an ordinary one | 6.3 to 10.4 ms: 28 ms instead of 18 to 22 | See below |
+
+**What was tried for the last one, without success.** Drawing a frame nobody sees right after the memory went back: as late as before, and 5 to 11 MB stay
+in use. Keeping the live background from the last opening. Waking the graphics driver while the screen is copied.

@@ -2,13 +2,14 @@
 
 use std::cell::{Cell, RefCell};
 use std::ffi::c_void;
+use std::time::Instant;
 
 use windows::Foundation::Numerics::Vector2;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Direct2D::Common::*;
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::Graphics::DirectWrite::*;
-use windows::Win32::Graphics::Dwm::{DwmExtendFrameIntoClientArea, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND};
+use windows::Win32::Graphics::Dwm::{DwmExtendFrameIntoClientArea, DWMWA_BORDER_COLOR, DWMNCRP_DISABLED, DWMWA_COLOR_NONE, DWMWA_NCRENDERING_POLICY, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND};
 use windows::Win32::Graphics::Dxgi::Common::DXGI_FORMAT_B8G8R8A8_UNORM;
 use windows::Win32::Graphics::Gdi::*;
 use windows::Win32::Graphics::Imaging::*;
@@ -23,16 +24,19 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{Interface, PCWSTR, PWSTR, Result, w};
 
 use super::icons::{self, Key};
-use super::{bbs, light};
+use super::{bbs, light, water};
 use super::panel::{CORNER, DIM, EDGE, LIT, SMALL, TEXT, WASH, dwm_set};
 use super::sheet::{self, Sheet};
 use super::strings as s;
 
 #[path = "menubbs.rs"]
 mod menubbs;
+#[path = "menuaqua.rs"]
+mod menuaqua;
+pub use menuaqua::{above, dried, mute, wet};
 
 /// One menu item.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub struct Item {
     pub label: String,
     /// Dimmed at the right end: the folder of a recent file.
@@ -116,6 +120,10 @@ struct Win {
     at: RECT,
     joint: Option<Joint>,
     sheet: Option<Sheet>,
+    /// In the look "Aquarium": what it grows from, since when it is there, and whether a click has to wait until it can be read.
+    hangs: Option<super::aqua::From>,
+    born: Instant,
+    guarded: bool,
 }
 
 /// Where a list has grown out of a row, with which it is one shape.
@@ -264,12 +272,24 @@ struct Look {
     hooks: Vec<HHOOK>,
     /// The pointer since its last move, screen px; None after a key: then the light stands at the icon.
     pointer: Option<POINT>,
+    /// The look "Aquarium": the menus are empty, the glass above them shows everything. See `menuaqua.rs`.
+    wet: bool,
+    above: Option<RECT>,
+    /// The last place of the pointer, also after a key.
+    rested: Option<POINT>,
+    /// The press that did not count, whose release must not either.
+    muted: bool,
+    /// The sheet of a menu without a panel is there, or it could not be drawn.
+    poured: bool,
+    dried: bool,
 }
 
 thread_local! {
     static LOOK: RefCell<Option<Look>> = const { RefCell::new(None) };
     /// "Simple menus" in the tray menu: opaque and square, as up to 0.2.0.
     static SIMPLE: Cell<bool> = const { Cell::new(false) };
+    /// A whole menu window is painting, not one row that has changed.
+    static PAINTING: Cell<bool> = const { Cell::new(false) };
 }
 
 fn with<R>(f: impl FnOnce(&mut Look) -> Option<R>) -> Option<R> {
@@ -295,22 +315,34 @@ pub fn icon_px(dpi: u32) -> u32 {
 }
 
 /// While it lives, the menus of this thread get the look; a menu on top of another one shares it.
-pub struct Dressed(bool);
+pub struct Dressed {
+    outer: bool,
+    /// It has the glass for itself, without the panel.
+    alone: bool,
+}
 
 pub fn dress(at: POINT) -> Option<Dressed> {
     let outer = LOOK.with(|l| l.borrow().is_none());
     if outer {
         light::refresh();
+        let dressed = Dressed { outer, alone: !simple() && water::ready() };
+        if dressed.alone {
+            water::claim();
+        }
         let look = Look::new(at).ok()?;
         LOOK.with(|l| *l.borrow_mut() = Some(look));
+        return Some(dressed);
     }
-    Some(Dressed(outer))
+    Some(Dressed { outer, alone: false })
 }
 
 impl Drop for Dressed {
     fn drop(&mut self) {
-        if self.0 {
+        if self.outer {
             LOOK.with(|l| l.borrow_mut().take());
+        }
+        if self.alone {
+            water::close();
         }
     }
 }
@@ -330,6 +362,9 @@ fn colours() -> Colours {
         };
         let text = sys(COLOR_WINDOWTEXT);
         return Colours { bg: sys(COLOR_WINDOW), hot: sys(COLOR_HIGHLIGHT), line: text, text, hot_text: sys(COLOR_HIGHLIGHTTEXT), off: sys(COLOR_GRAYTEXT), contrast: true };
+    }
+    if wet() {
+        return Colours { bg: grey(0.0, 0.0), hot: LIT, line: grey(1.0, 0.12), text: grey(1.0, 1.0), hot_text: grey(1.0, 1.0), off: grey(1.0, 0.5), contrast: false };
     }
     // Before the question for the glass, which would make it.
     if in_bbs() {
@@ -727,6 +762,10 @@ impl Look {
 
     /// The light goes with the pointer: Windows itself paints a row again only when another one is selected.
     fn follow(&mut self, to: Option<POINT>) -> Option<()> {
+        if self.wet {
+            self.swim(to);
+            return None;
+        }
         if !self.lit() {
             return None;
         }
@@ -839,7 +878,8 @@ impl Look {
             let text_scale = scale * text_size();
             let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
             GetMonitorInfoW(monitor, &mut mi).ok()?;
-            let work = ((mi.rcWork.right - mi.rcWork.left) as f32, (mi.rcWork.bottom - mi.rcWork.top) as f32);
+            let around = if wet() { 2.0 * (menuaqua::RING * scale).round() } else { 0.0 };
+            let work = ((mi.rcWork.right - mi.rcWork.left) as f32 - around, (mi.rcWork.bottom - mi.rcWork.top) as f32 - around);
 
             let dw: IDWriteFactory = DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
 
@@ -866,6 +906,12 @@ impl Look {
                 wins: Vec::new(),
                 hooks: Vec::new(),
                 pointer: None,
+                wet: wet(),
+                above: None,
+                rested: None,
+                muted: false,
+                poured: false,
+                dried: false,
                 colours,
             };
             if look.framed() {
@@ -899,6 +945,14 @@ impl Look {
         // For one row that has changed Windows asks for all of them.
         // SAFETY: a plain query on the DC the menu gave us.
         if !unsafe { RectVisible(dis.hDC, &r) }.as_bool() {
+            return Ok(());
+        }
+        if self.wet {
+            // SAFETY: the DC the menu gave us for this item. Black without alpha is nothing, and Windows draws no arrow there.
+            unsafe {
+                let _ = PatBlt(dis.hDC, r.left, r.top, r.right - r.left, r.bottom - r.top, BLACKNESS);
+                let _ = ExcludeClipRect(dis.hDC, r.left, r.top, r.right, r.bottom);
+            }
             return Ok(());
         }
         let (w, h) = (r.right - r.left, r.bottom - r.top);
@@ -1091,13 +1145,18 @@ unsafe extern "system" fn on_message(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
             with(|l| l.follow(None));
         }
         if code == HC_ACTION as i32 && m.message == WM_MOUSEMOVE {
-            with(|l| if l.under(m.pt).is_none() { l.follow(None) } else { None });
+            with(|l| if l.under(m.pt).is_none() { l.follow(l.wet.then_some(m.pt)) } else { None });
         }
         if code == HC_ACTION as i32
             && ((WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m.message) || (WM_NCMOUSEMOVE..=WM_NCMBUTTONDBLCLK).contains(&m.message))
             && let Some(at) = with(|l| l.wins.iter().rev().map(|w| w.at).find(|r| PtInRect(r, m.pt).as_bool()))
         {
-            let (fx, fy) = (GetSystemMetrics(SM_CXFIXEDFRAME), GetSystemMetrics(SM_CYFIXEDFRAME));
+            if m.message == WM_LBUTTONDOWN || m.message == WM_LBUTTONUP {
+                water::press(m.message == WM_LBUTTONDOWN);
+            }
+            // In "Aquarium" the rows do not reach the edge, but answer up to there.
+            let ring = with(|l| l.wet.then(|| l.ring())).unwrap_or_default();
+            let (fx, fy) = (GetSystemMetrics(SM_CXFIXEDFRAME).max(ring), GetSystemMetrics(SM_CYFIXEDFRAME).max(ring));
             let to = POINT { x: m.pt.x.clamp(at.left + fx, at.right - fx - 1), y: m.pt.y.clamp(at.top + fy, at.bottom - fy - 1) };
             let (x, y) = (m.lParam.0 as i16 as i32 + to.x - m.pt.x, (m.lParam.0 >> 16) as i16 as i32 + to.y - m.pt.y);
             m.lParam = LPARAM(((y << 16) | (x & 0xFFFF)) as isize);
@@ -1125,6 +1184,7 @@ unsafe extern "system" fn on_create(code: i32, wp: WPARAM, lp: LPARAM) -> LRESUL
 unsafe extern "system" fn on_menu_window(h: HWND, msg: u32, wp: WPARAM, lp: LPARAM, id: usize, _: usize) -> LRESULT {
     // SAFETY: a menu window of this thread; the subclass goes away before the window does.
     unsafe {
+        let ring = with(|l| l.wet.then(|| l.ring()));
         match msg {
             WM_NCDESTROY => {
                 part(h);
@@ -1132,6 +1192,20 @@ unsafe extern "system" fn on_menu_window(h: HWND, msg: u32, wp: WPARAM, lp: LPAR
             }
             WM_WINDOWPOSCHANGED if (*(lp.0 as *const WINDOWPOS)).flags.contains(SWP_HIDEWINDOW) => part(h),
             WM_WINDOWPOSCHANGING => place(h, &mut *(lp.0 as *mut WINDOWPOS)),
+            WM_NCCALCSIZE if ring.is_some() => {
+                // The new place is the first thing in both forms of the message.
+                let _ = InflateRect(&mut *(lp.0 as *mut RECT), -ring.unwrap_or_default(), -ring.unwrap_or_default());
+                return LRESULT(0);
+            }
+            WM_NCPAINT if ring.is_some() => {
+                // Nothing is seen there either: the corners of the glass are round.
+                let dc = GetWindowDC(Some(h));
+                let mut r = RECT::default();
+                let _ = GetWindowRect(h, &mut r);
+                let _ = PatBlt(dc, 0, 0, r.right - r.left, r.bottom - r.top, BLACKNESS);
+                ReleaseDC(Some(h), dc);
+                return LRESULT(0);
+            }
             // No frame around the rows: their colour reaches the edge of the shape.
             WM_NCCALCSIZE | WM_NCPAINT => return LRESULT(0),
             _ => {}
@@ -1143,15 +1217,26 @@ unsafe extern "system" fn on_menu_window(h: HWND, msg: u32, wp: WPARAM, lp: LPAR
                 Some(())
             });
         }
+        PAINTING.set(msg == WM_PAINT);
         let r = DefSubclassProc(h, msg, wp, lp);
+        PAINTING.set(false);
+        if ring.is_some() && msg == WM_WINDOWPOSCHANGED {
+            water::raise();
+        }
         if msg == WM_CREATE && with(|l| Some(l.framed())) == Some(true) {
             // What we draw keeps its transparency, over the sheet of glass under the menu.
             let _ = DwmExtendFrameIntoClientArea(h, &MARGINS { cxLeftWidth: -1, cxRightWidth: -1, cyTopHeight: -1, cyBottomHeight: -1 });
             let _ = dwm_set(h, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0);
             // We draw the rim: that of DWM lies beside the fill, not on it, and does not open at a joint.
             let _ = dwm_set(h, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE as i32);
+            if ring.is_some() {
+                // No shadow either.
+                let _ = dwm_set(h, DWMWA_NCRENDERING_POLICY, DWMNCRP_DISABLED.0);
+            }
         }
-        if msg == WM_PAINT {
+        if msg == WM_PAINT && ring.is_some() {
+            menuaqua::painted(h);
+        } else if msg == WM_PAINT {
             with(|l| l.blank(h));
         }
         r
@@ -1163,11 +1248,11 @@ unsafe fn place(h: HWND, p: &mut WINDOWPOS) {
     // SAFETY: queries on a menu window of this thread, and valid out pointers.
     unsafe {
         let menu = HMENU(SendMessageW(h, MN_GETHMENU, None, None).0 as _);
-        let Some(power) = with(|l| Some(l.power.as_ref().map(|p| p.at))) else { return };
+        let Some((power, ring)) = with(|l| Some((l.power.as_ref().map(|p| p.at), if l.wet { l.ring() } else { 0 }))) else { return };
         let (fx, fy) = (GetSystemMetrics(SM_CXFIXEDFRAME), GetSystemMetrics(SM_CYFIXEDFRAME));
         let (sized, moved) = (!p.flags.contains(SWP_NOSIZE), !p.flags.contains(SWP_NOMOVE));
         if sized {
-            (p.cx, p.cy) = power.map_or((p.cx - 2 * fx, p.cy - 2 * fy), |r| (r.right - r.left, r.bottom - r.top));
+            (p.cx, p.cy) = power.map_or((p.cx + 2 * (ring - fx), p.cy + 2 * (ring - fy)), |r| (r.right - r.left, r.bottom - r.top));
         } else if moved {
             let mut r = RECT::default();
             let _ = GetWindowRect(h, &mut r);
@@ -1178,7 +1263,10 @@ unsafe fn place(h: HWND, p: &mut WINDOWPOS) {
         }
         // The rows stay where Windows wants them. The power list has to lie on its button: Windows adds a column for check
         // marks to every owner-drawn menu and tells its width nowhere.
-        let mut at = power.unwrap_or(RECT { left: p.x + fx, top: p.y + fy, right: p.x + fx + p.cx, bottom: p.y + fy + p.cy });
+        let mut at = power.unwrap_or({
+            let (x, y) = (p.x + fx - ring, p.y + fy - ring);
+            RECT { left: x, top: y, right: x + p.cx, bottom: y + p.cy }
+        });
         // The row it grows from, the menu window of that row, and whether that one stands on the left of its own row.
         let from = with(|l| {
             if let Some(r) = l.root.as_ref().filter(|r| r.menu == menu) {
@@ -1190,8 +1278,10 @@ unsafe fn place(h: HWND, p: &mut WINDOWPOS) {
             GetMenuItemRect(Some(parent.hwnd), parent.menu, l.rows[from].pos, &mut row).ok()?;
             Some((Some(from), row, parent.joint.as_ref().is_some_and(|j| j.left)))
         });
-        let mut joint = None;
-        if let Some((from, row, left_first)) = from {
+        let (mut joint, mut hangs) = (None, None);
+        if let Some(moored) = with(|l| l.wet.then(|| l.moor(at, from))) {
+            (at, joint, hangs) = moored;
+        } else if let Some((from, row, left_first)) = from {
             let mut mi = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
             let _ = GetMonitorInfoW(MonitorFromRect(&row, MONITOR_DEFAULTTONEAREST), &mut mi);
             if let Some((r, left)) = beside(row, (at.right - at.left, at.bottom - at.top), mi.rcWork, left_first) {
@@ -1202,8 +1292,12 @@ unsafe fn place(h: HWND, p: &mut WINDOWPOS) {
         (p.x, p.y, p.cx, p.cy) = (at.left, at.top, at.right - at.left, at.bottom - at.top);
         part(h);
         with(|l| {
-            l.wins.push(Win { hwnd: h, menu, at, joint, sheet: None });
-            if l.glass() {
+            // Where a list covers the pointer, a click may have been meant for what was there.
+            let mut pt = POINT::default();
+            let _ = GetCursorPos(&mut pt);
+            let guarded = hangs.is_some() && (l.above.is_some() || PtInRect(&at, pt).as_bool());
+            l.wins.push(Win { hwnd: h, menu, at, joint, sheet: None, hangs, born: Instant::now(), guarded });
+            if l.glass() && !l.wet {
                 let w = l.wins.last()?;
                 let sheet = Sheet::new(at, l.round() as f32, l.square(w));
                 l.wins.last_mut()?.sheet = sheet;
@@ -1235,6 +1329,9 @@ fn part(h: HWND) {
     with(|l| {
         let i = l.wins.iter().position(|w| w.hwnd == h)?;
         let gone = l.wins.remove(i);
+        if l.wet {
+            menuaqua::parted(l, &gone);
+        }
         l.repaint_row(gone.joint.as_ref()?.from?);
         Some(())
     });
@@ -1305,11 +1402,11 @@ pub fn measure(mis: &mut MEASUREITEMSTRUCT) -> Option<LRESULT> {
             l.max_text = (row.menu, cut(&texts, l.per_col, max_text(l.work.0, l.scale, l.text_scale), l.scale, l.work.0));
         }
         mis.itemWidth = (l.insets(&row.item).1 + row.width.min(l.max_text.1)).ceil() as u32 + 1;
-        let px = if row.item.glyph.is_some() { 36.0 } else { ROW } * l.text_scale;
+        let px = if row.item.glyph.is_some() || row.item.power.is_some() { 36.0 } else { ROW } * l.text_scale;
         mis.itemHeight = if row.item.separator { 9.0 * l.scale } else { px }.round() as u32;
         // A list of one row is as high as the panel's row beside it: no step.
         // SAFETY: plain query on a menu of ours.
-        if let Some(r) = l.root.as_ref().filter(|r| r.menu == row.menu && l.framed() && unsafe { GetMenuItemCount(Some(r.menu)) } == 1) {
+        if let Some(r) = l.root.as_ref().filter(|r| r.menu == row.menu && l.framed() && !l.wet && unsafe { GetMenuItemCount(Some(r.menu)) } == 1) {
             mis.itemHeight = mis.itemHeight.max((r.row.bottom - r.row.top) as u32);
         }
         Some(LRESULT(1))
@@ -1321,8 +1418,21 @@ pub fn draw(dis: &DRAWITEMSTRUCT) -> Option<LRESULT> {
         let _ = l.draw(dis);
         Some(())
     })?;
+    if wet() && !PAINTING.get() {
+        menuaqua::redrawn();
+    }
     shown(HMENU(dis.hwndItem.0));
     Some(LRESULT(1))
+}
+
+/// A menu at `at` as if it were open; with `row` it is the list of the line that lies there.
+#[cfg(test)]
+pub fn pretend_open(menu: HMENU, at: RECT, row: Option<RECT>) {
+    let joint = row.map(|row| Joint { left: false, row, from: with(|l| l.rows.iter().position(|r| r.popup == Some(menu))) });
+    with(|l| {
+        l.wins.push(Win { hwnd: HWND::default(), menu, at, joint, sheet: None, hangs: None, born: Instant::now(), guarded: false });
+        Some(())
+    });
 }
 
 #[cfg(test)]

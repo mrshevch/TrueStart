@@ -27,8 +27,10 @@ English or Russian.
 - **Recent files.** The 15 newest files of your pinned folders, without the history of Windows.
 - **All programs in one cascading menu**, and the ones you use most right in front of you.
 - **Type to search** installed programs and Windows settings. Files are handed to File Explorer.
+- **Aquarium.** The menu is frosted glass filled with blue water. A clear capsule of oil glides to the row under the pointer, and lists
+  grow like drops. One click stops the motion.
 - **Living light.** The rim of the menu bends what lies behind it like a lens, and each row glows in the colour of its icon. A
-  plain dark look is one click away.
+  plain dark look is there as well.
 - **BBS 90s.** A look like the bulletin boards of the 1990s: black, 16 colours, the pixel font of DOS. It is also the fastest: the
   menu is there after about 2 ms.
 - **Light.** About 3 MB of memory once hidden for a minute.
@@ -56,12 +58,12 @@ Windows Start menu comes back, and your settings stay in `%APPDATA%\TrueStart\co
 
 ## Compared with the built-in Start menu
 
-Measured 2026-12-21 on one PC (Windows 11 Pro 26100, 4K at 200%) as private working set, the figure Task
+Measured 2026-12-21, "Aquarium" 2026-12-31, on one PC (Windows 11 Pro 26100, 4K at 200%) as private working set, the figure Task
 Manager shows. Expect other numbers elsewhere.
 
 | | TrueStart | Windows 11 Start + Search |
 |---|---|---|
-| Memory | about 15 MB in use, about 3 MB hidden | about 194 MB |
+| Memory | about 25 MB in use, 15 MB in the plain look, about 3 MB hidden | about 194 MB |
 | Processes | 2 | 8 |
 | Typed letter to results | 8 ms | 50 ms |
 | CPU time per opening and closing | about 30 ms | about 145 ms |

@@ -29,6 +29,7 @@ use crate::catalog::recent;
 use crate::input::hooks;
 use crate::ui::icons::{self, Key};
 use crate::ui::menulook::{self, Item};
+use crate::ui::water;
 use crate::config::pins::{self, Dir};
 use crate::win::known_folder;
 
@@ -554,17 +555,21 @@ unsafe extern "system" fn filter(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     if code == MSGF_MENU as i32 {
         // SAFETY: for WH_MSGFILTER, lp points at the MSG being processed.
         let msg = unsafe { &*(lp.0 as *const MSG) };
+        if menulook::mute(msg) {
+            return LRESULT(1);
+        }
         if msg.message == WM_LBUTTONUP && open_dir_under(msg.pt) {
             return LRESULT(1);
         }
         if msg.message == WM_MOUSEMOVE {
             menulook::pointer_moved(msg.pt);
         }
-        if msg.message == WM_MOUSEMOVE
-            && let Some((owner, root)) = with_model(|m| Some((m.owner, m.root)))
-        {
+        if msg.message == WM_MOUSEMOVE {
+            // The menu of the tray icon has no panel to stray from.
+            let root = with_model(|m| Some((m.owner, m.root)));
+            let owner = root.map_or(msg.hwnd, |r| r.0);
             let sub = menulook::off_row(msg.pt);
-            let list = sub.or_else(|| strayed(owner, msg.pt).then(|| menu_rect(root)));
+            let list = sub.or_else(|| root.filter(|_| strayed(owner, msg.pt)).map(|r| menu_rect(r.1)));
             if list.is_none() {
                 LEAVING.set(None);
             }
@@ -665,25 +670,62 @@ fn append(menu: HMENU, items: Vec<Item>, n: &mut usize) {
 
 /// A popup menu at `at` (screen px), also on top of an open cascade; the index of the chosen one, counted as in `append`.
 pub fn popup(owner: HWND, items: Vec<Item>, align: TRACK_POPUP_MENU_FLAGS, at: POINT) -> Option<usize> {
+    track(owner, items.clone(), align, at).unwrap_or_else(|| {
+        // This time as "Living light".
+        water::dry();
+        let n = track(owner, items, align, at).flatten();
+        water::close();
+        n
+    })
+}
+
+/// `None`: the glass of the look "Aquarium" could not be drawn, and nothing was seen.
+fn track(owner: HWND, items: Vec<Item>, align: TRACK_POPUP_MENU_FLAGS, at: POINT) -> Option<Option<usize>> {
     let nested = TRACKING.get();
-    let _dressed = menulook::dress(at)?;
-    // SAFETY: a menu we own, destroyed before return.
+    let Some(_dressed) = menulook::dress(at) else { return Some(None) };
+    // SAFETY: a menu we own, destroyed before return, and a hook of this thread, released with it.
     let cmd = unsafe {
-        let menu = CreatePopupMenu().ok()?;
+        let Ok(menu) = CreatePopupMenu() else { return Some(None) };
         append(menu, items, &mut 0);
         let flags = TPM_RETURNCMD | TPM_NOANIMATION | TPM_RIGHTBUTTON | align | if nested { TPM_RECURSE } else { Default::default() };
         hooks::set_popup_open(true);
+        // A cascade beneath has its own.
+        let hook = if menulook::wet() && !nested { SetWindowsHookExW(WH_MSGFILTER, Some(filter), None, GetCurrentThreadId()).ok() } else { None };
         let cmd = TrackPopupMenuEx(menu, flags.0, at.x, at.y, owner, None).0;
+        if let Some(h) = hook {
+            let _ = UnhookWindowsHookEx(h);
+        }
         hooks::set_popup_open(nested);
         let _ = DestroyMenu(menu);
         cmd
     };
-    (cmd as usize).checked_sub(1)
+    (!menulook::dried()).then_some((cmd as usize).checked_sub(1))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_list_of_the_tray_menu_stays_while_the_pointer_heads_for_it() {
+        let _dressed = menulook::dress(POINT::default()).unwrap();
+        // SAFETY: a menu of ours that is never shown; the hook is called as Windows does it, with a message that outlives the call.
+        unsafe {
+            let menu = CreatePopupMenu().unwrap();
+            append(menu, vec![Item { label: "Style".into(), sub: vec![Item::default()], ..Default::default() }, Item::default()], &mut 0);
+            menulook::pretend_open(menu, RECT { left: 0, top: 0, right: 100, bottom: 60 }, None);
+            menulook::pretend_open(GetSubMenu(menu, 0), RECT { left: 110, top: 0, right: 210, bottom: 200 }, Some(RECT { left: 0, top: 0, right: 100, bottom: 30 }));
+            let held = |x, y| {
+                let m = MSG { message: WM_MOUSEMOVE, pt: POINT { x, y }, ..Default::default() };
+                filter(MSGF_MENU as i32, WPARAM(0), LPARAM(&raw const m as isize)).0 == 1
+            };
+            assert!(!held(40, 15), "on its own line nothing is held back");
+            assert!(held(50, 35) && held(80, 50), "over the next line, on the way to the list");
+            assert!(!held(60, 55), "back again, away from the list");
+            assert!(!held(150, 50), "in the list");
+            let _ = DestroyMenu(menu);
+        }
+    }
 
     #[test]
     fn only_the_way_into_the_cascade_is_towards() {

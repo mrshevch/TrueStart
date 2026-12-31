@@ -265,6 +265,9 @@ impl Panel {
 
     /// Draw; on a lost device (D2DERR_RECREATE_TARGET) recreate the target and draw once more.
     pub(super) fn paint(&mut self) {
+        if self.wet {
+            return self.flow();
+        }
         if let Err(e) = self.ensure_target() {
             return report("render target", Err(e));
         }

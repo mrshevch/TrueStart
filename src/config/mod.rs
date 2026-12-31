@@ -20,6 +20,7 @@ pub struct Config {
     pub language: Language,
     pub menus: Menus,
     pub look: Look,
+    pub animation: Animation,
 }
 
 /// Direct2D render target type. Hardware falls back to software if creation fails.
@@ -53,10 +54,23 @@ pub enum Look {
     Frosted,
     /// A bulletin board of the 1990s: black, 16 colours, the pixel font of DOS.
     Bbs,
+    /// "Living light".
+    Light,
     // Also what an unknown value means, for the same reason as in `Render`.
     #[default]
     #[serde(other)]
-    Light,
+    Aquarium,
+}
+
+/// Does the look "Aquarium" move? Windows' own setting is not asked: some want only this menu to move.
+#[derive(Serialize, Deserialize, Debug, Clone, Copy, PartialEq, Default)]
+#[serde(rename_all = "lowercase")]
+pub enum Animation {
+    Off,
+    // Also what an unknown value means, for the same reason as in `Render`.
+    #[default]
+    #[serde(other)]
+    On,
 }
 
 /// Language of the menu and its messages.
@@ -106,6 +120,7 @@ impl Default for Config {
             language: Language::default(),
             menus: Menus::default(),
             look: Look::default(),
+            animation: Animation::default(),
         }
     }
 }
@@ -296,14 +311,23 @@ mod tests {
     }
 
     #[test]
-    fn the_chosen_look_is_kept_and_anything_else_is_living_light() {
-        for (text, want) in [("version = 3\n", Look::Light), ("look = \"frosted\"\n", Look::Frosted), ("look = \"bbs\"\n", Look::Bbs), ("look = \"nonsense\"\n", Look::Light)] {
+    fn the_chosen_look_is_kept_and_anything_else_is_the_aquarium() {
+        for (text, want) in [("version = 3\n", Look::Aquarium), ("look = \"light\"\n", Look::Light), ("look = \"frosted\"\n", Look::Frosted), ("look = \"bbs\"\n", Look::Bbs), ("look = \"nonsense\"\n", Look::Aquarium)] {
             assert_eq!(parse(text.as_bytes()).unwrap().look, want, "{text}");
         }
-        for look in [Look::Frosted, Look::Bbs] {
+        for look in [Look::Frosted, Look::Bbs, Look::Light, Look::Aquarium] {
             let c = Config { look, ..Default::default() };
             assert_eq!(parse(toml::to_string(&c).unwrap().as_bytes()).unwrap(), c);
         }
+    }
+
+    #[test]
+    fn animation_is_on_until_it_is_turned_off() {
+        for (text, want) in [("version = 3\n", Animation::On), ("animation = \"off\"\n", Animation::Off), ("animation = \"slow\"\n", Animation::On)] {
+            assert_eq!(parse(text.as_bytes()).unwrap().animation, want, "{text}");
+        }
+        let c = Config { animation: Animation::Off, ..Default::default() };
+        assert_eq!(parse(toml::to_string(&c).unwrap().as_bytes()), Some(c));
     }
 
     #[test]
