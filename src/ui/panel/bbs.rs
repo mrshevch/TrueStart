@@ -450,7 +450,7 @@ mod tests {
         p.fonts = Fonts::new(&p.dw, 1.0, false).unwrap();
         for look in [Look::Bbs, Look::Light, Look::Frosted, Look::Bbs] {
             light::choose(look);
-            p.wear();
+            p.wear(false);
             // In a contrast theme it is never worn.
             assert_eq!(p.fonts.bbs, bbs::on(), "{look:?}");
             assert_eq!(bbs::on(), look == Look::Bbs && !light::contrast_theme());
@@ -463,7 +463,7 @@ mod tests {
         let mut p = panel(100);
         for look in [Look::Bbs, Look::Frosted, Look::Bbs, Look::Light] {
             light::choose(look);
-            p.wear();
+            p.wear(false);
             p.hide();
             let mut cloaked = 0u32;
             // SAFETY: plain queries of our own window; the pointer is to a live u32 and its size.
@@ -482,7 +482,7 @@ mod tests {
         let mut p = panel(100);
         for look in [Look::Frosted, Look::Bbs] {
             light::choose(look);
-            p.wear();
+            p.wear(false);
             p.hide();
             p.stand_ready(false);
             let mut cloaked = 0u32;

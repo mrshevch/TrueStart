@@ -172,7 +172,7 @@ mod tests {
 
     fn place(menu: HMENU, at: RECT, joint: Option<Joint>) {
         with(|l| {
-            l.wins.push(Win { hwnd: HWND::default(), menu, at, joint, sheet: None });
+            l.wins.push(Win { hwnd: HWND::default(), menu, at, joint, sheet: None, hangs: None, born: Instant::now(), guarded: false });
             Some(())
         });
     }

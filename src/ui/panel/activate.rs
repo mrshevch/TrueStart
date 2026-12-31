@@ -22,6 +22,7 @@ use crate::ui::light;
 use crate::ui::menulook::{self, Item, PowerRow, Told};
 use crate::ui::menus::{self, CascadeRoot, ContextAction, ContextTarget, Picked};
 use crate::ui::strings as s;
+use crate::ui::water;
 use crate::win::{com_thread, confirm, message, post_box};
 
 fn tell(what: &str, r: Result<()>) {
@@ -203,7 +204,12 @@ impl Panel {
         let _ = unsafe { ClientToScreen(self.hwnd, &mut o) };
         let (left, right) = layout::opened(&r, self.scale(), light::pen(self.scale()));
         let (y, h) = (r.y as i32 + o.y, r.h as i32);
-        let row = RECT { left: left as i32 + o.x, top: y, right: right as i32 + o.x, bottom: y + h };
+        let row = if menulook::wet() {
+            water::root(self.plate_of(i));
+            self.on_screen(r.x, r.y, r.w, r.h)
+        } else {
+            RECT { left: left as i32 + o.x, top: y, right: right as i32 + o.x, bottom: y + h }
+        };
         // The row opens and closes with its list, not before: a slow folder is read first.
         let picked = menus::open_cascade(self.hwnd, row, root, &mut |told| match told {
             Told::Joined(left) => {
@@ -316,6 +322,17 @@ impl Panel {
         let opened = Instant::now();
         let chosen = loop {
             let item = |label: &str, power| Item { label: label.into(), power: Some(power), ..Default::default() };
+            if menulook::wet() {
+                water::root(self.plate_of(row));
+                let _dressed = menulook::dress(pt);
+                menulook::above(self.on_screen(r.x, r.y, r.w, r.h));
+                self.open = Some((row, false));
+                self.paint();
+                let n = menus::popup(self.hwnd, powers.iter().map(|&(_, label, glyph, hue)| item(label, PowerRow::Action(glyph, hue))).collect(), TPM_RIGHTALIGN | TPM_BOTTOMALIGN, pt);
+                self.open = None;
+                self.paint();
+                break n;
+            }
             let items = powers.iter().map(|&(_, label, glyph, hue)| item(label, PowerRow::Action(glyph, hue))).chain([item(s::CLOSE_LIST.get(), PowerRow::Button)]).collect::<Vec<_>>();
             let _dressed = menulook::dress(pt);
             menulook::on_button(button, &items);

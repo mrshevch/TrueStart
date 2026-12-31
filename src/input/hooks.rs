@@ -47,6 +47,10 @@ static PANEL_VISIBLE: AtomicBool = AtomicBool::new(false);
 static PANEL_RECT: [AtomicI32; 4] = [const { AtomicI32::new(0) }; 4];
 // One of our popup menus is open: its clicks lie outside the panel rect but must not close it.
 static POPUP_OPEN: AtomicBool = AtomicBool::new(false);
+// Where lists run back: see `shield`.
+static SHIELDS: Shields = Shields::new();
+// The right (1) or middle (2) button went down there: its release is held back as well.
+static HELD_BACK: AtomicU32 = AtomicU32::new(0);
 // The last real left press (ms, x, y). SECOND_CLICK: it chose something and closed the menu, so a second press right after it
 // is the rest of a double-click.
 static LAST_DOWN: (AtomicU32, AtomicI32, AtomicI32) = (AtomicU32::new(0), AtomicI32::new(0), AtomicI32::new(0));
@@ -98,6 +102,61 @@ pub fn set_panel_rect(r: Option<Rect>) {
 
 pub fn set_popup_open(open: bool) {
     POPUP_OPEN.store(open, Relaxed);
+}
+
+/// A list of the look "Aquarium" still runs back there, though its window is gone: a click on it must not reach what is beneath.
+pub fn shield(r: Option<Rect>) {
+    // SAFETY: plain query.
+    SHIELDS.set(r, unsafe { GetTickCount() });
+}
+
+/// The places of the last lists that ran back, and since when (ms). A list and those that hang from it go together.
+struct Shields {
+    slots: [([AtomicI32; 4], AtomicU32); 8],
+    next: AtomicUsize,
+}
+
+impl Shields {
+    const fn new() -> Self {
+        Shields { slots: [const { ([const { AtomicI32::new(0) }; 4], AtomicU32::new(0)) }; 8], next: AtomicUsize::new(0) }
+    }
+
+    /// None: no list runs back any more.
+    fn set(&self, r: Option<Rect>, now: u32) {
+        let put = |(slot, since): &([AtomicI32; 4], AtomicU32), r: Rect| {
+            slot.iter().zip([r.left, r.top, r.right, r.bottom]).for_each(|(s, v)| s.store(v, Relaxed));
+            since.store(now, Relaxed);
+        };
+        match r {
+            Some(r) => put(&self.slots[self.next.fetch_add(1, Relaxed) % 8], r),
+            None => self.slots.iter().for_each(|s| put(s, Rect::default())),
+        }
+    }
+
+    /// Whether a press at `ms`, `x`, `y` falls on one of them.
+    fn cover(&self, (ms, x, y): (u32, i32, i32)) -> bool {
+        self.slots.iter().any(|(r, since)| {
+            let r = r.each_ref().map(|v| v.load(Relaxed));
+            ms.wrapping_sub(since.load(Relaxed)) <= 250 && (r[0]..r[2]).contains(&x) && (r[1]..r[3]).contains(&y)
+        })
+    }
+}
+
+/// Right and middle button: whether the event is kept from the window beneath. A press on a list that runs back is, and its release.
+fn keep(held: &AtomicU32, msg: u32, shielded: bool) -> bool {
+    let button = if matches!(msg, WM_RBUTTONDOWN | WM_RBUTTONUP) { 1 } else { 2 };
+    match msg {
+        WM_RBUTTONDOWN | WM_MBUTTONDOWN if shielded => {
+            held.fetch_or(button, Relaxed);
+            true
+        }
+        WM_RBUTTONDOWN | WM_MBUTTONDOWN => {
+            held.fetch_and(!button, Relaxed);
+            false
+        }
+        WM_RBUTTONUP | WM_MBUTTONUP => held.fetch_and(!button, Relaxed) & button != 0,
+        _ => false,
+    }
 }
 
 /// The user chose something in the menu, which now closes: see SECOND_CLICK.
@@ -387,7 +446,9 @@ unsafe extern "system" fn ms_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
         } else if m.flags & LLMHF_INJECTED == 0 {
             INPUT_AT.store(m.time, Relaxed);
         }
-        if matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN) && PANEL_VISIBLE.load(Relaxed) && !POPUP_OPEN.load(Relaxed) {
+        let press = matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN);
+        let shielded = press && PANEL_VISIBLE.load(Relaxed) && !POPUP_OPEN.load(Relaxed) && SHIELDS.cover((m.time, m.pt.x, m.pt.y));
+        if press && !shielded && PANEL_VISIBLE.load(Relaxed) && !POPUP_OPEN.load(Relaxed) {
             let r = &PANEL_RECT;
             let (x, y) = (m.pt.x, m.pt.y);
             let inside = x >= r[0].load(Relaxed) && x < r[2].load(Relaxed) && y >= r[1].load(Relaxed) && y < r[3].load(Relaxed);
@@ -396,11 +457,14 @@ unsafe extern "system" fn ms_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
                 post(WM_APP_CLOSE, 0, 0);
             }
         }
+        if m.flags & LLMHF_INJECTED == 0 && keep(&HELD_BACK, msg, shielded) {
+            return LRESULT(1);
+        }
         if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) && !away() {
             // Injected buttons are never swallowed and never touch the press.
             if m.flags & LLMHF_INJECTED == 0 {
                 let (down, helper) = (msg == WM_LBUTTONDOWN, HELPER.load(Relaxed));
-                let second = down && {
+                let second = shielded || down && {
                     let first = (LAST_DOWN.0.swap(m.time, Relaxed), LAST_DOWN.1.swap(m.pt.x, Relaxed), LAST_DOWN.2.swap(m.pt.y, Relaxed));
                     // SAFETY: plain query.
                     SECOND_CLICK.swap(false, Relaxed) && is_second_click(first, (m.time, m.pt.x, m.pt.y), unsafe { GetDoubleClickTime() })
@@ -599,6 +663,39 @@ mod tests {
         assert_eq!(key_event(WM_KEYDOWN), Some(true));
         assert_eq!(key_event(WM_KEYUP), Some(false));
         assert_eq!(key_event(WM_CHAR), None);
+    }
+
+    #[test]
+    fn a_list_running_back_takes_the_click_for_a_quarter_of_a_second() {
+        // The clock runs over in between.
+        let since = u32::MAX - 100;
+        let lists = Shields::new();
+        let at = |ms: u32, x, y| lists.cover((since.wrapping_add(ms), x, y));
+        assert!(!at(0, 0, 0), "no list runs back");
+        lists.set(Some(Rect { left: 100, top: 50, right: 300, bottom: 400 }), since);
+        // The list that hung from it.
+        lists.set(Some(Rect { left: 310, top: 60, right: 500, bottom: 100 }), since);
+        assert!(at(0, 310, 60) && !at(0, 305, 80) && !at(251, 310, 60));
+        for (x, y) in [(100, 50), (299, 399), (200, 200)] {
+            assert!(at(0, x, y) && at(250, x, y), "{x} {y}");
+            assert!(!at(251, x, y), "{x} {y}");
+        }
+        for (x, y) in [(99, 200), (300, 200), (200, 49), (200, 400)] {
+            assert!(!at(0, x, y), "{x} {y}");
+        }
+        lists.set(None, since);
+        assert!(!at(0, 200, 200) && !at(0, 310, 60));
+    }
+
+    #[test]
+    fn a_press_on_a_list_running_back_is_kept_with_its_release() {
+        let held = AtomicU32::new(0);
+        let kept = |msg, shielded| keep(&held, msg, shielded);
+        for (down, up, other) in [(WM_RBUTTONDOWN, WM_RBUTTONUP, WM_MBUTTONUP), (WM_MBUTTONDOWN, WM_MBUTTONUP, WM_RBUTTONUP)] {
+            assert!(kept(down, true) && !kept(other, false) && kept(up, false) && !kept(up, false));
+            assert!(!kept(down, false) && !kept(up, false));
+        }
+        assert!(!kept(WM_LBUTTONDOWN, true) && !kept(WM_MOUSEMOVE, true));
     }
 
     #[test]

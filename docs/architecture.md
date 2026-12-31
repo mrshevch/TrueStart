@@ -20,12 +20,14 @@ screen are in [manual-checks.md](manual-checks.md). Keep this file true when the
 watches the Win key and clicks on Start while an administrator window is in front ([ADR 0002](adr/0002-win-key-over-elevated-windows.md)). It
 ends when the menu ends.
 
-The menu has three threads:
+The menu has these threads:
 
 - **Hook thread:** the low-level keyboard and mouse hooks. Callbacks read cached state and post messages, nothing else:
   Windows silently removes a slow hook. If the pointer has moved without the mouse hook when the menu opens, the hook is
   installed again and `%APPDATA%\TrueStart\mouse-hook.log` gets a line; at 64 KB the file starts afresh.
 - **UI thread:** the panel, popup menus, UI Automation. Nothing slow runs here.
+- **Glass thread:** draws the look "Aquarium", only where that look is in use. It sleeps while nothing moves. An opening waits 0.1 s for it at
+  most, and is "Living light" then ([ADR 0008](adr/0008-aquarium-window-thread-layers.md)).
 - **Workers:** reading the program list, icons, folder names, saving the config, calls into Explorer that start something. They
   post their results as a boxed value. The end of the menu waits for the last save of the config, 2 s at most.
 
@@ -82,7 +84,7 @@ Both mouse buttons open the same menu: "Windows Start menu", which switches to i
 TrueStart"; the settings; and "Exit". The icon is grey while the system Start is in use. It is added again when a new taskbar
 appears.
 
-Every setting is in this menu, none in the panel: "Style" (the three looks, see "Living light" and "BBS 90s"), "Rendering" (GPU or CPU)
+Every setting is in this menu, none in the panel: "Style" (the four looks, see "Aquarium", "Living light" and "BBS 90s", and "Animation", which only "Aquarium" has), "Rendering" (GPU or CPU)
 and "Язык / Language", a submenu each, and "Simple menus", a mark for the look of all menus (see "Look of the menus"). A choice applies at once and is saved, also while the system Start is in use. Without a taskbar there is no icon, so the settings then wait for Explorer.
 
 Switching keeps the menu running, but its hooks let everything pass. Both choices hold until the next sign-in, also after a
@@ -93,7 +95,7 @@ the return puts it back, unless somebody else is signed in. UAC asks each time; 
 ## Panel
 
 - One popup window, created at start and then only shown and hidden. Direct2D and DirectWrite on the system's acrylic. In "BBS 90s" it has
-  no acrylic and opens in another order, see there. What follows about glass and light is not true of that look.
+  no acrylic and opens in another order, see there; in "Aquarium" it is empty. What follows about glass and light is not true of these two.
 - It takes the foreground while cloaked, before its first frame: a window first composed inactive gets solid grey instead
   of acrylic.
 - While the system Start or Search is in front, Windows refuses the foreground to the menu. Every way of opening therefore
@@ -124,9 +126,31 @@ the return puts it back, unless somebody else is signed in. UAC asks each time; 
 - `ui/layout.rs` builds a flat list of rows; mouse, keyboard and drawing all use it.
 - For screen readers the panel is one control named after the selected row.
 
+### Aquarium
+
+The look to start with, also for whoever comes from a version without it; `look = "aquarium"`. One window over the work area, through which the
+pointer goes, shows the panel, all lists and the capsule (`ui/aqua/`, reasons in [ADR 0008](adr/0008-aquarium-window-thread-layers.md)). The
+panel's window and the menus of Windows lie under it, empty, and still get pointer, keys and clicks and speak to screen readers. `ui/water.rs`
+is what the UI thread knows of the glass, `ui/panel/scene.rs` and `ui/menuaqua.rs` tell it what to show.
+
+- Glass at rest shows the live picture behind it, blurred and coloured by Windows, which is a few frames late as in every look. The capsule and
+  a drop in motion bend a still copy of the screen instead, taken once per opening before the menu is seen, never saved, and wiped at closing.
+- The water is dark or bright, chosen at each opening from what lies behind the panel. The live picture is limited in brightness, so white words
+  keep a contrast of 4.5 also when something white appears behind an open menu.
+- The capsule is on what Enter would start; where nothing is chosen there is none. A list can be read after 0.38 s and is at rest after 1 s. A click
+  or a key works on a list from its first moment. For 0.25 s a press where a list runs back is kept from what lies beneath (`hooks::shield`).
+- "Animation" (`animation = "off"`) puts everything at its goal at once. Windows' own switch does not count. Three slow frames in a row do the same
+  until the menu closes.
+- The first frame comes after 18 ms (worst of 40: 26), the first one after the start after 28 ms, and the first one after the memory went back
+  after 28 ms. At rest nothing is drawn; in motion there is a frame for each refresh, about 17% of a core at 144 Hz.
+- Without a graphics card, with "Rendering: CPU", and whenever a call fails, that opening is "Living light"; the next one tries again. If the device is
+  lost while the menu is open, the menu closes. With transparency effects off the water is opaque. A contrast theme gets the plain look, "Simple
+  menus" win in the lists.
+- Compared with the other looks there is one row less on some screens, because the lowest plates need 4 px more.
+
 ### Living light
 
-The look to start with; `look = "frosted"` brings back the plain one, in which every pixel is as it was before. Both are drawn by the same
+`look = "light"`. `look = "frosted"` brings back the plain one, in which every pixel is as it was before. Both are drawn by the same
 code. `ui/light.rs` knows which look is chosen and which is in use: a contrast theme always gets the plain one. The panel asks when it opens.
 
 - The rim of the panel is a lens, 10 px at 100% (`ui/panel/lens.rs`). `show` copies the screen behind the menu once, when the menu has the
@@ -197,7 +221,7 @@ Every popup menu, also that of the tray icon, is the system's own menu dressed b
 submenus and screen readers work as in any Windows menu, and each item keeps its text as the item's string for them.
 
 - While a `Dressed` lives, a hook catches each new menu window, takes away its frame and keeps the transparency of what is drawn
-  in it. What follows about glass is not true of "BBS 90s", whose lists are opaque and square. Under it lies a window of ours with the glass (`ui/sheet.rs`): the picture behind it, blurred by DWM and coloured by the
+  in it. What follows about glass is not true of "BBS 90s", whose lists are opaque and square, nor of "Aquarium", whose lists stay empty and are shown by the glass above them. Under it lies a window of ours with the glass (`ui/sheet.rs`): the picture behind it, blurred by DWM and coloured by the
   compositor just as DWM colours the panel, cut to the menu's outline. DWM's own acrylic can round all corners of a window or none, and
   a list needs both kinds. With transparency effects off, or in battery saver, the glass is plain dark grey; if the compositor is not
   to be had, the menus are the simple ones.
@@ -261,7 +285,8 @@ folder_cascade_cap = 30
 render = "hardware"   # or "software"
 language = "auto"     # as Windows; or "ru", "en"
 menus = "glass"       # or "simple"
-look = "light"        # or "frosted", "bbs"
+look = "aquarium"     # or "light", "frosted", "bbs"
+animation = "on"      # or "off"; only "aquarium" moves
 ```
 
 Pins and usage counts follow in the same file.

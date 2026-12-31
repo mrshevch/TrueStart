@@ -86,6 +86,9 @@ const RESULT_ROW: f32 = 36.0;
 /// The lowest menu (px at 96 DPI) that still shows the five standard folders and every right-column row.
 pub const MIN_H: f32 = 654.0;
 
+/// In the look "Aquarium" the rows lie in raised plates, with this much room on every side.
+pub const TANK: f32 = 4.0;
+
 /// From px at 96 DPI to whole pixels: icons and rims are sharp there only, and a list has to meet its row exactly.
 fn row(s: f32, x: f32, y: f32, w: f32, h: f32, kind: RowKind) -> Row {
     let (left, top) = ((x * s).round(), (y * s).round());
@@ -96,17 +99,27 @@ fn row(s: f32, x: f32, y: f32, w: f32, h: f32, kind: RowKind) -> Row {
 /// The left column has a fixed number of cells: pinned programs take them from the top and
 /// frequent programs fill what is left above "All programs". Row rects are the drawn rects.
 pub fn layout(c: &Counts, scale: f32, h: f32) -> (f32, f32, Vec<Row>) {
+    build(c, scale, h, 0.0)
+}
+
+/// The same for the look "Aquarium", which needs `TANK` more above and below its lowest rows.
+pub fn aquarium(c: &Counts, scale: f32, h: f32) -> (f32, f32, Vec<Row>) {
+    build(c, scale, h, TANK)
+}
+
+/// `t`: the room between the rows and their plates.
+fn build(c: &Counts, scale: f32, h: f32, t: f32) -> (f32, f32, Vec<Row>) {
     let s = scale;
     let w = (h / s * ASPECT).round();
     let left_w = ((w - 2.0 * M - G) * LEFT_SHARE).round();
     let right_x = M + left_w + G;
     let right_w = w - M - right_x;
-    let bottom = h / s - FOOTER;
-    let all_programs = bottom - LEFT_ROW;
+    let bottom = h / s - FOOTER - t;
+    let all_programs = bottom - t - LEFT_ROW;
     let n_p = c.pinned_programs as f32;
     let fits = |n_f: usize| {
         let captions = (c.pinned_programs > 0) as u8 + (n_f > 0) as u8;
-        TOP + captions as f32 * CAPTION + (n_p + n_f as f32) * LEFT_ROW <= all_programs
+        TOP + captions as f32 * CAPTION + (n_p + n_f as f32) * LEFT_ROW <= all_programs - t
     };
     let n_f = (0..=c.frequent).rev().find(|&n| fits(n)).unwrap_or(0);
     let row = |x, y, w, rh, kind| row(s, x, y, w, rh, kind);
@@ -115,15 +128,15 @@ pub fn layout(c: &Counts, scale: f32, h: f32) -> (f32, f32, Vec<Row>) {
     // shortcut: more pins than cells overflow under "All programs" (hit-testing prefers it); fine for a handful of pins.
     let mut y = if c.pinned_programs > 0 { TOP + CAPTION } else { TOP };
     for i in 0..c.pinned_programs {
-        rows.push(row(M, y, left_w, LEFT_ROW, RowKind::PinnedProgram(i)));
+        rows.push(row(M + t, y, left_w - 2.0 * t, LEFT_ROW, RowKind::PinnedProgram(i)));
         y += LEFT_ROW;
     }
     y += CAPTION;
     for i in 0..n_f {
-        rows.push(row(M, y, left_w, LEFT_ROW, RowKind::Frequent(i)));
+        rows.push(row(M + t, y, left_w - 2.0 * t, LEFT_ROW, RowKind::Frequent(i)));
         y += LEFT_ROW;
     }
-    rows.push(row(M, all_programs, left_w, LEFT_ROW, RowKind::AllPrograms));
+    rows.push(row(M + t, all_programs, left_w - 2.0 * t, LEFT_ROW, RowKind::AllPrograms));
     // Right rows sit inside the right block (right_x..w-M, TOP..bottom), inset I.
     let (rx, rw) = (right_x + I, right_w - 2.0 * I);
     // Places first, then the user's default programs, then system items (XP order).
@@ -162,10 +175,10 @@ pub fn layout(c: &Counts, scale: f32, h: f32) -> (f32, f32, Vec<Row>) {
     }
     // Two square buttons, then the shutdown button takes the rest.
     let fy = h / s - M - POWER_H;
-    let step = POWER_H + G;
-    rows.push(row(right_x, fy, POWER_H, POWER_H, RowKind::Lock));
-    rows.push(row(right_x + step, fy, POWER_H, POWER_H, RowKind::Sleep));
-    rows.push(row(right_x + 2.0 * step, fy, right_w - 2.0 * step, POWER_H, RowKind::Power));
+    let (left, step) = (right_x + t, POWER_H + G - t);
+    rows.push(row(left, fy, POWER_H, POWER_H, RowKind::Lock));
+    rows.push(row(left + step, fy, POWER_H, POWER_H, RowKind::Sleep));
+    rows.push(row(left + 2.0 * step, fy, right_w - 2.0 * t - 2.0 * step, POWER_H, RowKind::Power));
     (w * s, h, rows)
 }
 
@@ -176,13 +189,13 @@ pub fn opened(r: &Row, scale: f32, pen: f32) -> (f32, f32) {
     (r.x - i, r.x + r.w + i)
 }
 
-/// Search mode: the search box, `n` result rows and the Explorer row, between the margins, at the menu's own size.
-pub fn search_layout(n: usize, scale: f32, w: f32, h: f32) -> (f32, f32, Vec<Row>) {
+/// Search mode: the search box, `n` result rows (`t` px at 96 DPI inside their plate) and the Explorer row, between the margins, at the menu's own size.
+pub fn search_layout(n: usize, scale: f32, w: f32, h: f32, t: f32) -> (f32, f32, Vec<Row>) {
     let s = scale;
-    let row = |y, rh, kind| row(s, M, y, w / s - 2.0 * M, rh, kind);
-    let mut rows = vec![row(SEARCH_Y, SEARCH_H, RowKind::Search)];
-    rows.extend((0..n).map(|i| row(TOP + i as f32 * RESULT_ROW, RESULT_ROW, RowKind::Result(i))));
-    rows.push(row(TOP + n as f32 * RESULT_ROW, RESULT_ROW, RowKind::Explorer));
+    let row = |t, y, rh, kind| row(s, M + t, y, w / s - 2.0 * (M + t), rh, kind);
+    let mut rows = vec![row(0.0, SEARCH_Y, SEARCH_H, RowKind::Search)];
+    rows.extend((0..n).map(|i| row(t, TOP + t + i as f32 * RESULT_ROW, RESULT_ROW, RowKind::Result(i))));
+    rows.push(row(t, TOP + t + n as f32 * RESULT_ROW, RESULT_ROW, RowKind::Explorer));
     (w, h, rows)
 }
 
@@ -328,6 +341,26 @@ mod tests {
         assert_eq!(r(RowKind::Frequent(0)).1, 128.0 + 80.0 + 24.0);
     }
 
+    /// The sizes of the drawings of the look "Aquarium", as many rows as in the other looks at the lowest height.
+    #[test]
+    fn rows_of_the_aquarium_lie_in_their_plates() {
+        let (w, h, rows) = aquarium(&c(3, 8, 6), 1.0, 669.0);
+        assert_eq!((w, h), (535.0, 669.0));
+        let r = |k| { let r = rows[idx(&rows, k)]; (r.x, r.y, r.w, r.h) };
+        assert_eq!(r(RowKind::PinnedProgram(0)), (16.0, 128.0, 269.0, 40.0));
+        assert_eq!(r(RowKind::AllPrograms), (16.0, 569.0, 269.0, 40.0));
+        assert_eq!(r(RowKind::Recent), (301.0, 108.0, 218.0, 32.0));
+        assert_eq!((r(RowKind::Lock), r(RowKind::Sleep), r(RowKind::Power)), ((301.0, 625.0, 32.0, 32.0), (337.0, 625.0, 32.0, 32.0), (373.0, 625.0, 146.0, 32.0)));
+        assert_eq!(search_layout(3, 1.0, 535.0, 669.0, TANK).2[1], Row { x: 16.0, y: 108.0, w: 503.0, h: 36.0, kind: RowKind::Result(0) });
+        let full = Counts { browser: true, editor: true, screenshot: true, ..c(3, 20, 5) };
+        for s in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let count = |rows: &[Row]| (n_frequent(rows), rows.iter().filter(|r| matches!(r.kind, RowKind::PinnedFolder(_))).count());
+            let new = aquarium(&full, s, (MIN_H + TANK) * s).2;
+            assert_eq!(count(&new), count(&layout(&full, s, MIN_H * s).2), "{s}");
+            assert_eq!(count(&new), (7, 5));
+        }
+    }
+
     #[test]
     fn scale_150_percent() {
         let (w, h, rows) = layout(&c(2, 8, 2), 1.5, 1005.0);
@@ -381,7 +414,7 @@ mod tests {
 
     #[test]
     fn search_layout_keeps_menu_size() {
-        let (w, h, rows) = search_layout(3, 1.0, 536.0, 670.0);
+        let (w, h, rows) = search_layout(3, 1.0, 536.0, 670.0, 0.0);
         assert_eq!((w, h), (536.0, 670.0));
         assert_eq!(rows.len(), 5); // search, 3 results, Explorer
         assert_eq!(rows[4].kind, RowKind::Explorer);

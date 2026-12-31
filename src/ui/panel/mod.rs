@@ -6,10 +6,12 @@ mod bbs;
 mod draw;
 mod input;
 mod lens;
+mod scene;
 
 use std::collections::{HashMap, HashSet};
 use std::ffi::c_void;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use windows::UI::ViewManagement::UISettings;
 use windows::Win32::Foundation::*;
@@ -31,13 +33,16 @@ use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::*;
 
 use self::draw::{Fonts, accent, display_name, load_avatar};
+pub(super) use self::scene::rgb;
 pub(super) use self::draw::{CORNER, DIM, EDGE, LIT, SMALL, TEXT, WASH};
+use super::aqua::Icon;
 use super::icons::{self, Key};
 use super::light;
 use super::layout::{self, Counts, Place, Row, RowKind};
 use super::menus;
 use super::searchbox::SearchBox;
 use super::strings as s;
+use super::water;
 use crate::catalog::defaults::Handler;
 use crate::catalog::{self, Launch, recent};
 use crate::config::{self, Render};
@@ -105,6 +110,10 @@ pub struct Panel {
     d2d: ID2D1Factory,
     dw: IDWriteFactory,
     fonts: Fonts,
+    /// It wears the look "Aquarium": this window is empty, and the glass above it shows everything.
+    wet: bool,
+    /// The picture of the user for the glass.
+    portrait: Arc<Icon>,
     target: Option<ID2D1HwndRenderTarget>,
     avatar: Option<IWICBitmap>,
     avatar_bmp: Option<ID2D1Bitmap>,
@@ -198,10 +207,12 @@ pub(super) fn glass(hwnd: HWND) -> Result<()> {
     unsafe { DwmExtendFrameIntoClientArea(hwnd, &m) }
 }
 
-/// Glass, or for the look "BBS 90s" nothing behind what is drawn, square corners and no line around it.
-fn material(hwnd: HWND, bbs: bool) -> Result<()> {
+/// Glass, or for the looks "BBS 90s" and "Aquarium" (`wet`) nothing behind what is drawn, square corners and no line around it.
+fn material(hwnd: HWND, bbs: bool, wet: bool) -> Result<()> {
     glass(hwnd)?;
-    if bbs {
+    // The glass above has a shadow of its own.
+    dwm_set(hwnd, DWMWA_NCRENDERING_POLICY, if wet { DWMNCRP_DISABLED } else { DWMNCRP_USEWINDOWSTYLE }.0)?;
+    if bbs || wet {
         dwm_set(hwnd, DWMWA_SYSTEMBACKDROP_TYPE, DWMSBT_NONE.0)?;
         dwm_set(hwnd, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND.0)?;
         dwm_set(hwnd, DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE as i32)?;
@@ -299,8 +310,9 @@ fn to_front(h: HWND) {
 
 impl Panel {
     pub fn new(hwnd: HWND, render: Render) -> Result<Panel> {
-        let bbs = super::bbs::on();
-        material(hwnd, bbs)?;
+        let (bbs, wet) = (super::bbs::on(), water::wanted(render));
+        water::prepare(hwnd, render);
+        material(hwnd, bbs, wet)?;
         // SAFETY: factory creation and window queries on the UI thread.
         let (d2d, dw, dpi, screen_h) = unsafe {
             (
@@ -311,15 +323,18 @@ impl Panel {
             )
         };
         let fonts = Fonts::new(&dw, dpi as f32 / 96.0, bbs)?;
+        let avatar = load_avatar();
         let mut p = Panel {
             hwnd,
+            wet,
+            portrait: Panel::portrait(avatar.as_ref(), accent()),
             render,
             hw_failed: false,
             d2d,
             dw,
             fonts,
             target: None,
-            avatar: load_avatar(),
+            avatar,
             avatar_bmp: None,
             name: display_name(),
             model: PanelModel::default(),
@@ -430,6 +445,7 @@ impl Panel {
         self.render = r;
         self.hw_failed = false;
         self.drop_target();
+        water::prepare(self.hwnd, r);
         // Also while hidden: a GPU target that never drew keeps its memory, 3 MB for each change.
         self.paint();
     }
@@ -480,16 +496,17 @@ impl Panel {
 
     fn lay_out(&mut self) {
         let c = Counts { pinned_programs: self.model.pinned.len(), frequent: self.model.frequent.len(), pinned_folders: self.model.folders.len(), browser: self.model.browser.is_some(), editor: self.model.editor.is_some(), screenshot: self.model.launches.contains_key(SNIPPING_ID) };
-        let (w, h, mut rows) = layout::layout(&c, self.scale(), self.menu_h);
+        let (w, h, mut rows) = if self.wet { layout::aquarium } else { layout::layout }(&c, self.scale(), self.menu_h);
+        let tank = if self.wet { layout::TANK } else { 0.0 };
         if self.searching() {
-            let (w, h, rows) = layout::search_layout(self.results.len(), self.scale(), w, h);
+            let (w, h, rows) = layout::search_layout(self.results.len(), self.scale(), w, h, tank);
             (self.rows, self.size) = (rows, (w.ceil() as i32, h.ceil() as i32));
             return;
         }
         // Both columns end where "All programs" ends; rows past that do not fit.
         let ap = rows.iter().find(|r| r.kind == RowKind::AllPrograms).map_or((h, h), |r| (r.y, r.y + r.h));
         rows.retain(|r| match r.kind {
-            RowKind::PinnedProgram(_) | RowKind::Frequent(_) => r.y + r.h <= ap.0 + 0.5,
+            RowKind::PinnedProgram(_) | RowKind::Frequent(_) => r.y + r.h <= ap.0 - tank * self.scale() + 0.5,
             RowKind::Recent | RowKind::PinnedFolder(_) | RowKind::Place(_) => r.y + r.h <= ap.1 + 0.5,
             _ => true,
         });
@@ -511,7 +528,7 @@ impl Panel {
                 }
             }
             let work_h = (at.work.bottom - at.work.top) as f32;
-            self.menu_h = (work_h * MENU_SHARE).max(layout::MIN_H * self.scale()).min(work_h).round();
+            self.menu_h = (work_h * MENU_SHARE).max((layout::MIN_H + if self.wet { layout::TANK } else { 0.0 }) * self.scale()).min(work_h).round();
             self.relayout();
             let (w, h) = self.size;
             let (x, y) = placement::place_menu(taskbar::centered(), w, h, at.start, at.taskbar, at.monitor, at.work);
@@ -536,8 +553,8 @@ impl Panel {
             let _ = ShowWindow(self.hwnd, SW_SHOWNOACTIVATE);
             self.paint();
             SetTimer(Some(self.hwnd), TRIM_TIMER, TRIM_AFTER_MS, None);
-            // "BBS 90s" stays ready, as after `hide`.
-            if self.fonts.bbs {
+            // The looks without glass of Windows stay ready, as after `hide`.
+            if self.fonts.bbs || self.wet {
                 return;
             }
             let _ = ShowWindow(self.hwnd, SW_HIDE);
@@ -545,32 +562,39 @@ impl Panel {
         let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 0);
     }
 
-    /// Puts on the look in use if it is not the one of the last opening. The two looks of glass wear the same.
-    fn wear(&mut self) {
+    /// Puts on the look in use if it is not the one of the last opening. The two looks of glass wear the same. `wet`: the glass of
+    /// "Aquarium" can be drawn.
+    fn wear(&mut self, wet: bool) {
         let bbs = super::bbs::on();
-        if bbs == self.fonts.bbs {
+        if (bbs, wet) == (self.fonts.bbs, self.wet) {
             return;
         }
-        match Fonts::new(&self.dw, self.scale(), bbs) {
-            Ok(f) => self.fonts = f,
-            // Without them it stays as it was: the menu has to open.
-            Err(e) => return report("text format", Err(e)),
+        if bbs != self.fonts.bbs {
+            match Fonts::new(&self.dw, self.scale(), bbs) {
+                Ok(f) => self.fonts = f,
+                // Without them it stays as it was: the menu has to open.
+                Err(e) => return report("text format", Err(e)),
+            }
+        }
+        self.wet = wet;
+        if wet {
+            self.drop_target();
         }
         // The other looks open from a hidden window: glass first seen inactive stays grey.
         // SAFETY: plain window call on our own window.
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_HIDE);
         }
-        report("material", material(self.hwnd, bbs));
+        report("material", material(self.hwnd, bbs, wet));
         self.bitmaps.clear();
         self.avatar_bmp = None;
     }
 
     /// Showing a window takes Windows 8 ms. "BBS 90s" pays them when it closes, while nobody waits: its window stands ready, cloaked.
-    /// It has no glass, which would turn grey from this. Not while the menu of the tray icon is open: this window owns its lists,
+    /// It has no glass, which would turn grey from this; nor has "Aquarium". Not while the menu of the tray icon is open: this window owns its lists,
     /// and what a cloaked window owns is cloaked too.
     pub fn stand_ready(&self, on: bool) {
-        if self.visible || !self.fonts.bbs {
+        if self.visible || !(self.fonts.bbs || self.wet) {
             return;
         }
         // SAFETY: plain window calls on our own window.
@@ -600,7 +624,10 @@ impl Panel {
     fn show(&mut self, at: Option<TaskbarInfo>) {
         hooks::dismiss_host();
         light::refresh();
-        self.wear();
+        self.wear(water::ready());
+        if !self.wet {
+            water::dry();
+        }
         self.at = at.or_else(cursor_info);
         self.accent = accent();
         self.hot = None;
@@ -613,11 +640,45 @@ impl Panel {
                 to_front(h);
             }
         }
-        let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 1);
+        // An empty window needs no cloak, and each change of it waits for the screen, 7 ms.
+        if !self.wet {
+            let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 1);
+        }
         self.visible = true;
         // SAFETY: plain window calls on our own window.
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_SHOWNORMAL);
+            if self.wet {
+                if self.dive() {
+                    // Where it stood ready it is still cloaked, and the pointer would go through.
+                    let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 0);
+                    water::raise();
+                } else {
+                    // This time as "Living light"; the next opening tries again.
+                    self.wear(false);
+                    self.place();
+                    let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 1);
+                    let _ = ShowWindow(self.hwnd, SW_SHOWNORMAL);
+                }
+            }
+            if !self.wet {
+                self.surface();
+            }
+        }
+        hooks::set_panel_rect(self.screen_rect());
+        self.announce();
+        // The bin first: `prefetch` may empty the cache, and every icon that arrives remakes the bin's bitmap from it.
+        if let Some(k) = self.icon_key(RowKind::Place(Place::RecycleBin)) {
+            icons::reload(self.hwnd, k);
+        }
+        // After the first frame: warm the All programs icons so the cascade opens with them.
+        menus::prefetch(self.hwnd);
+    }
+
+    /// The first frame of the looks that this window shows itself.
+    fn surface(&mut self) {
+        // SAFETY: plain window calls on our own window.
+        unsafe {
             // Taking the foreground is 5 ms of waiting for Windows. "BBS 90s" has no glass to keep from turning grey: it is seen first.
             if self.fonts.bbs {
                 self.first_frame();
@@ -639,14 +700,6 @@ impl Panel {
                 self.first_frame();
             }
         }
-        hooks::set_panel_rect(self.screen_rect());
-        self.announce();
-        // The bin first: `prefetch` may empty the cache, and every icon that arrives remakes the bin's bitmap from it.
-        if let Some(k) = self.icon_key(RowKind::Place(Place::RecycleBin)) {
-            icons::reload(self.hwnd, k);
-        }
-        // After the first frame: warm the All programs icons so the cascade opens with them.
-        menus::prefetch(self.hwnd);
     }
 
     fn screen_rect(&self) -> Option<Rect> {
@@ -663,6 +716,8 @@ impl Panel {
     }
 
     fn hide(&mut self) {
+        water::close();
+        hooks::shield(None);
         hooks::set_panel_rect(None);
         self.visible = false;
         self.hot = None;
@@ -690,6 +745,8 @@ impl Panel {
         let keep: HashSet<Key> = self.rows.iter().filter_map(|r| self.icon_key(r.kind)).collect();
         self.bitmaps.retain(|k, _| keep.contains(k));
         icons::drop_queued();
+        // A contrast theme may have come or gone.
+        water::prepare(self.hwnd, self.render);
     }
 }
 

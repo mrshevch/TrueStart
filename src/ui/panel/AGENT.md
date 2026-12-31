@@ -9,6 +9,7 @@ The panel's window, one `Panel` split by job.
 | `activate.rs` | What a row does |
 | `draw.rs` | Direct2D drawing; what every look needs to know about the rows (`shown`, `block`, `indent`) |
 | `bbs.rs` | The whole picture in the look "BBS 90s", instead of `draw_content` |
+| `scene.rs` | The panel in the look "Aquarium": what it tells the glass; the window itself stays empty |
 | `lens.rs` | The rim that bends what lies behind the menu: a copy of the screen, taken once per opening |
 
 - `show` is the measured path to the first frame, 50 ms at most; with the lens it takes about 24. No disk or catalog work before it is drawn.
@@ -20,6 +21,8 @@ The panel's window, one `Panel` split by job.
   the foreground, about 1.5 ms instead of 10. So `visible`, not `IsWindowVisible`, says whether the menu is open, and `wear` hides the window
   before it takes another look. What a cloaked window owns is cloaked too: whoever opens a window of ours over the closed panel calls
   `stand_ready(false)` first, as the tray menu does, or nobody can see it.
+- "Aquarium" (`Panel::wet`) stands ready like "BBS 90s". `dive` takes the keyboard while the glass is drawn; if it cannot be drawn, `show` dresses the panel as
+  "Living light" for this opening. What changes the picture calls `flow` as well.
 - During a drag the model holds the program at its new place and `Drag` the old one; a recent program changes from `frequent`
   to `pinned` and back (`carry`). Whatever else replaces the model or the rows calls `end_drag` first, or a stale index
   aborts the program: call `relayout`, not `lay_out`.

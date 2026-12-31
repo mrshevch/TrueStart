@@ -24,7 +24,7 @@ use crate::catalog::{self, Folder};
 use crate::catalog::scan;
 use crate::cli::Command;
 use crate::catalog::defaults::Handler;
-use crate::config::{self, Config, Language, LoadOutcome, Look, Menus, Render};
+use crate::config::{self, Animation, Config, Language, LoadOutcome, Look, Menus, Render};
 use crate::config::frequent;
 use crate::input::hooks;
 use crate::search::{Entry, EntryKind, Index};
@@ -35,7 +35,7 @@ use crate::messages::*;
 use crate::config::pins;
 use crate::system::away::Mode;
 use crate::system::{away, install, stage2};
-use crate::ui::{light, menulook, strings, tray};
+use crate::ui::{light, menulook, strings, tray, water};
 use crate::win::{is_network, known_folder};
 pub use crate::win::message;
 use crate::taskbar::{self, Tracker};
@@ -309,7 +309,11 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 MODEL_DIRTY.set(true);
                 return LRESULT(0);
             }
-            WM_APP_CLOSE => {
+            WM_APP_CLOSE | WM_APP_GLASS => {
+                if msg == WM_APP_GLASS {
+                    // The menu of the tray icon has no panel to close.
+                    let _ = EndMenu();
+                }
                 let free = PANEL.with(|p| p.try_borrow_mut().ok().map(|mut p| p.as_mut().map(Panel::close)));
                 if free.is_none() {
                     DEFERRED.set(Some((msg, wp, lp)));
@@ -411,12 +415,22 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                 });
                 return LRESULT(0);
             }
+            WM_APP_ANIMATION => {
+                let to = if light::animation() == Animation::On { Animation::Off } else { Animation::On };
+                light::animate(to);
+                with_state(|s| {
+                    s.cfg.animation = to;
+                    s.save();
+                });
+                return LRESULT(0);
+            }
             WM_APP_LIGHT => {
-                let look = [Look::Frosted, Look::Bbs].into_iter().find(|&l| wp.0 == l as usize).unwrap_or(Look::Light);
+                let look = [Look::Frosted, Look::Bbs, Look::Light].into_iter().find(|&l| wp.0 == l as usize).unwrap_or_default();
                 light::choose(look);
                 with_state(|s| {
                     s.cfg.look = look;
                     s.save();
+                    water::prepare(hwnd, s.cfg.render);
                 });
                 return LRESULT(0);
             }
@@ -624,6 +638,7 @@ fn run_app(auto: bool) -> Result<i32> {
         menus::set_folder_cap(state.cfg.folder_cascade_cap);
         menulook::set_simple(state.cfg.menus == Menus::Simple);
         light::choose(state.cfg.look);
+        light::animate(state.cfg.animation);
         let hwnd = create_window()?;
         let mut panel = Panel::new(hwnd, state.cfg.render)?;
         panel.set_model(state.model());
@@ -647,6 +662,7 @@ fn run_app(auto: bool) -> Result<i32> {
         }
         // Now, not in the thread-local destructors: releasing Direct2D during process exit crashes with 0x87A.
         PANEL.take();
+        water::end();
         TRACKER.take();
         if let Some(s) = STATE.take() {
             s.end();
@@ -950,11 +966,15 @@ mod tests {
     fn a_chosen_look_applies_at_once_and_is_saved() {
         let h = window();
         let (tx, saved) = mpsc::channel();
-        let saver = spawn_saver(move |cfg| tx.send(cfg.look).map_err(std::io::Error::other));
+        let saver = spawn_saver(move |cfg| tx.send((cfg.look, cfg.animation)).map_err(std::io::Error::other));
         STATE.set(Some(State { cfg: Config::default(), saver: Some(saver), catalog: None, seed_pending: false, defaults: (None, None), folders: HashMap::new() }));
-        for look in [Look::Bbs, Look::Frosted, Look::Light] {
+        for look in [Look::Bbs, Look::Frosted, Look::Light, Look::Aquarium] {
             send(h, WM_APP_LIGHT, look as usize);
-            assert_eq!((light::chosen(), saved.recv_timeout(Duration::from_secs(5))), (look, Ok(look)));
+            assert_eq!((light::chosen(), saved.recv_timeout(Duration::from_secs(5))), (look, Ok((look, Animation::On))));
+        }
+        for want in [Animation::Off, Animation::On] {
+            send(h, WM_APP_ANIMATION, 0);
+            assert_eq!((light::animation(), saved.recv_timeout(Duration::from_secs(5))), (want, Ok((Look::Aquarium, want))));
         }
         STATE.take();
     }

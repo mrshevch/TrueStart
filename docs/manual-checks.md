@@ -172,7 +172,7 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 
 ### Look of the menus
 
-"Every kind" is: "Все программы" with a subfolder, a pinned folder, right-click on a program, a folder, the bin and Браузер, "Выключение", the tray icon with its four submenus.
+"Every kind" is: "Все программы" with a subfolder, a pinned folder, right-click on a program, a folder, the bin and Браузер, "Выключение", the tray icon with its four submenus. L2, L2a, L14 and L15 are about the looks other than "Аквариум", which has its own section.
 
 | # | Do | Expect |
 |---|---|---|
@@ -193,6 +193,25 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 | L14 | "Выключение": rest the pointer on each of the four rows, at 100%, 150% and 200%, with a magnifier | Red, green, amber, and a lighter grey on the last row. The colour reaches the thin rim on every side, corners included, and stays with the pointer on the outermost pixel; nothing of the button sticks out from under the list, and there is no line between list and button |
 | L15 | Open "Все программы", a folder inside it, and folders of the right column with one file and with many, to the right and at the right edge of the screen, at 100%, 150% and 200%, with a magnifier | Row and list are one shape with one thin rim: no gap, no line and no round corner where they meet, the other corners round. The row stays lit. A list of the right column lies on the edge of its block, and its rows are as high as the folders |
 | L16 | L15 with the animations of Windows on, and with a folder on a slow share | The row opens together with its list, never before it. Only a list inside a list fades in, within 0.2 s |
+
+### Aquarium
+
+Numbers of its own; what a script checks is in `src/ui/aqua/tests.rs`.
+
+| # | Do | Expect |
+|---|---|---|
+| A1 | Press and hold Win, then let go; the same with a click on Start, 20 times, typing at once | Nothing flashes, no black patch beside the menu, also at the first opening after the start; each letter arrives |
+| A2 | Two monitors with 100% and 200%, the taskbar at another side | Menu and lists stay on the monitor of the menu, sharp on both |
+| A3 | Menu and list open: Win+L, Ctrl+Alt+Del, a UAC prompt, screen off; come back | No black or half drawn picture, the next opening is an ordinary one |
+| A4 | Win+Ctrl+Shift+B with the menu open, with a list open, and closed | The menu closes, or opens once in "Живой свет"; then "Аквариум" is back |
+| A5 | Turn on the animations and a menu delay in Windows, rest on "Все программы" | The drop comes after that delay, nothing fades in beneath it |
+| A6 | A PC with a built-in graphics card, a virtual machine, remote desktop | Motion is even, or everything is at its goal at once; without a card "Живой свет" |
+| A7 | A video behind the menu and an open list | It moves behind both, blurred, up to 32 ms late ([known](KNOWN_ISSUES.md)); words stay readable |
+| A8 | Open and close the menu 100 times with lists, look at the private memory after the 50th and the last time | About 2 MB more, about 30 MB at most ([known](KNOWN_ISSUES.md)), not 40; a minute after closing nearly nothing |
+| A9 | Close the menu, wait more than a minute, measure the next first frame | Below 50 ms, about 28; an ordinary one takes 18 to 22 ([known](KNOWN_ISSUES.md)) |
+| A10 | Move the pointer over the rows for 10 s, count the frames | One for each refresh of the screen, no more |
+| A11 | "Анимация" off, rest on a folder | The list comes together with the row that opens, not later than in "Живой свет" |
+| A12 | Choose "Аквариум" and at once another look | The list "Стиль" does not stick |
 
 ### BBS 90s
 
@@ -286,6 +305,7 @@ Build: `cargo build --release`, then `ISCC.exe installer\truestart.iss`. Run the
 - "Стандартный Пуск", then Win, Ctrl+Esc, a click and a finger tap on Start, ten times each: the system Start opens every time, TrueStart never. "Вернуть TrueStart": the other way round. UAC asks only where Start is or was blocked, also right after signing in.
 - Decline UAC at the switch, at "Выход" and at the return: nothing changes, no box.
 - The icon's menu: the switch, a line, "Стиль", "Отрисовка" and "Язык / Language" with an arrow to the right, "Простые меню", "Эксперименты" with an arrow, a line, "Выход". Every item has an icon, and the texts begin in one line, as in the right-click menu of a program; the mark of "Простые меню" is on the right, under the arrows, and moves nothing.
+- In "Стиль" the line "Анимация" is grey except in "Аквариум", and its mark survives a restart.
 - "Стиль" > "Матовое стекло", a restart of TrueStart, "Стиль" > "Живой свет": one mark, at the look in use; panel and menus look plain and dark, also after the restart; then the light is back. In every look "Простые меню" changes only the menus.
 - With another program in front choose a rendering, a language and "Простые меню": that program is in front again each time, also after Esc. In a submenu the first Esc closes only the submenu.
 - Without the mouse: Win+B, to the icon, Enter, arrows, Right, Enter: a rendering can be chosen.
