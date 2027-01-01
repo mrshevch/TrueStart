@@ -2,6 +2,7 @@
 
 use std::time::Duration;
 
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 
 use super::*;
@@ -14,6 +15,8 @@ use crate::ui::water;
 pub(super) const RING: f32 = 6.0;
 const GAP: f32 = 9.0;
 const PLATE_GAP: f32 = 8.0;
+/// The most there is between a row and the edge of its glass before other rows begin.
+const PAD: f32 = 16.0;
 /// Until all lines of a list in motion can be read.
 const READABLE: Duration = Duration::from_millis(380);
 
@@ -92,7 +95,7 @@ impl Look {
         let point = POINT { x: if left { edge.0 } else { edge.1 }, y: (row.top + row.bottom) / 2 };
         // The menu of the tray icon is there at once, and so is what belongs to it.
         let hangs = (!water::alone()).then_some(From { point, side: if left { Side::Left } else { Side::Right }, plate });
-        (r, Some(Joint { left, row, from }), hangs)
+        (r, Some(Joint { left, row, from, edge: point.x }), hangs)
     }
 
     fn filled(&self, w: &Win) -> Vec<Line> {
@@ -169,14 +172,17 @@ impl Look {
             return true;
         }
         self.poured = true;
-        water::open(scene, work_at(&w.at), || {})
+        let seen = water::open(scene, work_at(&w.at), || {});
+        // SAFETY: a plain call.
+        self.seen = seen.then(|| unsafe { GetTickCount() });
+        seen
     }
 
-    /// The capsule goes to the line under the pointer or, after a key, to the one Windows has chosen.
+    /// The capsule goes to the line under the pointer or, after a key and between two lists, to the one Windows has chosen.
     fn choose(&self) {
         // SAFETY: queries on open menus of ours.
         let chosen = unsafe {
-            match self.pointer {
+            match self.pointer.filter(|_| !self.way) {
                 Some(p) => self.under(p).and_then(|w| Some((w, usize::try_from(MenuItemFromPoint(Some(w.hwnd), w.menu, p)).ok()?))),
                 None => self.wins.iter().rev().find_map(|w| Some((w, self.rows.iter().filter(|r| r.menu == w.menu).position(|r| GetMenuState(w.menu, r.pos, MF_BYPOSITION) & MF_HILITE.0 != 0)?))),
             }
@@ -185,6 +191,72 @@ impl Look {
         if line != water::chosen_line() {
             water::line(line);
         }
+    }
+
+    /// On the way between a list and what it hangs from: the nearest place on the row, where the pointer counts as being.
+    fn on_way(&self, pt: POINT) -> Option<POINT> {
+        // SAFETY: a plain call.
+        let over = |r: &RECT, p: POINT| unsafe { PtInRect(r, p) }.as_bool();
+        let on = |r: &RECT| POINT { x: pt.x.clamp(r.left, r.right - 1), y: pt.y.clamp(r.top, r.bottom - 1) };
+        // Under a small menu of the right button there is no way: a click only closes that one.
+        if !self.wet || self.wins.iter().skip(1).any(|w| w.joint.is_none()) {
+            return None;
+        }
+        for (i, w) in self.wins.iter().enumerate().rev() {
+            if over(&w.at, pt) {
+                return None;
+            }
+            // Above its button a list closes only by a click.
+            if let (Some(button), Some(From { side: Side::Up, plate, .. })) = (&self.above, &w.hangs) {
+                let gap = RECT { left: w.at.left.max(plate.place.left), top: w.at.bottom, right: w.at.right.min(plate.place.right), bottom: button.top };
+                return over(&gap, pt).then_some(pt);
+            }
+            let Some(j) = &w.joint else { continue };
+            let pad = (PAD * self.scale).ceil() as i32;
+            let (gap, beside) = if j.left {
+                (RECT { left: w.at.right, right: j.edge, ..w.at }, RECT { left: j.edge.max(j.row.left - pad), right: j.row.left, ..j.row })
+            } else {
+                (RECT { left: j.edge, right: w.at.left, ..w.at }, RECT { left: j.row.right, right: j.edge.min(j.row.right + pad), ..j.row })
+            };
+            if over(&gap, pt) || over(&beside, pt) {
+                // Where a later list covers the row, that one's own row is the nearest thing to be on.
+                return Some(self.wins[i + 1..].iter().fold(on(&j.row), |to, c| c.joint.as_ref().filter(|_| over(&c.at, to)).map_or(to, |j| on(&j.row))));
+            }
+        }
+        None
+    }
+
+    /// The pointer goes out of the last list while a line of it is chosen. Never twice in a row, as the same move comes again.
+    /// Windows looks at a message before it takes it (`taken`), and must see the same both times.
+    pub(super) fn leaves(&mut self, pt: POINT, taken: bool) -> bool {
+        // SAFETY: plain calls, queries on an open menu of ours.
+        let leaves = !self.left
+            && self.wins.len() > 1
+            && self.wins.last().is_some_and(|w| unsafe {
+                let inside = |p| PtInRect(&w.at, p).as_bool();
+                self.raw.is_some_and(inside) && !inside(pt) && self.rows.iter().any(|r| r.menu == w.menu && GetMenuState(w.menu, r.pos, MF_BYPOSITION) & MF_HILITE.0 != 0)
+            });
+        if taken {
+            self.left = leaves;
+        }
+        leaves
+    }
+
+    /// Where the pointer counts as being when it is at `pt`.
+    pub(super) fn settle(&mut self, pt: POINT) -> POINT {
+        hooks::set_way(self.on_way(pt).is_some());
+        // Windows reports a pointer that rests whenever a list opens or closes. After a key that must not look like a move.
+        if self.pointer.is_none() && self.raw == Some(pt) {
+            return self.rested.unwrap_or(pt);
+        }
+        self.raw = Some(pt);
+        let to = self.on_way(pt);
+        if self.way != to.is_some() {
+            self.way = to.is_some();
+            // The capsule may have to go, although the place stays the same.
+            self.rested = None;
+        }
+        to.unwrap_or(pt)
     }
 
     /// `to`: where the pointer has moved; None after a key.
@@ -199,11 +271,13 @@ impl Look {
         self.choose();
     }
 
-    /// A click that must not count: on lines nobody could read yet, or on the button whose list is open.
+    /// A click that must not count: on lines nobody could see or read yet, on the button whose list is open, or between that list and its row.
     fn mute(&mut self, m: &MSG) -> bool {
         // SAFETY: plain calls.
         let over = |r: &RECT| unsafe { PtInRect(r, m.pt) }.as_bool();
-        let early = water::moving() && self.under(m.pt).is_some_and(|w| w.guarded && w.born.elapsed() < READABLE);
+        let way = self.on_way(m.pt).is_some();
+        let unseen = water::alone() && self.seen.is_none_or(|t| (m.time.wrapping_sub(t) as i32) < 0);
+        let early = way || unseen || water::moving() && self.under(m.pt).is_some_and(|w| w.guarded && w.born.elapsed() < READABLE);
         match m.message {
             WM_LBUTTONDOWN | WM_LBUTTONDBLCLK | WM_RBUTTONDOWN | WM_RBUTTONDBLCLK => {
                 let button = self.above.as_ref().is_some_and(over) && self.under(m.pt).is_none();
@@ -216,7 +290,8 @@ impl Look {
                 self.muted
             }
             WM_LBUTTONUP | WM_RBUTTONUP => std::mem::take(&mut self.muted) || early,
-            _ => false,
+            WM_MOUSEMOVE => false,
+            _ => way && (WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m.message),
         }
     }
 }
@@ -239,6 +314,11 @@ pub fn mute(m: &MSG) -> bool {
     with(|l| l.wet.then(|| l.mute(m))).unwrap_or_default()
 }
 
+/// See `Look::on_way`.
+pub fn on_way(pt: POINT) -> Option<POINT> {
+    with(|l| l.on_way(pt))
+}
+
 /// The menu closed because the glass could not be drawn: it is to be opened again without.
 pub fn dried() -> bool {
     with(|l| Some(l.dried)).unwrap_or_default()
@@ -257,10 +337,10 @@ pub(super) fn painted(h: HWND) {
     });
 }
 
-/// One line painted alone: another one is chosen.
+/// One line painted alone: Windows has chosen another one.
 pub(super) fn redrawn() {
     with(|l| {
-        if l.pointer.is_none() {
+        if l.pointer.is_none() || l.way {
             l.choose();
         }
         Some(())
@@ -276,6 +356,44 @@ pub(super) fn parted(l: &Look, gone: &Win) {
         hooks::shield(Some(crate::taskbar::placement::Rect { left: r.left, top: r.top, right: r.right, bottom: r.bottom }));
     }
     l.choose();
+}
+
+/// The menus as in "Aquarium", without a glass.
+#[cfg(test)]
+pub fn pretend_glass(scale: f32) {
+    with(|l| {
+        (l.wet, l.scale) = (true, scale);
+        Some(())
+    });
+}
+
+/// The sheet of a menu without a panel was seen first at `time`.
+#[cfg(test)]
+pub fn pretend_seen(time: u32) {
+    with(|l| l.seen.replace(time));
+}
+
+/// The topmost list goes.
+#[cfg(test)]
+pub fn pretend_closed() {
+    with(|l| l.wins.pop());
+}
+
+/// The list `menu` of `size` as if it had opened from `row`, on the left of it only where the right has no room. `at`: it is forced there.
+#[cfg(test)]
+pub fn pretend_hung(menu: HMENU, size: (i32, i32), row: RECT, at: Option<RECT>) -> RECT {
+    with(|l| {
+        let from = l.rows.iter().position(|r| r.popup == Some(menu));
+        let left = l.wins.last().and_then(|w| Some(w.joint.as_ref()?.left)).unwrap_or(false);
+        let (mut place, mut joint, hangs) = l.moor(RECT { left: 0, top: 0, right: size.0, bottom: size.1 }, Some((from, row, left)));
+        if let (Some(at), Some(j)) = (at, &mut joint) {
+            (place, j.left) = (at, at.left < row.left);
+            j.edge = if j.left { row.left - l.ring() } else { row.right + l.ring() };
+        }
+        l.wins.push(Win { hwnd: HWND::default(), menu, at: place, joint, sheet: None, hangs, born: Instant::now(), guarded: false });
+        Some(place)
+    })
+    .unwrap()
 }
 
 #[cfg(test)]

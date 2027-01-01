@@ -10,7 +10,8 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
   water, bright blue over something bright, and what moves behind it is seen through it. One clear capsule with oil in it glides to the row under
   the pointer, and the oil has the colour of the icon. A list grows out of the glass like a drop of water and can be read after 0.38 s.
 - "Animation" in "Style" turns the motion of "Aquarium" off, and lists are there at once. Windows' own switch for animations does not count here.
-- Where "Aquarium" cannot be drawn, for example without a graphics card, the menu opens in "Living light".
+- Where "Aquarium" cannot be drawn, for example without a graphics card, the menu opens in "Living light". On a busy PC it waits for "Aquarium", for
+  a second at most.
 - A second look, "Living light". The rim of the menu bends what lies behind it like a lens, and the row under the pointer glows in the colour of
   its icon. The light follows the pointer, in the menu and in all its lists. Text, layout and sizes are as before.
 - "BBS 90s", a look like the bulletin boards of the 1990s: black, the 16 colours of DOS, its pixel font, and every icon in dots. It is also
@@ -29,6 +30,7 @@ What changed for the people who use TrueStart. The format follows [Keep a Change
 - "Recent" no longer repeats programs that have their own row in the right column: the default browser and editor, Terminal, Snipping Tool,
   Settings, File Explorer and Run. The next programs take their places. Launches still count, so a program that loses its row comes back
   at its old rank. The copy of the menu on the website does the same.
+- A folder with more than 30 entries no longer ends with "Open folder…". A click on the folder itself opens it.
 - With "Recent files" in place, a menu on a low screen shows one folder fewer.
 - The website says in fewer words why TrueStart exists: a Start menu made for a PC, not for a phone. The copy of the menu there no longer
   brings up notifications.

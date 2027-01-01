@@ -22,7 +22,9 @@ The panel's window, one `Panel` split by job.
   before it takes another look. What a cloaked window owns is cloaked too: whoever opens a window of ours over the closed panel calls
   `stand_ready(false)` first, as the tray menu does, or nobody can see it.
 - "Aquarium" (`Panel::wet`) stands ready like "BBS 90s". `dive` takes the keyboard while the glass is drawn; if it cannot be drawn, `show` dresses the panel as
-  "Living light" for this opening. What changes the picture calls `flow` as well.
+  "Living light" for this opening. That can take 1 s: until the glass is seen the window stays cloaked, so that the pointer goes through; if the
+  user has gone to another window meanwhile and the glass has failed, nothing comes up; a button pressed before the first picture (`born`) counts
+  for nothing; and Win presses that piled up count together with the clicks between them (`wanted_after` in `app.rs`). What changes the picture calls `flow` as well.
 - During a drag the model holds the program at its new place and `Drag` the old one; a recent program changes from `frequent`
   to `pinned` and back (`carry`). Whatever else replaces the model or the rows calls `end_drag` first, or a stale index
   aborts the program: call `relayout`, not `lay_out`.

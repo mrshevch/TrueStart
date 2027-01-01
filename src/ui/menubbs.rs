@@ -224,11 +224,11 @@ mod tests {
                 };
                 let empty = |n: usize| list((0..n).map(|_| Item::default()).collect());
                 let (first, second, inner) = (empty(4), empty(5), empty(2));
-                place(first, at(100, 16, 300, 144), Some(Joint { left: on_left, row: at(0, 104, 100, 144), from: None }));
+                place(first, at(100, 16, 300, 144), Some(Joint { edge: 0, left: on_left, row: at(0, 104, 100, 144), from: None }));
                 // From the second row of the first one, and lower than that one.
-                place(second, at(300, 48, 500, 208), Some(Joint { left: on_left, row: at(100, 48, 300, 80), from: Some(1) }));
+                place(second, at(300, 48, 500, 208), Some(Joint { edge: 0, left: on_left, row: at(100, 48, 300, 80), from: Some(1) }));
                 // From a column in the middle: it lies over the next one.
-                place(inner, at(200, 16, 260, 80), Some(Joint { left: on_left, row: at(100, 16, 200, 48), from: Some(0) }));
+                place(inner, at(200, 16, 260, 80), Some(Joint { edge: 0, left: on_left, row: at(100, 16, 200, 48), from: Some(0) }));
                 // The colours at the side of the row, or at the other one, from the top down.
                 let side = |px: &[Vec<u32>], near: bool| -> Vec<(u32, i32)> {
                     let x = if near == on_left { px[0].len() - 1 } else { 0 };

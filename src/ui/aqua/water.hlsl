@@ -32,7 +32,7 @@ cbuffer Frame : register(b0) {
 };
 cbuffer Words : register(b1) {
     float4 uPage;                                  // place in the picture of all words, lift, opacity
-    float4 uText;                                  // texels in a px, 1: cut to the shape, one texel of the page, or of the picture made smaller
+    float4 uText;                                  // texels in a px (made smaller: how much is the screen alone), 1: cut to the shape, one texel of the page, or of the picture made smaller
 };
 
 Texture2D t0 : register(t0);
@@ -94,10 +94,10 @@ float3 form(float2 p, int i, float r) {
     return o;
 }
 
-// Half the size, softly.
+// Half the size, softly. uText.r (x is a name in the macro): how much of it is the screen behind (t1), without what is drawn on it (t0).
 float4 down(float4 f : SV_Position) : SV_Target {
     float2 u = f.xy * uText.zw, e = .5 * uText.zw;
-#define D(x, y) t0.SampleLevel(sLinear, u + e * float2(x, y), 0).rgb
+#define D(x, y) lerp(t0.SampleLevel(sLinear, u + e * float2(x, y), 0).rgb, t1.SampleLevel(sLinear, u + e * float2(x, y), 0).rgb, uText.r)
     float3 c = D(0, 0) * .125 + (D(-2, -2) + D(2, -2) + D(-2, 2) + D(2, 2)) * .03125 + (D(0, -2) + D(0, 2) + D(-2, 0) + D(2, 0)) * .0625
         + (D(-1, -1) + D(1, -1) + D(-1, 1) + D(1, 1)) * .125;
     return float4(c, 1);

@@ -12,6 +12,7 @@ mod state;
 mod tone;
 mod view;
 
+use std::cell::Cell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, AtomicU32, AtomicUsize, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, channel, sync_channel};
@@ -250,32 +251,45 @@ fn made<T>(f: impl FnOnce(&mut Option<T>) -> Result<()>) -> Result<T> {
 pub struct Glass {
     to: Sender<Command>,
     wake: HANDLE,
-    /// Which opening is wanted. The thread shows no other one: `close` counts it up.
+    /// Which opening is wanted. The thread shows no other one: `close` counts it up, and so does `claim`.
     turn: Arc<AtomicU32>,
-    /// S_OK: ready. S_FALSE: it is being made. An error: that is why it could not be.
+    /// S_OK: ready. S_FALSE: it is being made, and will be soon. `AGAIN`. An error: that is why it could not be made.
     ready: Arc<AtomicI32>,
+    /// How long the next opening waits.
+    patience: Cell<Duration>,
     /// The window, 0 while there is none.
     hwnd: Arc<AtomicUsize>,
     /// Ends when the thread has let everything go.
     ended: Receiver<()>,
 }
 
-/// A driver that hangs holds one opening for this long and no other. Not shorter: on a slow card an ordinary opening would lose its look.
-/// Tests draw on the processor, many at a time.
-const PATIENCE: Duration = Duration::from_millis(if cfg!(test) { 60_000 } else { 100 });
+/// It has failed or was too late: nobody waits for it until the thread says S_OK. No error, or `ready` would ask it to try once more.
+const AGAIN: HRESULT = HRESULT(2);
 
-// SAFETY: an event, channels and counters, all of which any thread may use. It can be let go beside the menu.
+/// What is only late is waited for: making the glass and the opening together. After an opening in vain the next ones wait `HURRY`, until one
+/// was in time: a driver that hangs holds one opening and no other.
+const PATIENCE: Duration = Duration::from_secs(1);
+const HURRY: Duration = Duration::from_millis(100);
+/// The time is up while the glass is being shown: so much longer, or both looks would be seen.
+const SHOWING: Duration = Duration::from_millis(50);
+
+/// An opening is shown or given up, never both: true for the one who asks first.
+fn claim(turn: &AtomicU32, opening: u32) -> bool {
+    turn.compare_exchange(opening, opening.wrapping_add(1), Ordering::SeqCst, Ordering::SeqCst).is_ok()
+}
+
+// SAFETY: an event, channels, counters and a value of its owner, who alone calls it. It can be let go beside the menu.
 unsafe impl Send for Glass {}
 
 impl Glass {
     /// Returns at once. Window and device are made on the drawing thread, and one opening is drawn that nobody sees, or the first real one
-    /// would be slow. Until then `open` fails, and always where there is no graphics card. If the device is lost while the menu is open, the
+    /// would be slow. `open` waits for that, but fails at once where there is no graphics card. If the device is lost while the menu is open, the
     /// glass hides itself and posts `lost` to `owner`.
     pub fn new(owner: HWND, lost: u32) -> Result<Glass> {
         // SAFETY: an event of ours, closed in `drop` once the thread has ended.
         let wake = unsafe { attempt(|| CreateEventW(None, false, false, None))? };
         let ((to, commands), (end, ended)) = (channel(), channel());
-        let glass = Glass { to, wake, turn: Arc::default(), ready: Arc::new(AtomicI32::new(S_FALSE.0)), hwnd: Arc::default(), ended };
+        let glass = Glass { to, wake, turn: Arc::default(), ready: Arc::new(AtomicI32::new(S_FALSE.0)), patience: Cell::new(PATIENCE), hwnd: Arc::default(), ended };
         let (ready, hwnd, again, wanted) = (glass.ready.clone(), glass.hwnd.clone(), glass.to.clone(), glass.turn.clone());
         let handles = (owner.0 as usize, wake.0 as usize);
         #[cfg(test)]
@@ -294,7 +308,7 @@ impl Glass {
                         hwnd.store(pane.window.0.0 as usize, Ordering::SeqCst);
                         ready.store(S_OK.0, Ordering::SeqCst);
                         let Some(open) = pane.run(&commands, &ready) else { return };
-                        // The device is gone. Nobody may wait for an answer from here on.
+                        // The device is gone. Who waits for an answer hears at once that there is none: his command is thrown away below.
                         let _ = cloak(pane.window.0, true);
                         ready.store(S_FALSE.0, Ordering::SeqCst);
                         hwnd.store(0, Ordering::SeqCst);
@@ -334,25 +348,26 @@ impl Glass {
         let _ = unsafe { SetEvent(self.wake) };
     }
 
-    /// Whether `open` would try. If the glass could not be made, this lets it try again for the next time.
+    /// Whether `open` would try, also while the glass is being made. If it could not be made, this lets it try again for the next time.
     pub fn ready(&self) -> bool {
         let ready = HRESULT(self.ready.load(Ordering::SeqCst));
         if ready.is_err() {
-            self.ready.store(S_FALSE.0, Ordering::SeqCst);
-            self.send(Command::Retry);
+            self.ask_again();
         }
-        ready == S_OK
+        ready == S_OK || ready == S_FALSE
     }
 
-    /// Returns when the first frame is on the screen; after an error nothing is, and the caller shows another look. An error comes at once
-    /// while the glass is not `ready`. `area`: the part of the
-    /// screen that may be drawn on, the work area. The screen is copied while `meanwhile` runs here: it takes the foreground, and must
-    /// not show anything. `moving` false: everything is at its goal at once.
+    fn ask_again(&self) {
+        self.ready.store(AGAIN.0, Ordering::SeqCst);
+        self.send(Command::Retry);
+    }
+
+    /// Returns when the first frame is on the screen; after an error nothing is, and the caller shows another look. What is only late is
+    /// waited for, up to `PATIENCE`; an error comes at once, also where the glass is not `ready`. `area`: the part of the screen that may be
+    /// drawn on, the work area. The screen is copied while `meanwhile` runs here: it takes the foreground, and must not show anything.
+    /// `moving` false: everything is at its goal at once.
     pub fn open(&self, scene: Scene, area: RECT, moving: bool, meanwhile: impl FnOnce()) -> Result<()> {
-        self.open_by(Instant::now() + PATIENCE, scene, area, moving, meanwhile)
-    }
-
-    fn open_by(&self, end: Instant, scene: Scene, area: RECT, moving: bool, meanwhile: impl FnOnce()) -> Result<()> {
+        let end = Instant::now() + self.patience.get();
         if !self.ready() {
             return Err(ERROR_NOT_READY.into());
         }
@@ -360,13 +375,24 @@ impl Glass {
         let turn = self.turn.fetch_add(1, Ordering::SeqCst) + 1;
         self.send(Command::Open { scene, area, moving, turn, reply });
         meanwhile();
-        let r = shown.recv_timeout(end.saturating_duration_since(Instant::now())).unwrap_or_else(|_| {
-            // The next opening must not wait again: the thread says itself when it goes on.
-            self.ready.store(S_FALSE.0, Ordering::SeqCst);
-            self.send(Command::Retry);
-            Err(E_FAIL.into())
-        });
-        if r.is_err() {
+        let mut r = shown.recv_timeout(end.saturating_duration_since(Instant::now()));
+        if matches!(r, Err(RecvTimeoutError::Timeout)) && !claim(&self.turn, turn) {
+            r = shown.recv_timeout(SHOWING);
+        }
+        let r = match r {
+            Ok(r) => r,
+            // The thread says itself when it goes on.
+            Err(RecvTimeoutError::Timeout) => {
+                self.patience.set(HURRY);
+                self.ask_again();
+                Err(E_FAIL.into())
+            }
+            // It has thrown the opening away, or is gone.
+            Err(RecvTimeoutError::Disconnected) => Err(E_FAIL.into()),
+        };
+        if r.is_ok() {
+            self.patience.set(PATIENCE);
+        } else {
             self.close();
         }
         r
@@ -566,11 +592,11 @@ impl Pane {
     fn uncloak(&self, turn: u32) -> Result<()> {
         #[cfg(test)]
         fault::shown()?;
-        let wanted = || self.turn.load(Ordering::SeqCst) == turn;
-        if wanted() {
-            cloak(self.window.0, false)?;
+        if !claim(&self.turn, turn) {
+            return Err(E_ABORT.into());
         }
-        if !wanted() {
+        cloak(self.window.0, false)?;
+        if self.turn.load(Ordering::SeqCst) != turn.wrapping_add(1) {
             // It was closed meanwhile.
             cloak(self.window.0, true)?;
             return Err(E_ABORT.into());
@@ -593,9 +619,11 @@ impl Pane {
                         Command::Quit => return None,
                         Command::Retry => ready.store(S_OK.0, Ordering::SeqCst),
                         Command::Open { scene, area, moving, turn, reply } => {
-                            let r = self.draw(scene, area, moving).and_then(|_| self.uncloak(turn));
+                            // It may have been given up long ago, while the glass was being made or the driver hung.
+                            let wanted = self.turn.load(Ordering::SeqCst) == turn;
+                            let r = if wanted { self.draw(scene, area, moving).and_then(|_| self.uncloak(turn)) } else { Err(E_ABORT.into()) };
                             self.open = r.is_ok();
-                            (last, news, shown) = (Instant::now(), true, turn);
+                            (last, news, shown) = (Instant::now(), true, turn.wrapping_add(1));
                             let _ = reply.send(r);
                         }
                         Command::Close => {

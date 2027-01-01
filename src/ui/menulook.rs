@@ -33,7 +33,9 @@ use super::strings as s;
 mod menubbs;
 #[path = "menuaqua.rs"]
 mod menuaqua;
-pub use menuaqua::{above, dried, mute, wet};
+pub use menuaqua::{above, dried, mute, on_way, wet};
+#[cfg(test)]
+pub use menuaqua::{pretend_closed, pretend_glass, pretend_hung, pretend_seen};
 
 /// One menu item.
 #[derive(Clone, Default)]
@@ -133,6 +135,8 @@ struct Joint {
     /// The row, screen px, and its place in `Look::rows`; the panel's rows have none.
     row: RECT,
     from: Option<usize>,
+    /// In the look "Aquarium": where the glass of the row ends on that side.
+    edge: i32,
 }
 
 /// The panel row a cascade opens from.
@@ -275,13 +279,20 @@ struct Look {
     /// The look "Aquarium": the menus are empty, the glass above them shows everything. See `menuaqua.rs`.
     wet: bool,
     above: Option<RECT>,
-    /// The last place of the pointer, also after a key.
+    /// The last place of the pointer, also after a key, as Windows was told; and where it really was.
     rested: Option<POINT>,
+    raw: Option<POINT>,
+    /// It is between a list and what the list hangs from.
+    way: bool,
+    /// It has just left the last list, and Windows was told that it is nowhere.
+    left: bool,
     /// The press that did not count, whose release must not either.
     muted: bool,
     /// The sheet of a menu without a panel is there, or it could not be drawn.
     poured: bool,
     dried: bool,
+    /// Since when that sheet is seen, in the time of `MSG`.
+    seen: Option<u32>,
 }
 
 thread_local! {
@@ -557,6 +568,11 @@ pub fn pointer_moved(pt: POINT) {
             unsafe { InvalidateRect(Some(w.hwnd), Some(&RECT { left: x, top: j.row.top - w.at.top, right: x + l.pen(), bottom: j.row.bottom - w.at.top }), false) }.ok().ok()
         });
     }
+}
+
+/// Where the hand is while Windows is told `pt`: which way it goes is seen only there.
+pub fn hand(pt: POINT) -> POINT {
+    with(|l| l.raw.filter(|_| l.wet)).unwrap_or(pt)
 }
 
 /// `pt` is in a list, but off the row there whose own list is open: the place of that one.
@@ -909,9 +925,13 @@ impl Look {
                 wet: wet(),
                 above: None,
                 rested: None,
+                raw: None,
+                way: false,
+                left: false,
                 muted: false,
                 poured: false,
                 dried: false,
+                seen: None,
                 colours,
             };
             if look.framed() {
@@ -1135,19 +1155,47 @@ impl Drop for Look {
     }
 }
 
+/// Outside of every menu.
+const NOWHERE: POINT = POINT { x: -32000, y: -32000 };
+
+/// The message is about another place of the screen.
+fn shift(m: &mut MSG, to: POINT) {
+    let (x, y) = (m.lParam.0 as i16 as i32 + to.x - m.pt.x, (m.lParam.0 >> 16) as i16 as i32 + to.y - m.pt.y);
+    m.lParam = LPARAM(((y << 16) | (x & 0xFFFF)) as isize);
+    m.pt = to;
+}
+
 /// The menus have no frame, but Windows still leaves one out when it looks for the row under the pointer: on the outermost
-/// pixels the pointer counts as just inside of them.
+/// pixels the pointer counts as just inside of them. Between a list of "Aquarium" and its row it counts as on the row.
 unsafe extern "system" fn on_message(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     // SAFETY: lp is the MSG about to be delivered, which this hook may change.
     unsafe {
         let m = &mut *(lp.0 as *mut MSG);
+        let taken = wp.0 == PM_REMOVE.0 as usize;
         if code == HC_ACTION as i32 && m.message == WM_KEYDOWN && ![VK_SHIFT, VK_CONTROL].contains(&VIRTUAL_KEY(m.wParam.0 as u16)) {
             with(|l| l.follow(None));
         }
+        // A button or the wheel there does nothing: `mute` drops it.
+        let dead = code == HC_ACTION as i32 && m.message != WM_MOUSEMOVE && on_way(m.pt).is_some();
+        if dead && m.message == WM_LBUTTONUP {
+            water::press(false);
+        }
+        if code == HC_ACTION as i32 && m.message == WM_MOUSEMOVE && with(|l| Some(l.wet && l.leaves(m.pt, taken))).unwrap_or_default() {
+            // On the row the list hangs from, Windows would keep its line, and Enter would start that.
+            if taken {
+                let _ = PostMessageW(Some(m.hwnd), m.message, m.wParam, m.lParam);
+            }
+            shift(m, NOWHERE);
+            return CallNextHookEx(None, code, wp, lp);
+        }
         if code == HC_ACTION as i32 && m.message == WM_MOUSEMOVE {
+            if let Some(to) = with(|l| l.wet.then(|| l.settle(m.pt))) {
+                shift(m, to);
+            }
             with(|l| if l.under(m.pt).is_none() { l.follow(l.wet.then_some(m.pt)) } else { None });
         }
         if code == HC_ACTION as i32
+            && !dead
             && ((WM_MOUSEFIRST..=WM_MOUSELAST).contains(&m.message) || (WM_NCMOUSEMOVE..=WM_NCMBUTTONDBLCLK).contains(&m.message))
             && let Some(at) = with(|l| l.wins.iter().rev().map(|w| w.at).find(|r| PtInRect(r, m.pt).as_bool()))
         {
@@ -1158,9 +1206,7 @@ unsafe extern "system" fn on_message(code: i32, wp: WPARAM, lp: LPARAM) -> LRESU
             let ring = with(|l| l.wet.then(|| l.ring())).unwrap_or_default();
             let (fx, fy) = (GetSystemMetrics(SM_CXFIXEDFRAME).max(ring), GetSystemMetrics(SM_CYFIXEDFRAME).max(ring));
             let to = POINT { x: m.pt.x.clamp(at.left + fx, at.right - fx - 1), y: m.pt.y.clamp(at.top + fy, at.bottom - fy - 1) };
-            let (x, y) = (m.lParam.0 as i16 as i32 + to.x - m.pt.x, (m.lParam.0 >> 16) as i16 as i32 + to.y - m.pt.y);
-            m.lParam = LPARAM(((y << 16) | (x & 0xFFFF)) as isize);
-            m.pt = to;
+            shift(m, to);
             if m.message == WM_MOUSEMOVE {
                 with(|l| l.follow(Some(to)));
             }
@@ -1286,7 +1332,7 @@ unsafe fn place(h: HWND, p: &mut WINDOWPOS) {
             let _ = GetMonitorInfoW(MonitorFromRect(&row, MONITOR_DEFAULTTONEAREST), &mut mi);
             if let Some((r, left)) = beside(row, (at.right - at.left, at.bottom - at.top), mi.rcWork, left_first) {
                 at = r;
-                joint = Some(Joint { left, row, from });
+                joint = Some(Joint { left, row, from, edge: if left { row.left } else { row.right } });
             }
         }
         (p.x, p.y, p.cx, p.cy) = (at.left, at.top, at.right - at.left, at.bottom - at.top);
@@ -1425,10 +1471,22 @@ pub fn draw(dis: &DRAWITEMSTRUCT) -> Option<LRESULT> {
     Some(LRESULT(1))
 }
 
+/// The hook of Windows, as it is called for each message of an open menu.
+#[cfg(test)]
+pub fn pretend_message(m: &mut MSG) {
+    let mut seen = *m;
+    // SAFETY: messages that outlive the calls.
+    unsafe {
+        on_message(HC_ACTION as i32, WPARAM(PM_NOREMOVE.0 as usize), LPARAM(&raw mut seen as isize));
+        on_message(HC_ACTION as i32, WPARAM(PM_REMOVE.0 as usize), LPARAM(&raw mut *m as isize));
+    }
+    assert_eq!(seen, *m, "the same when it is looked at and when it is taken");
+}
+
 /// A menu at `at` as if it were open; with `row` it is the list of the line that lies there.
 #[cfg(test)]
 pub fn pretend_open(menu: HMENU, at: RECT, row: Option<RECT>) {
-    let joint = row.map(|row| Joint { left: false, row, from: with(|l| l.rows.iter().position(|r| r.popup == Some(menu))) });
+    let joint = row.map(|row| Joint { left: false, row, edge: row.right, from: with(|l| l.rows.iter().position(|r| r.popup == Some(menu))) });
     with(|l| {
         l.wins.push(Win { hwnd: HWND::default(), menu, at, joint, sheet: None, hangs: None, born: Instant::now(), guarded: false });
         Some(())

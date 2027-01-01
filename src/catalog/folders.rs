@@ -12,7 +12,6 @@ pub struct DirEntry {
 pub struct Listing {
     pub dirs: Vec<DirEntry>,
     pub files: Vec<DirEntry>,
-    pub truncated: bool,
 }
 
 pub fn arrange(entries: Vec<DirEntry>, cap: usize) -> Listing {
@@ -20,8 +19,7 @@ pub fn arrange(entries: Vec<DirEntry>, cap: usize) -> Listing {
         .into_iter()
         .filter(|e| !e.hidden_or_system)
         .collect();
-    let truncated = v.len() > cap;
-    if truncated {
+    if v.len() > cap {
         v.sort_by(|a, b| {
             b.modified
                 .cmp(&a.modified)
@@ -39,11 +37,7 @@ pub fn arrange(entries: Vec<DirEntry>, cap: usize) -> Listing {
     };
     dirs.sort_by(key);
     files.sort_by(key);
-    Listing {
-        dirs,
-        files,
-        truncated,
-    }
+    Listing { dirs, files }
 }
 
 #[cfg(test)]
@@ -76,7 +70,6 @@ mod tests {
         );
         assert_eq!(names(&l.dirs), ["alpha", "Zed"]);
         assert_eq!(names(&l.files), ["a.txt", "b.txt"]);
-        assert!(!l.truncated);
     }
 
     #[test]
@@ -93,10 +86,8 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         let l = arrange(mk(30), 30);
-        assert!(!l.truncated);
         assert_eq!(l.files.len(), 30);
         let l = arrange(mk(31), 30);
-        assert!(l.truncated);
         assert_eq!(l.files.len(), 30);
         assert!(!names(&l.files).contains(&"f00"));
     }
@@ -104,19 +95,18 @@ mod tests {
     #[test]
     fn all_hidden_is_empty() {
         let l = arrange(vec![e("h", false, 1, true)], 30);
-        assert!(l.dirs.is_empty() && l.files.is_empty() && !l.truncated);
+        assert!(l.dirs.is_empty() && l.files.is_empty());
     }
 
     #[test]
     fn cap_zero_truncates_to_empty() {
         let l = arrange(vec![e("a", false, 1, false)], 0);
-        assert!(l.dirs.is_empty() && l.files.is_empty() && l.truncated);
+        assert!(l.dirs.is_empty() && l.files.is_empty());
     }
 
     #[test]
     fn recency_ties_break_by_name() {
         let l = arrange(vec![e("b", false, 5, false), e("a", false, 5, false)], 1);
         assert_eq!(names(&l.files), ["a"]);
-        assert!(l.truncated);
     }
 }

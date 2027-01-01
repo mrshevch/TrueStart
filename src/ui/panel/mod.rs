@@ -21,6 +21,7 @@ use windows::Win32::Graphics::DirectWrite::{DWRITE_FACTORY_TYPE_SHARED, DWriteCr
 use windows::Win32::Graphics::Dwm::*;
 use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, ValidateRect};
 use windows::Win32::Graphics::Imaging::{IWICBitmap, IWICImagingFactory};
+use windows::Win32::System::SystemInformation::GetTickCount;
 use windows::Win32::System::Threading::{AttachThreadInput, GetCurrentThreadId};
 use windows::Win32::UI::Accessibility::NotifyWinEvent;
 use windows::Win32::UI::Controls::MARGINS;
@@ -137,6 +138,8 @@ pub struct Panel {
     esc_spent: bool,
     accent: D2D1_COLOR_F,
     visible: bool,
+    /// When its first picture came, ms of `GetTickCount`.
+    born: Option<u32>,
     tracking_leave: bool,
     /// Last real pointer position (screen px): moving or resizing the panel sends a WM_MOUSEMOVE
     /// with the pointer standing still, which must not steal the keyboard selection.
@@ -351,6 +354,7 @@ impl Panel {
             esc_spent: false,
             accent: accent(),
             visible: false,
+            born: None,
             tracking_leave: false,
             last_mouse: None,
             bitmaps: HashMap::new(),
@@ -579,6 +583,8 @@ impl Panel {
         self.wet = wet;
         if wet {
             self.drop_target();
+            // Until the glass is seen the pointer goes through, as when it stands ready.
+            let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 1);
         }
         // The other looks open from a hidden window: glass first seen inactive stays grey.
         // SAFETY: plain window call on our own window.
@@ -645,25 +651,33 @@ impl Panel {
             let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 1);
         }
         self.visible = true;
+        // Before the first picture nobody sees where it will be: whoever clicks anywhere does not want the menu any more.
+        hooks::set_panel_rect(Some(Default::default()));
         // SAFETY: plain window calls on our own window.
         unsafe {
             let _ = ShowWindow(self.hwnd, SW_SHOWNORMAL);
             if self.wet {
-                if self.dive() {
-                    // Where it stood ready it is still cloaked, and the pointer would go through.
-                    let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 0);
-                    water::raise();
-                } else {
-                    // This time as "Living light"; the next opening tries again.
-                    self.wear(false);
-                    self.place();
-                    let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 1);
-                    let _ = ShowWindow(self.hwnd, SW_SHOWNORMAL);
+                match self.dive() {
+                    Ok(()) => {
+                        // It is still cloaked, and the pointer would go through.
+                        let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 0);
+                        water::raise();
+                    }
+                    // Nothing comes in front of the window the user types into by now.
+                    Err(true) => return self.hide(),
+                    Err(false) => {
+                        // This time as "Living light"; the next opening tries again.
+                        self.wear(false);
+                        self.place();
+                        let _ = dwm_set(self.hwnd, DWMWA_CLOAK, 1);
+                        let _ = ShowWindow(self.hwnd, SW_SHOWNORMAL);
+                    }
                 }
             }
             if !self.wet {
                 self.surface();
             }
+            self.born = Some(GetTickCount());
         }
         hooks::set_panel_rect(self.screen_rect());
         self.announce();

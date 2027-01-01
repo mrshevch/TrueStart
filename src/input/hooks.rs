@@ -47,6 +47,8 @@ static PANEL_VISIBLE: AtomicBool = AtomicBool::new(false);
 static PANEL_RECT: [AtomicI32; 4] = [const { AtomicI32::new(0) }; 4];
 // One of our popup menus is open: its clicks lie outside the panel rect but must not close it.
 static POPUP_OPEN: AtomicBool = AtomicBool::new(false);
+// The pointer is between a row and its list: see `set_way`.
+static WAY: AtomicBool = AtomicBool::new(false);
 // Where lists run back: see `shield`.
 static SHIELDS: Shields = Shields::new();
 // The right (1) or middle (2) button went down there: its release is held back as well.
@@ -101,7 +103,19 @@ pub fn set_panel_rect(r: Option<Rect>) {
 }
 
 pub fn set_popup_open(open: bool) {
+    WAY.store(false, Relaxed);
     POPUP_OPEN.store(open, Relaxed);
+}
+
+/// Whether the pointer is between a row and its open list, in the look "Aquarium". Windows gives a click there to the program beneath,
+/// whose window would come in front and close the menu.
+pub fn set_way(on: bool) {
+    WAY.store(on, Relaxed);
+}
+
+/// Is a press kept from what is beneath? `way`: see `set_way`; `back`: on a list that runs back.
+fn kept_off(panel: bool, popup: bool, way: bool, back: bool) -> bool {
+    if popup { way } else { panel && back }
 }
 
 /// A list of the look "Aquarium" still runs back there, though its window is gone: a click on it must not reach what is beneath.
@@ -447,7 +461,7 @@ unsafe extern "system" fn ms_proc(code: i32, wp: WPARAM, lp: LPARAM) -> LRESULT 
             INPUT_AT.store(m.time, Relaxed);
         }
         let press = matches!(msg, WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN);
-        let shielded = press && PANEL_VISIBLE.load(Relaxed) && !POPUP_OPEN.load(Relaxed) && SHIELDS.cover((m.time, m.pt.x, m.pt.y));
+        let shielded = press && kept_off(PANEL_VISIBLE.load(Relaxed), POPUP_OPEN.load(Relaxed), WAY.load(Relaxed), SHIELDS.cover((m.time, m.pt.x, m.pt.y)));
         if press && !shielded && PANEL_VISIBLE.load(Relaxed) && !POPUP_OPEN.load(Relaxed) {
             let r = &PANEL_RECT;
             let (x, y) = (m.pt.x, m.pt.y);
@@ -685,6 +699,16 @@ mod tests {
         }
         lists.set(None, since);
         assert!(!at(0, 200, 200) && !at(0, 310, 60));
+    }
+
+    #[test]
+    fn a_press_between_a_row_and_its_list_never_reaches_the_window_beneath() {
+        for (panel, back) in [(false, false), (false, true), (true, false), (true, true)] {
+            // The menu of the tray icon has no panel.
+            assert!(kept_off(panel, true, true, back));
+            assert!(!kept_off(panel, true, false, back), "elsewhere a click closes the lists");
+            assert_eq!(kept_off(panel, false, true, back), panel && back, "no list is open");
+        }
     }
 
     #[test]

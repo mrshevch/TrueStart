@@ -90,7 +90,6 @@ pub const TRAY_ANIMATION: Text = Text("Анимация", "Animation");
 pub const TRAY_SIMPLE: Text = Text("Простые меню", "Simple menus");
 pub const TRAY_EXIT: Text = Text("Выход", "Exit");
 pub const TRAY_AWAY: Text = Text("TrueStart: работает стандартный Пуск", "TrueStart: the Windows Start menu is active");
-pub const OPEN_FOLDER: Text = Text("Открыть папку…", "Open folder…");
 pub const RECENT_FILES: Text = Text("Недавние файлы", "Recent files");
 pub const NO_RECENT_FILES: Text = Text("Здесь появятся новые и изменённые файлы", "New and changed files will appear here");
 pub const LOOKING: Text = Text("Ищу файлы…", "Looking for files…");

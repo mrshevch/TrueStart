@@ -601,8 +601,8 @@ impl View {
         let skin = q.drop.skin();
         let m = if q.drop.still { 1.0 } else { q.drop.matt.clamp(0.0, 1.0) };
         let round = skin.at[2].min(skin.at[3]) / 2.0;
-        // Over the panel nothing is seen through it, or the rows under it would look like stains.
-        let shows = if meet(q.drop.goal, s.units(s.scene.place)) { 0.0 } else { self.tone.shows() };
+        // Over the panel nothing is seen through its first drop, or the rows under it would look like stains.
+        let shows = if meet(q.drop.goal, s.units(s.scene.place)) { m * self.tone.shows() } else { self.tone.shows() };
         Shape {
             cast: [mix(5.0, 12.0, m), mix(9.0, 18.0, m), 8.0, 0.17 * mix(0.6, 1.0, m)],
             more: [1.0 - m, 1.0, mix(1.25, 1.0, m), 0.6 * m],
@@ -770,8 +770,11 @@ impl View {
         let full = size(c.at);
         g.pass(Pass::Ground, &[onto], &c.ground.target, full, cut);
         let mut from = &c.ground;
+        // Glass that has set shows the screen behind and nothing of ours, as the live picture does that takes its place. A drop, a plate and the
+        // capsule bend what is drawn. `ground` in the shader takes its shadow away by the same measure.
+        let mut dry = ((shapes[0].dyed[0] - 0.4) / 0.6).clamp(0.0, 1.0);
         for to in &c.small {
-            g.page(&super::gpu::Page { text: [0.0, 0.0, 1.0 / to.w as f32, 1.0 / to.h as f32], ..Default::default() })?;
+            g.page(&super::gpu::Page { text: [std::mem::take(&mut dry), 0.0, 1.0 / to.w as f32, 1.0 / to.h as f32], ..Default::default() })?;
             let (x, y) = (to.w as f32 / full.0 as f32, to.h as f32 / full.1 as f32);
             let part = RECT {
                 left: (cut.left as f32 * x) as i32,
@@ -779,7 +782,7 @@ impl View {
                 right: ((cut.right as f32 * x).ceil() as i32).min(to.w as i32),
                 bottom: ((cut.bottom as f32 * y).ceil() as i32).min(to.h as i32),
             };
-            g.pass(Pass::Down, &[from], &to.target, (to.w, to.h), part);
+            g.pass(Pass::Down, &[from, &c.back], &to.target, (to.w, to.h), part);
             from = to;
         }
         let s = &c.small;
