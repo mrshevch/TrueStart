@@ -31,6 +31,8 @@
   pixel stays as it was, so whatever is new asks for its look; look at all four.
 - A new glyph of the icon font needs a picture in `bbs.rs`; a test names the one that has none.
 - The panel hears of another look when it opens: `show` calls `light::refresh`. Nothing is sent to it when one is chosen.
+- In "Aquarium" Windows is told that a pointer between a row and its list is on the row (`settle` in `menuaqua.rs`). Where the hand really is says
+  `menulook::hand`: measure a direction with that. Who leaves a list is first reported as nowhere, or its line stays chosen (`leaves`).
 - The light follows the pointer, not the selection, which waits while the pointer may be heading for an open list. The row it has left
   must be an ordinary row in the same frame, edge included, and the open list closes its rim there (`gone`).
 - An icon handle belongs to `Bitmap`, which frees it. Do not keep a bare copy: the cache may drop it.

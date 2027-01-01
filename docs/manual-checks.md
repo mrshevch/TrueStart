@@ -162,7 +162,7 @@ renderer" means: tray icon, "Отрисовка", "Процессор (CPU)".
 - The All programs cascade matches the system list, folders come first, and the menus look like the panel (Power too).
 - Every folder in the All programs cascade, at every level, has the yellow folder icon.
 - A file with a 250-letter name: the cascade fits the screen and the name ends with an ellipsis; "&" in a name is shown.
-- A folder with more than 30 entries shows "Открыть папку…".
+- A folder with more than 30 entries shows the 30 newest and nothing after them; a click on the row of the folder itself opens it.
 - Each context-menu item works, and pins survive a restart.
 - Resting the pointer on "All programs" or a pinned folder opens its cascade; Right arrow opens it at once; clicking a subfolder in a folder cascade opens it in Explorer.
 - Icons appear in the panel rows and in cascade items (possibly a moment after the menu opens).
@@ -203,7 +203,7 @@ Numbers of its own; what a script checks is in `src/ui/aqua/tests.rs`.
 | A1 | Press and hold Win, then let go; the same with a click on Start, 20 times, typing at once | Nothing flashes, no black patch beside the menu, also at the first opening after the start; each letter arrives |
 | A2 | Two monitors with 100% and 200%, the taskbar at another side | Menu and lists stay on the monitor of the menu, sharp on both |
 | A3 | Menu and list open: Win+L, Ctrl+Alt+Del, a UAC prompt, screen off; come back | No black or half drawn picture, the next opening is an ordinary one |
-| A4 | Win+Ctrl+Shift+B with the menu open, with a list open, and closed | The menu closes, or opens once in "Живой свет"; then "Аквариум" is back |
+| A4 | Win+Ctrl+Shift+B with the menu open, with a list open, and closed | The menu closes, or opens once in "Живой свет"; then "Аквариум" is back. Pressed again at once, the menu may come up to 1 s late |
 | A5 | Turn on the animations and a menu delay in Windows, rest on "Все программы" | The drop comes after that delay, nothing fades in beneath it |
 | A6 | A PC with a built-in graphics card, a virtual machine, remote desktop | Motion is even, or everything is at its goal at once; without a card "Живой свет" |
 | A7 | A video behind the menu and an open list | It moves behind both, blurred, up to 32 ms late ([known](KNOWN_ISSUES.md)); words stay readable |
@@ -212,6 +212,8 @@ Numbers of its own; what a script checks is in `src/ui/aqua/tests.rs`.
 | A10 | Move the pointer over the rows for 10 s, count the frames | One for each refresh of the screen, no more |
 | A11 | "Анимация" off, rest on a folder | The list comes together with the row that opens, not later than in "Живой свет" |
 | A12 | Choose "Аквариум" and at once another look | The list "Стиль" does not stick |
+| A13 | With a menu delay of 400 ms in Windows rest in the gap between a folder and its list, then go on into the list | The lists stay, and the list answers at once |
+| A14 | The menu as the very first thing after sleep, after Win+L and after the screen was off; type at once | "Аквариум", and each letter arrives |
 
 ### BBS 90s
 

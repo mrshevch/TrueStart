@@ -6,6 +6,7 @@ use windows::Win32::Foundation::{POINT, RECT};
 use windows::Win32::Graphics::Direct2D::Common::D2D1_COLOR_F;
 use windows::Win32::Graphics::Gdi::{BLACKNESS, ClientToScreen, GetDC, PatBlt, ReleaseDC};
 use windows::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use windows::Win32::UI::WindowsAndMessaging::GetForegroundWindow;
 
 use super::{Panel, to_front};
 use crate::search::EntryKind;
@@ -36,17 +37,23 @@ impl Panel {
         }
     }
 
-    /// The first frame of the glass; the panel takes the keyboard meanwhile. False: it cannot be drawn now.
-    pub(super) fn dive(&mut self) -> bool {
+    /// The first frame of the glass; the panel takes the keyboard meanwhile. Err: it cannot be drawn now. `true` with it: the panel had the
+    /// keyboard, and the user has gone to another window while it waited.
+    pub(super) fn dive(&mut self) -> Result<(), bool> {
         self.clear();
-        let Some(work) = self.at.map(|at| at.work) else { return false };
+        let Some(work) = self.at.map(|at| at.work) else { return Err(false) };
         let area = RECT { left: work.left, top: work.top, right: work.right, bottom: work.bottom };
         let hwnd = self.hwnd;
-        water::open(self.scene(), area, || {
+        // SAFETY: plain query.
+        let in_front = || unsafe { GetForegroundWindow() } == hwnd;
+        let mut had = false;
+        let done = water::open(self.scene(), area, || {
             to_front(hwnd);
             // SAFETY: our own window; see `show`.
             let _ = unsafe { SetFocus(Some(hwnd)) };
-        })
+            had = in_front();
+        });
+        if done { Ok(()) } else { Err(had && !in_front()) }
     }
 
     /// Hands the glass what has changed, and what Enter would start.

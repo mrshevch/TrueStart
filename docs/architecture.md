@@ -26,8 +26,8 @@ The menu has these threads:
   Windows silently removes a slow hook. If the pointer has moved without the mouse hook when the menu opens, the hook is
   installed again and `%APPDATA%\TrueStart\mouse-hook.log` gets a line; at 64 KB the file starts afresh.
 - **UI thread:** the panel, popup menus, UI Automation. Nothing slow runs here.
-- **Glass thread:** draws the look "Aquarium", only where that look is in use. It sleeps while nothing moves. An opening waits 0.1 s for it at
-  most, and is "Living light" then ([ADR 0008](adr/0008-aquarium-window-thread-layers.md)).
+- **Glass thread:** draws the look "Aquarium", only where that look is in use. It sleeps while nothing moves. An opening waits up to 1 s for it,
+  and is "Living light" only after that or after an error ([ADR 0008](adr/0008-aquarium-window-thread-layers.md)).
 - **Workers:** reading the program list, icons, folder names, saving the config, calls into Explorer that start something. They
   post their results as a boxed value. The end of the menu waits for the last save of the config, 2 s at most.
 
@@ -138,12 +138,16 @@ is what the UI thread knows of the glass, `ui/panel/scene.rs` and `ui/menuaqua.r
 - The water is dark or bright, chosen at each opening from what lies behind the panel. The live picture is limited in brightness, so white words
   keep a contrast of 4.5 also when something white appears behind an open menu.
 - The capsule is on what Enter would start; where nothing is chosen there is none. A list can be read after 0.38 s and is at rest after 1 s. A click
-  or a key works on a list from its first moment. For 0.25 s a press where a list runs back is kept from what lies beneath (`hooks::shield`).
+  or a key works on a list from its first moment. The gap between a row and its list counts as the row: lists stay while the pointer is there, and a click
+  or the wheel does nothing, whatever window lies beneath (`hooks::set_way`). A pointer that leaves a list takes its line along. For 0.25 s a press where a list runs back is kept from what lies beneath (`hooks::shield`).
+- A list shows what lies behind the menu in the same way from the first frame that can be read until it rests, over the panel and over other lists too.
 - "Animation" (`animation = "off"`) puts everything at its goal at once. Windows' own switch does not count. Three slow frames in a row do the same
   until the menu closes.
 - The first frame comes after 18 ms (worst of 40: 26), the first one after the start after 28 ms, and the first one after the memory went back
   after 28 ms. At rest nothing is drawn; in motion there is a frame for each refresh, about 17% of a core at 144 Hz.
-- Without a graphics card, with "Rendering: CPU", and whenever a call fails, that opening is "Living light"; the next one tries again. If the device is
+- Without a graphics card, with "Rendering: CPU", and whenever a call fails, that opening is "Living light"; the next one tries again. A glass
+  that is merely late is waited for, up to 1 s in all, with nothing on the screen; after a wait in vain the next openings wait 0.1 s until one is in time.
+  Meanwhile a click starts nothing, and Win presses and clicks count together, in their order. If the device is
   lost while the menu is open, the menu closes. With transparency effects off the water is opaque. A contrast theme gets the plain look, "Simple
   menus" win in the lists.
 - Compared with the other looks there is one row less on some screens, because the lowest plates need 4 px more.

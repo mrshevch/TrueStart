@@ -13,7 +13,7 @@ use windows::Win32::Foundation::*;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx};
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::RemoteDesktop::{NOTIFY_FOR_THIS_SESSION, WTSRegisterSessionNotification};
-use windows::Win32::System::SystemInformation::GetLocalTime;
+use windows::Win32::System::SystemInformation::{GetLocalTime, GetTickCount};
 use windows::Win32::System::Threading::{CreateMutexW, OpenMutexW, SYNCHRONIZATION_SYNCHRONIZE};
 use windows::Win32::UI::Accessibility::SetWinEventHook;
 use windows::Win32::UI::Shell::{FOLDERID_Documents, FOLDERID_Downloads, FOLDERID_Music, FOLDERID_Pictures, FOLDERID_RoamingAppData, FOLDERID_Videos};
@@ -231,6 +231,19 @@ fn toggle_target(wp: WPARAM, lp: LPARAM) -> Option<taskbar::TaskbarInfo> {
     })
 }
 
+/// The menu was slow to open. What was pressed and clicked meanwhile counts together, in its order: whether the menu is to be open after all
+/// that. One by one it would go on opening and closing. `open`: whether it still is, for another window may have come in front.
+fn wanted_after(hwnd: HWND, open: impl Fn() -> bool) -> bool {
+    let mut m = MSG::default();
+    // SAFETY: valid out pointer, a window of this thread.
+    let mut all = |msg| std::iter::repeat_with(|| unsafe { PeekMessageW(&mut m, Some(hwnd), msg, msg, PM_REMOVE).as_bool().then_some((m.time, msg)) }).map_while(|m| m).collect::<Vec<_>>();
+    let mut told = [all(WM_APP_CLOSE), all(WM_APP_TOGGLE)].concat();
+    // SAFETY: plain query. The clock starts again at 0 after 49 days.
+    let now = unsafe { GetTickCount() };
+    told.sort_by_key(|t| std::cmp::Reverse(now.wrapping_sub(t.0)));
+    told.iter().fold(open(), |open, t| t.1 == WM_APP_TOGGLE && !open)
+}
+
 unsafe extern "system" fn wndproc(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
     // A UIA call on this STA can pump a sent message back into us while the tracker is borrowed.
     let handled = TRACKER.with(|t| match t.try_borrow_mut() {
@@ -282,6 +295,10 @@ unsafe fn handle(hwnd: HWND, msg: u32, wp: WPARAM, lp: LPARAM) -> LRESULT {
                             std::thread::spawn(move || log_lost_mouse(admin));
                         }
                         with_state(|s| panel::check_folders(hwnd, s.cfg.pinned_folders.clone()));
+                        let open = || PANEL.with_borrow(|p| p.as_ref().is_some_and(Panel::visible));
+                        if wanted_after(hwnd, open) != open() {
+                            return handle(hwnd, WM_APP_TOGGLE, wp, lp);
+                        }
                     }
                     Some(_) => {}
                     None => DEFERRED.set(Some((msg, wp, lp))),
@@ -960,6 +977,31 @@ mod tests {
         assert!(posted(h, WM_APP_CLOSE).is_some());
         send(h, WM_NULL, 0);
         assert!(posted(h, WM_APP_CLOSE).is_none());
+    }
+
+    /// S20, S34: the first press opened the menu; the rest came while it was still to appear.
+    #[test]
+    fn presses_that_piled_up_count_together_and_nothing_else_is_lost() {
+        let h = window();
+        // w: the Win key, c: a click elsewhere. In front of them: whether the menu is still open.
+        for (still, came, open) in [
+            (true, "", true), (true, "w", false), (true, "ww", true), (true, "wwwww", false), (true, "wwwwww", true),
+            (true, "c", false), (true, "cw", true), (true, "wcw", true), (true, "cww", false), (true, "wc", false),
+            (false, "", false), (false, "w", true), (false, "cw", true), (false, "wcw", true), (false, "wc", false), (false, "c", false),
+        ] {
+            for (i, what) in came.chars().enumerate() {
+                // SAFETY: posting to our own window.
+                unsafe {
+                    PostMessageW(Some(h), if what == 'w' { WM_APP_TOGGLE } else { WM_APP_CLOSE }, WPARAM(0), LPARAM(0)).unwrap();
+                    PostMessageW(Some(h), WM_CHAR, WPARAM(0), LPARAM(i as isize)).unwrap();
+                }
+                // The clock of messages has steps of 16 ms.
+                std::thread::sleep(std::time::Duration::from_millis(35));
+            }
+            assert_eq!(wanted_after(h, || still), open, "{still} {came}");
+            assert!(posted(h, WM_APP_TOGGLE).is_none() && posted(h, WM_APP_CLOSE).is_none(), "{came}: one is left");
+            assert_eq!(std::iter::from_fn(|| posted(h, WM_CHAR)).map(|l| l.0 as usize).collect::<Vec<_>>(), (0..came.len()).collect::<Vec<_>>());
+        }
     }
 
     #[test]

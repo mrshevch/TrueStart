@@ -3,7 +3,7 @@
 
 use super::*;
 use crate::ui::aqua::motion::{Drop as Water, Root, Side};
-use crate::ui::aqua::{Drawn, End, From, Glass, Icon, Kind, Lit, Row, Sign, Words, Zone, fault};
+use crate::ui::aqua::{AGAIN, Command, Drawn, End, From, Glass, Icon, Kind, Lit, Row, Sign, Words, Zone, fault};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -809,6 +809,139 @@ fn a_list_keeps_its_colour_when_its_glass_comes_alive() {
     }
 }
 
+/// From the moment every line can be read until it rests, wherever it lies: the same colours, nothing of ours under it, and its words can be
+/// read, also after the window behind the menu has gone.
+#[test]
+fn a_list_is_as_clear_from_the_first_readable_frame_as_at_rest() {
+    type Back = fn(i32, i32) -> u32;
+    fn stripes<const WIDE: i32>(x: i32, _: i32) -> u32 {
+        if x.div_euclid(WIDE) % 2 == 0 { 0xFF20_2020 } else { 0xFFB0_B0B0 }
+    }
+    // Behind the list, as Windows blurs it.
+    let soft = |v: &View, back: Back, s: f32, x: i32, y: i32| {
+        let r = (28.0 * s) as i32;
+        let sum = (-r..=r).map(|i| rgb(back(x + i, y))).fold([0.0; 3], |a, p| [0, 1, 2].map(|k| a[k] + p[k]));
+        live(&v.tone, sum.map(|c| c / (2 * r + 1) as f32))
+    };
+    let places = ["beside", "over the panel", "over its edge", "over a list", "over both"];
+    let ways = ["moving", "still", "three slow frames", "solid", "solid meanwhile"];
+    // Each pair of place, background and size once; the other ways over stripes.
+    let runs = (0..15).map(|n| (n / 3, n % 3, (n / 3 + n % 3) % 3, 0)).chain([1, 4].into_iter().flat_map(|p| (1..5).map(move |w| (p, 0, 0, w))));
+    let run = |(place, back, size, way): (usize, usize, usize, usize)| {
+        let mut fails = vec![];
+        let (s, back) = [
+            (1.0, [stripes::<60>, |_, _| 0xFFFF_FFFF, |_, _| 0xFF00_0000]),
+            (1.5, [stripes::<90>, |_, _| 0xFFFF_FFFF, |_, _| 0xFF00_0000]),
+            (2.0, [stripes::<120>, |_, _| 0xFFFF_FFFF, |_, _| 0xFF00_0000] as [Back; 3]),
+        ].map(|(s, b)| (s, b[back]))[size];
+        // A small panel: drawing takes long here.
+        let m = Scene {
+            place: at(s, 12.0, 12.0, 260.0, 270.0),
+            scale: s,
+            text: s,
+            plates: vec![Plate { place: at(s, 24.0, 60.0, 236.0, 180.0), corner: Plate::LARGE, field: false, focus: false }],
+            rows: (0..5).map(|i| row(at(s, 28.0, 66.0 + 34.0 * i as f32, 228.0, 34.0), s, "Golden fish.png")).collect(),
+            ..alone(1.0)
+        };
+        let bare = Scene { plates: vec![], rows: vec![], ..m.clone() };
+        let root = |x: f32, y: f32, r: RECT, corner| from(((x * s) as i32, (y * s) as i32), Side::Right, r, corner);
+        let below = [281.0, 150.0].get(place.wrapping_sub(3)).map(|&x| list(s, 7, (x, 20.0), 7, 1, root(x - 9.0, 100.0, m.place, Plate::PANEL)));
+        let x = [281.0, 30.0, 150.0, 330.0, 100.0][place];
+        let hangs = root(x - 9.0, 120.0, below.as_ref().map_or(m.place, |b| b.place), if below.is_some() { Plate::LIST } else { Plate::PANEL });
+        let lit = if below.is_some() { Lit::Line(7, 3) } else { Lit::Row(2) };
+        let words = |l: List, solid| List { rows: blocks(Scene { rows: l.rows.clone(), ..bare.clone() }, solid).rows, ..l };
+        // With its words, without, and with nothing of ours beneath.
+        let mut views = [(true, false), (false, false), (false, true)].map(|(solid, alone)| {
+            let mut v = show(back, if alone { bare.clone() } else { m.clone() }, at(s, 0.0, 0.0, 640.0, 300.0), way == 3);
+            v.state().unwrap().moving = way != 1;
+            if let Some(b) = &below {
+                v.list(if alone { words(b.clone(), false) } else { b.clone() });
+            }
+            if !alone {
+                v.state().unwrap().lit(Some(lit));
+            }
+            rest(&mut v);
+            (v, solid)
+        });
+        // Then on to another folder.
+        for (turn, y) in [30.0, 60.0].into_iter().enumerate() {
+            let l = list(s, 8 + turn as u64, (x, y), 6, 1, hangs.clone());
+            for (v, solid) in &mut views {
+                v.state().unwrap().unlist(7 + turn as u64 + u64::from(turn == 0) * 100);
+                v.list(words(l.clone(), *solid));
+                v.pages().unwrap();
+            }
+            let mut seen = vec![];
+            for t in 0..80 {
+                let still = |v: &View| v.open.as_ref().unwrap().state.sheets.last().map(|q| (q.drop.still, q.clear)).unwrap();
+                let was = still(&views[0].0);
+                let whole = way == 1 || t >= 22 || way == 2 && (t >= 12 || turn == 1);
+                for (v, _) in &mut views {
+                    if t == 12 && way == 2 {
+                        (0..3).for_each(|_| v.pace(40.0));
+                    }
+                    if t == 26 && way == 4 {
+                        v.harden().unwrap();
+                    }
+                    v.state().unwrap().step(1.0 / 60.0);
+                }
+                let now = still(&views[0].0);
+                // Drawing takes long here.
+                if !([0, 22, 26].contains(&t) && whole || t == 17 && !whole || now.0 != was.0 || now.1 >= 1.0) {
+                    continue;
+                }
+                views.iter_mut().for_each(|(v, _)| _ = v.frame(0.001).unwrap());
+                let shots = views.each_ref().map(|(v, _)| shot(v));
+                let tone = views[1].0.tone;
+                let px = |v: f32| (v * s) as i32;
+                let ys = [l.place.top + px(70.0), l.place.bottom - px(40.0)];
+                let at: Vec<_> = ys.into_iter().flat_map(|y| (l.place.left + px(24.0)..l.place.right - px(24.0)).step_by(px(6.0) as usize).map(move |x| (x, y))).collect();
+                let grey = |p: &Shot| at.iter().map(|&(x, y)| p.over(x, y, 5, soft(&views[1].0, back, s, x, y)).iter().sum::<f32>() / 3.0).collect::<Vec<_>>();
+                let (ours, none) = (grey(&shots[1]), grey(&shots[2]));
+                let stain = ours.iter().zip(&none).map(|(a, b)| (a - b).abs()).fold(0.0, f32::max);
+                // Along a line: the water itself is darker below.
+                let ends = |l: &[f32], f: fn(f32, f32) -> f32| l.iter().copied().reduce(f).unwrap();
+                let (spread, mean) = (ours.chunks(at.len() / 2).map(|l| ends(l, f32::max) - ends(l, f32::min)).fold(0.0, f32::max), ours.iter().sum::<f32>() / ours.len() as f32);
+                let mut read = 99.0f32;
+                let st = &views[0].0.open.as_ref().unwrap().state;
+                let lines = st.lines(st.sheets.last().unwrap()).unwrap_or_else(|| vec![[1.0, 0.0]; 6]);
+                for (r, _) in l.rows.iter().zip(&lines).filter(|(_, line)| line[0] >= 0.9) {
+                    let y = (r.place.top + r.place.bottom) / 2;
+                    for x in [60.0, 100.0].map(px) {
+                        for under in [back(r.place.left + x, y), 0xFFFF_FFFF, 0xFF00_0000].map(rgb) {
+                            let [a, b] = [0, 1].map(|i| shots[i].over(r.place.left + x, y - 1, 3, live(&tone, under)));
+                            read = read.min(contrast(a, b));
+                        }
+                    }
+                }
+                seen.push((t, spread, mean, stain, read, tone.solid, whole));
+                if now.1 >= 1.0 {
+                    break;
+                }
+            }
+            let what = format!("{} x{s} background {:X} {} list {turn}", places[place], back(0, 0), ways[way]);
+            let last = *seen.last().unwrap();
+            assert!(seen.len() >= 2, "{what}: {} moments", seen.len());
+            // Turned off meanwhile, it is another picture from then on.
+            for &(t, spread, mean, stain, read, solid, whole) in seen.iter().filter(|q| q.5 == last.5) {
+                let same = (spread - last.1).abs() <= 0.02 && (mean - last.2).abs() <= 0.02 && stain <= 0.02 && (!solid || spread <= 0.02);
+                let ok = read >= 4.5 && (same || !whole);
+                let line = format!("{what}, {:.2} s: spread {spread:.3} of {:.3}, mean {mean:.3} of {:.3}, ours seen {stain:.3}, words {read:.2}", (t + 1) as f32 / 60.0, last.1, last.2);
+                println!("{line}");
+                if !ok {
+                    fails.push(line);
+                }
+            }
+        }
+        fails
+    };
+    let runs: Vec<_> = runs.collect();
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let some = || std::iter::from_fn(|| runs.get(next.fetch_add(1, Ordering::SeqCst))).flat_map(|r| run(*r)).collect::<Vec<_>>();
+    let fails = std::thread::scope(|s| (0..6).map(|_| s.spawn(some)).collect::<Vec<_>>().into_iter().flat_map(|t| t.join().unwrap()).collect::<Vec<_>>());
+    assert!(fails.is_empty(), "{fails:#?}");
+}
+
 #[test]
 fn everything_can_be_read_over_any_background() {
     // The lighter grey has the bright water, which may still become much brighter.
@@ -981,10 +1114,17 @@ fn a_menu_can_stand_alone() {
 fn settled(glass: &Glass) -> HRESULT {
     loop {
         match HRESULT(glass.ready.load(Ordering::SeqCst)) {
-            S_FALSE => std::thread::sleep(Duration::from_millis(1)),
+            S_FALSE | AGAIN => std::thread::sleep(Duration::from_millis(1)),
             r => return r,
         }
     }
+}
+
+/// Tests draw on the processor, many at a time.
+fn patient() -> Glass {
+    let glass = Glass::new(HWND::default(), 0).unwrap();
+    glass.patience.set(Duration::from_secs(60));
+    glass
 }
 
 #[test]
@@ -997,10 +1137,10 @@ fn whichever_call_fails_there_is_an_error_and_no_picture() {
     let area = unsafe { RECT { left: 0, top: 0, right: GetSystemMetrics(SM_CXSCREEN), bottom: GetSystemMetrics(SM_CYSCREEN) } };
     // Its first call is `new`, the rest is the drawing thread's.
     fault::set(1);
-    let glass = Glass::new(HWND::default(), 0).unwrap();
+    let glass = patient();
     let mut made = 0;
     loop {
-        // Neither while it is being made nor after a failure does anybody wait; the next opening lets it try again.
+        // After a failure nobody waits; the next opening lets it try again.
         if settled(&glass) == S_OK {
             break;
         }
@@ -1046,27 +1186,139 @@ fn whichever_call_fails_there_is_an_error_and_no_picture() {
 #[test]
 fn the_glass_is_made_beside_the_menu_and_can_go_at_any_time() {
     let began = Instant::now();
-    let glass = Glass::new(HWND::default(), 0).unwrap();
-    assert_eq!(glass.ready.load(Ordering::SeqCst), S_FALSE.0, "nobody has waited for it");
-    let e = glass.open(menu(0.5), work(0.5), true, || panic!("not ready")).unwrap_err();
-    assert!(e.code() == ERROR_NOT_READY.to_hresult() && began.elapsed() < Duration::from_millis(50));
+    let glass = patient();
+    assert!(glass.ready.load(Ordering::SeqCst) == S_FALSE.0 && began.elapsed() < Duration::from_millis(50), "nobody has waited for it");
+    // S11: who opens now gets it as soon as it is made. What ends it is that no test shows a window.
+    let mut asked = false;
+    assert_eq!(glass.open(menu(0.5), work(0.5), true, || asked = true).unwrap_err().code(), E_UNEXPECTED);
+    assert!(asked && settled(&glass) == S_OK);
+    // S9, S20: an opening that was given up is answered and not drawn. Before it one that cannot be, so that all before that is done.
+    assert!(glass.open(Scene { scale: f32::NAN, ..menu(0.5) }, work(0.5), true, || ()).is_err());
+    fault::set(0);
+    let (reply, answer) = std::sync::mpsc::sync_channel(1);
+    glass.send(Command::Open { scene: menu(0.5), area: work(0.5), moving: true, turn: glass.turn.load(Ordering::SeqCst) - 1, reply });
+    assert_eq!((answer.recv_timeout(Duration::from_secs(60)).unwrap().unwrap_err().code(), fault::left()), (E_ABORT, 0));
+    // S9: it cannot be made after all. Who waits already hears it at once.
+    fault::set(20);
+    let broken = patient();
+    let began = Instant::now();
+    assert!(broken.open(menu(0.5), work(0.5), true, || ()).is_err() && began.elapsed() < Duration::from_secs(20), "{:?}", began.elapsed());
+    assert_eq!(settled(&broken), fault::BROKEN);
+    fault::set(-1);
     glass.lit(Some(Lit::Row(0)));
     glass.close();
     drop(glass);
 }
 
-/// S32: a driver that hangs. The menu does not wait longer than it may, and not at all the next time; when the thread goes on, it is back.
-#[test]
-fn a_glass_that_hangs_holds_nobody() {
-    use crate::ui::aqua::{Command, channel};
-    use std::sync::atomic::AtomicI32;
+/// A glass whose drawing thread is the test, and what ends `drop`.
+fn puppet(ready: HRESULT) -> (Glass, std::sync::mpsc::Receiver<Command>, std::sync::mpsc::Sender<()>) {
+    use crate::ui::aqua::{PATIENCE, channel};
     use windows::Win32::System::Threading::CreateEventW;
     let ((to, commands), (end, ended)) = (channel(), channel());
     // SAFETY: an event of ours, closed by `drop`.
     let wake = unsafe { CreateEventW(None, false, false, None).unwrap() };
-    let glass = Glass { to, wake, turn: Arc::default(), ready: Arc::new(AtomicI32::new(S_OK.0)), hwnd: Arc::default(), ended };
+    let glass = Glass { to, wake, turn: Arc::default(), ready: Arc::new(ready.0.into()), patience: PATIENCE.into(), hwnd: Arc::default(), ended };
+    (glass, commands, end)
+}
+
+/// S8, S9, S11, S19, S29: what is only late is waited for, once for a second in vain and then briefly; an error is not waited for at all.
+#[test]
+fn a_late_glass_is_waited_for_and_a_failed_one_is_not() {
+    use crate::ui::aqua::{HURRY, PATIENCE, claim};
+    use std::sync::atomic::{AtomicU32, AtomicU64};
+    let ms = Duration::from_millis;
+    // How long an opening takes, how it ends (0: shown, 1: an error, 2: no answer at all), how many were shown.
+    let (takes, ends, shown) = (Arc::new(AtomicU64::new(200)), Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+    let (glass, commands, end) = puppet(S_FALSE);
+    let (turn, ready, seen) = (glass.turn.clone(), glass.ready.clone(), [takes.clone(), Arc::new(AtomicU64::new(0))]);
+    let (how, count) = (ends.clone(), shown.clone());
+    std::thread::spawn(move || {
+        let _end = end;
+        // It is still being made.
+        std::thread::sleep(ms(300));
+        ready.store(S_OK.0, Ordering::SeqCst);
+        for c in commands {
+            match c {
+                Command::Open { turn: opening, reply, .. } => {
+                    std::thread::sleep(ms(seen[0].load(Ordering::SeqCst)));
+                    let r = match how.load(Ordering::SeqCst) {
+                        0 if claim(&turn, opening) => {
+                            count.fetch_add(1, Ordering::SeqCst);
+                            // Until Windows has shown it.
+                            std::thread::sleep(ms(5));
+                            Ok(())
+                        }
+                        2 => continue,
+                        _ => Err(fault::BROKEN.into()),
+                    };
+                    let _ = reply.send(r);
+                }
+                Command::Retry => ready.store(S_OK.0, Ordering::SeqCst),
+                Command::Quit => return,
+                _ => {}
+            }
+        }
+    });
+    // Whether it was shown, and after how many ms.
+    let open = || {
+        let (began, before) = (Instant::now(), shown.load(Ordering::SeqCst));
+        let done = glass.open(menu(0.5), work(0.5), true, || ()).is_ok();
+        let t = began.elapsed().as_millis();
+        assert_eq!(shown.load(Ordering::SeqCst) - before, done as u32, "one look, never both");
+        (done, t)
+    };
+    let within = |what: &str, (done, t): (bool, u128), want: bool, from: u128, to: u128| assert!(done == want && (from..to).contains(&t), "{what}: shown {done} after {t} ms");
+    within("made and opened late", open(), true, 450, 900);
+    // S9: it hangs for 3 s.
+    takes.store(3000, Ordering::SeqCst);
+    within("hangs", open(), false, 1000, 1300);
+    within("hangs still", open(), false, 0, 100);
+    // S19: slow again and again.
+    takes.store(1200, Ordering::SeqCst);
+    for n in 0..3 {
+        assert_eq!(settled(&glass), S_OK);
+        within(&format!("slow, opening {n}"), open(), false, 100, 300);
+    }
+    assert_eq!(settled(&glass), S_OK);
+    takes.store(10, Ordering::SeqCst);
+    within("quick again", open(), true, 10, 100);
+    takes.store(500, Ordering::SeqCst);
+    within("and late once more", open(), true, 500, 900);
+    // S9: an error, and a thread that throws the opening away. The next one is tried and waited for as ever.
+    takes.store(0, Ordering::SeqCst);
+    for how in [1, 2] {
+        ends.store(how, Ordering::SeqCst);
+        within("an error", open(), false, 0, 100);
+        assert_eq!((settled(&glass), glass.patience.get()), (S_OK, PATIENCE));
+    }
+    ends.store(0, Ordering::SeqCst);
+    // S29: ready at the very moment the time is up.
+    let mut both = [0; 2];
+    for n in 0..60 {
+        glass.patience.set(ms(40));
+        takes.store(25 + n % 30, Ordering::SeqCst);
+        both[open().0 as usize] += 1;
+        assert_eq!(settled(&glass), S_OK);
+    }
+    println!("given up and shown: {both:?}");
+    assert!(both.iter().all(|n| *n > 0) && HURRY < PATIENCE);
+    // It could not be made: nobody waits, neither now nor for the next attempt.
+    let (broken, asked, _end) = puppet(fault::BROKEN);
+    for _ in 0..3 {
+        let began = Instant::now();
+        assert_eq!(broken.open(menu(0.5), work(0.5), true, || panic!("waits")).unwrap_err().code(), ERROR_NOT_READY.to_hresult());
+        assert!(began.elapsed() < ms(100));
+    }
+    assert!(matches!(asked.try_iter().collect::<Vec<_>>()[..], [Command::Retry]), "one attempt at a time");
+}
+
+/// S32: a driver that hangs. The menu does not wait longer than it may, and not at all the next time; when the thread goes on, it is back.
+#[test]
+fn a_glass_that_hangs_holds_nobody() {
+    let (glass, commands, end) = puppet(S_OK);
+    glass.patience.set(Duration::from_millis(50));
     let began = Instant::now();
-    let r = glass.open_by(began + Duration::from_millis(50), menu(0.5), work(0.5), true, || {});
+    let r = glass.open(menu(0.5), work(0.5), true, || {});
     assert!(r.is_err() && (50..500).contains(&began.elapsed().as_millis()), "{:?}", began.elapsed());
     assert_eq!(glass.open(menu(0.5), work(0.5), true, || panic!("waits again")).unwrap_err().code(), ERROR_NOT_READY.to_hresult());
     // The answer nobody waits for is closed, and the thread is asked to say when it goes on.

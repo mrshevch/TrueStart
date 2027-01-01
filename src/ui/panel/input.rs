@@ -27,10 +27,20 @@ const DRAG_START: f32 = 8.0;
 /// A recent program is pinned only this far above the press, or a slipped click on the first one would pin it.
 const PIN_UP: f32 = 20.0;
 
+/// Was a message sent before the first picture? Times in ms of a clock that starts again at 0 after 49 days.
+fn unseen(sent: u32, born: Option<u32>) -> bool {
+    born.is_some_and(|b| (sent.wrapping_sub(b) as i32) < 0)
+}
+
 impl Panel {
     pub fn wndproc(&mut self, msg: u32, wp: WPARAM, lp: LPARAM) -> Option<LRESULT> {
         let xy = || ((lp.0 & 0xFFFF) as i16 as f32, ((lp.0 >> 16) & 0xFFFF) as i16 as f32);
         if self.moving() && (matches!(msg, WM_CHAR | WM_CONTEXTMENU) || msg == WM_KEYDOWN && wp.0 != VK_ESCAPE.0 as usize) {
+            return Some(LRESULT(0));
+        }
+        // Who pressed a button while the menu was still to come meant what he saw then.
+        // SAFETY: plain query.
+        if (WM_LBUTTONDOWN..=WM_MBUTTONDBLCLK).contains(&msg) && unseen(unsafe { GetMessageTime() } as u32, self.born) {
             return Some(LRESULT(0));
         }
         match msg {
@@ -606,6 +616,30 @@ mod tests {
         drag(&mut p, RowKind::Frequent(2), &[-90.0]);
         p.set_model(model(""));
         assert_eq!((state(&p), p.moving()), (is("", ALL), false));
+    }
+
+    /// S21: pressed where a row is about to appear.
+    #[test]
+    fn a_click_from_before_the_first_picture_starts_nothing() {
+        // The clock starts again at 0 in between.
+        for born in [5000, 20, 0, u32::MAX] {
+            for (after, want) in [(-1000, true), (-1, true), (0, false), (1, false), (600_000, false)] {
+                assert_eq!(unseen(born.wrapping_add_signed(after), Some(born)), want, "{after} ms after {born}");
+            }
+            assert!(!unseen(born, None));
+        }
+        // SAFETY: as above.
+        let h = unsafe { CreateWindowExW(WS_EX_TOOLWINDOW, w!("STATIC"), None, WS_POPUP, 0, 0, 0, 0, None, None, None, None) }.unwrap();
+        let mut p = Panel::new(h, Render::Software).unwrap();
+        let r = p.rows[1];
+        let at = LPARAM(((r.y + r.h / 2.0) as isize) << 16 | (r.x + r.w / 2.0) as isize);
+        // SAFETY: plain query.
+        let now = unsafe { GetMessageTime() } as u32;
+        for (born, pressed) in [(now.wrapping_add(1), None), (now, Some(1))] {
+            p.born = Some(born);
+            p.wndproc(WM_LBUTTONDOWN, WPARAM(0), at);
+            assert_eq!(p.pressed, pressed);
+        }
     }
 
     #[test]

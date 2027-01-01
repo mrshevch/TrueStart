@@ -1,6 +1,7 @@
 # 0008. "Aquarium": one window over the menu, a thread of its own, live and still layers
 
-Status: **accepted** (2026-12-31, user's choice)
+Status: **accepted** (2026-12-31, user's choice); since 2027-01-01 an opening waits 1 s at most instead of 0.1 s, which let "Living light" through when the
+PC was busy (user's choice)
 
 ## Context
 
